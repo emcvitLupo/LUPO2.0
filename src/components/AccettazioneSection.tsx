@@ -6,6 +6,8 @@ import { getOperatorQualificationLabel, getOperatorQualificationsList, normalize
 import { evaluateFormula, FORMULA_PRESETS, FormulaPreset } from '../utils/mathLims';
 import { QuadernoLaboratorioSubRow } from './QuadernoLaboratorioSubRow';
 import { IdrocarburiTotaliModal, IdrocarburiTotaliApplyData } from './IdrocarburiTotaliModal';
+import { EmailComposerModal } from './EmailComposerModal';
+import { evaluateRdpPreEmissionChecklist } from '../utils/rdpPreEmissionCheck';
 import { identificaTipoCompostoIdrocarburi, calcolaSommaIdrocarburiTotali, isValueLowerThanLoq, isIdrocarburiSingoloComposto, isIdrocarburiSommaTotale, syncIdrocarburiTotaliResults } from '../utils/idrocarburiTotali';
 import { isAcidiGrassiProva, getAcidiGrassiFrazioniDisplay } from '../utils/acidiGrassi';
 import { 
@@ -46,7 +48,9 @@ import {
   FlaskConical,
   FileCheck,
   Copy,
-  RefreshCw
+  RefreshCw,
+  Mail,
+  ShieldCheck
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -951,6 +955,8 @@ export function AccettazioneSection({
   const [tempRisultati, setTempRisultati] = useState<Record<string, Partial<RisultatoProva>>>({});
   const [previewReportAcc, setPreviewReportAcc] = useState<AccettazioneCampione | null>(null);
   const [previewVerbaleAcc, setPreviewVerbaleAcc] = useState<AccettazioneCampione | null>(null);
+  const [showPreEmissionPanel, setShowPreEmissionPanel] = useState<boolean>(true);
+  const [emailRdpAcc, setEmailRdpAcc] = useState<AccettazioneCampione | null>(null);
 
   // Stati per avvio rapido Revisione Controllata RdP (ISO/IEC 17025 §7.8.8) direttamente dalla scheda campione
   const [revModalAcc, setRevModalAcc] = useState<AccettazioneCampione | null>(null);
@@ -2696,6 +2702,17 @@ export function AccettazioneSection({
         }
       }
 
+      const initEsterna =
+        existing?.eseguitaAllEsterno !== undefined
+          ? existing.eseguitaAllEsterno
+          : prevProvaItem?.eseguitaAllEsterno !== undefined
+            ? prevProvaItem.eseguitaAllEsterno
+            : Boolean(p.eseguitaAllEsterno);
+      const initLabNome =
+        existing?.laboratorioEsternoNome !== undefined
+          ? existing.laboratorioEsternoNome
+          : prevProvaItem?.laboratorioEsternoNome || (initEsterna ? p.laboratorioEsternoNome || '' : '');
+
       initialTemp[p.id] = {
         provaId: p.id,
         valoreRilevato: formattedVal,
@@ -2709,7 +2726,10 @@ export function AccettazioneSection({
         dataAnalisi: existing?.dataAnalisi || new Date().toISOString().split('T')[0],
         limitiSelezionati: defaultLimitiValue,
         quadernoCalcolo: existing?.quadernoCalcolo,
-        determinazioniRipetibilita: existing?.determinazioniRipetibilita || []
+        determinazioniRipetibilita: existing?.determinazioniRipetibilita || [],
+        eseguitaAllEsterno: initEsterna,
+        laboratorioEsternoNome: initLabNome,
+        notaLaboratorioEsterno: existing?.notaLaboratorioEsterno || ''
       };
     });
     
@@ -2823,7 +2843,10 @@ export function AccettazioneSection({
         dataAnalisi: r.dataAnalisi || new Date().toISOString().split('T')[0],
         limitiSelezionati: r.limitiSelezionati || [],
         quadernoCalcolo: r.quadernoCalcolo,
-        determinazioniRipetibilita: r.determinazioniRipetibilita || []
+        determinazioniRipetibilita: r.determinazioniRipetibilita || [],
+        eseguitaAllEsterno: Boolean(r.eseguitaAllEsterno),
+        laboratorioEsternoNome: r.eseguitaAllEsterno ? (r.laboratorioEsternoNome || '').trim() || undefined : undefined,
+        notaLaboratorioEsterno: r.eseguitaAllEsterno ? (r.notaLaboratorioEsterno || '').trim() || undefined : undefined
       };
     });
 
@@ -5780,6 +5803,32 @@ export function AccettazioneSection({
                                                   >
                                                     <Repeat className="h-3.5 w-3.5" />
                                                   </button>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                      setTempRisultati(prev => {
+                                                        const row = prev[p.id] || {};
+                                                        const nextExternal = !row.eseguitaAllEsterno;
+                                                        return {
+                                                          ...prev,
+                                                          [p.id]: {
+                                                            ...row,
+                                                            eseguitaAllEsterno: nextExternal,
+                                                            laboratorioEsternoNome: nextExternal ? (row.laboratorioEsternoNome || p.laboratorioEsternoNome || '') : row.laboratorioEsternoNome
+                                                          }
+                                                        };
+                                                      });
+                                                    }}
+                                                    className={`px-2 py-1.5 rounded-lg border flex items-center gap-1 text-[10px] font-extrabold transition cursor-pointer shrink-0 whitespace-nowrap ${
+                                                      currentVal.eseguitaAllEsterno
+                                                        ? 'bg-purple-600 border-purple-700 text-white shadow-3xs'
+                                                        : 'bg-purple-50 hover:bg-purple-100 border-purple-200 text-purple-800 shadow-3xs'
+                                                    }`}
+                                                    title="Contrassegna questa singola prova come eseguita presso laboratorio esterno (es. guasto strumento) con nota collegata sul Rapporto di Prova"
+                                                  >
+                                                    <Building className="h-3 w-3 shrink-0" />
+                                                    <span>{currentVal.eseguitaAllEsterno ? 'Esterna' : 'Lab. Est.'}</span>
+                                                  </button>
                                                    </div>
                                                  </td>
                                                  <td className="p-2 relative">
@@ -6651,6 +6700,122 @@ export function AccettazioneSection({
                                                   </div>
                                                 </td>
                                               </tr>
+
+                                              {/* Sub-row Subappalto / Laboratorio Esterno su singolo campione (ISO/IEC 17025 §7.1.1c & §7.8.2.1p) */}
+                                              {currentVal.eseguitaAllEsterno && (() => {
+                                                const knownExternalLabs = Array.from(
+                                                  new Set([
+                                                    ...prove.map(pr => (pr.laboratorioEsternoNome || '').trim()),
+                                                    ...accettazioni.flatMap(a => (a.risultatiAnalisi || []).map(r => (r.laboratorioEsternoNome || '').trim())),
+                                                    ...preventivi.flatMap(pr => (pr.proveSelezionate || []).map(item => (item.laboratorioEsternoNome || '').trim()))
+                                                  ].filter(Boolean))
+                                                );
+                                                const datalistId = `external-labs-list-${p.id}`;
+                                                return (
+                                                  <tr className="bg-purple-50/70 border-b border-purple-200">
+                                                    <td colSpan={6} className="px-3 pb-3 pt-1.5">
+                                                      <div className="bg-white rounded-xl border border-purple-300 p-3.5 shadow-3xs max-w-4xl space-y-2.5">
+                                                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-purple-100 pb-2">
+                                                          <span className="font-extrabold text-purple-900 text-[10.5px] uppercase tracking-wider flex items-center gap-1.5">
+                                                            <Building className="h-3.5 w-3.5 text-purple-600" />
+                                                            Subappalto / Laboratorio Esterno per questo campione ({p.nome})
+                                                          </span>
+                                                          <span className="text-[9.5px] font-semibold text-purple-700 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded-full">
+                                                            Non modifica preventivo né tariffario · Richiamo automatico sul RdP
+                                                          </span>
+                                                        </div>
+
+                                                        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+                                                          <div className="md:col-span-5">
+                                                            <label className="block text-[9px] font-black text-purple-800 uppercase tracking-wider mb-1">
+                                                              Nome Laboratorio Esterno (*):
+                                                            </label>
+                                                            <input
+                                                              type="text"
+                                                              list={datalistId}
+                                                              value={currentVal.laboratorioEsternoNome || ''}
+                                                              onChange={(e) => {
+                                                                const val = e.target.value;
+                                                                setTempRisultati(prev => ({
+                                                                  ...prev,
+                                                                  [p.id]: { ...(prev[p.id] || {}), laboratorioEsternoNome: val }
+                                                                }));
+                                                              }}
+                                                              placeholder="es: Laboratorio Partner S.r.l. (Accr. ACCREDIA n. ...)"
+                                                              className="w-full bg-purple-50/30 border border-purple-200 focus:bg-white focus:border-purple-500 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-900 focus:outline-none"
+                                                            />
+                                                            <datalist id={datalistId}>
+                                                              {knownExternalLabs.map(lab => (
+                                                                <option key={lab} value={lab} />
+                                                              ))}
+                                                            </datalist>
+                                                          </div>
+
+                                                          <div className="md:col-span-7">
+                                                            <label className="block text-[9px] font-black text-purple-800 uppercase tracking-wider mb-1">
+                                                              Nota collegata alla prova sul Rapporto di Prova (Opzionale):
+                                                            </label>
+                                                            <input
+                                                              type="text"
+                                                              value={currentVal.notaLaboratorioEsterno || ''}
+                                                              onChange={(e) => {
+                                                                const val = e.target.value;
+                                                                setTempRisultati(prev => ({
+                                                                  ...prev,
+                                                                  [p.id]: { ...(prev[p.id] || {}), notaLaboratorioEsterno: val }
+                                                                }));
+                                                              }}
+                                                              placeholder="es: Accreditato ACCREDIA N° XXXX — Rif. RdP esterno n. 123/2026 — Autorizzato dal committente"
+                                                              className="w-full bg-purple-50/30 border border-purple-200 focus:bg-white focus:border-purple-500 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none"
+                                                            />
+                                                          </div>
+                                                        </div>
+
+                                                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                                          <div className="flex flex-wrap items-center gap-1.5">
+                                                            <span className="text-[9px] font-bold text-slate-400 uppercase">Modelli rapidi nota:</span>
+                                                            {[
+                                                              'Laboratorio accreditato ACCREDIA — subappalto comunicato e autorizzato dal committente',
+                                                              'Subappalto occasionale per indisponibilità strumentale — Rif. RdP esterno n. '
+                                                            ].map((presetText, pIdx) => (
+                                                              <button
+                                                                key={pIdx}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                  setTempRisultati(prev => ({
+                                                                    ...prev,
+                                                                    [p.id]: { ...(prev[p.id] || {}), notaLaboratorioEsterno: presetText }
+                                                                  }));
+                                                                }}
+                                                                className="text-[9.5px] font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 px-2 py-0.5 rounded-md transition cursor-pointer"
+                                                              >
+                                                                + {pIdx === 0 ? 'Accreditato & Autorizzato' : 'Indisponibilità Strumentale + Rif. RdP'}
+                                                              </button>
+                                                            ))}
+                                                          </div>
+                                                          <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                              setTempRisultati(prev => ({
+                                                                ...prev,
+                                                                [p.id]: {
+                                                                  ...(prev[p.id] || {}),
+                                                                  eseguitaAllEsterno: false,
+                                                                  laboratorioEsternoNome: '',
+                                                                  notaLaboratorioEsterno: ''
+                                                                }
+                                                              }));
+                                                            }}
+                                                            className="text-[10px] font-bold text-rose-600 hover:text-rose-800 cursor-pointer"
+                                                          >
+                                                            × Ripristina come prova interna
+                                                          </button>
+                                                        </div>
+                                                      </div>
+                                                    </td>
+                                                  </tr>
+                                                );
+                                              })()}
                                             </React.Fragment>
                                           );
                                           } else {
@@ -6671,7 +6836,17 @@ export function AccettazioneSection({
                                                         🛡️ ACCR
                                                       </span>
                                                     )}
+                                                    {(rData?.eseguitaAllEsterno !== undefined ? rData.eseguitaAllEsterno : p.eseguitaAllEsterno) && (
+                                                      <span className="text-[9px] text-purple-800 bg-purple-50 border border-purple-200 px-1.5 py-0.2 rounded font-extrabold" title={rData?.notaLaboratorioEsterno || 'Prova eseguita in subappalto presso laboratorio esterno'}>
+                                                        🏢 Esterna: {rData?.laboratorioEsternoNome || p.laboratorioEsternoNome || 'Lab. Esterno'}
+                                                      </span>
+                                                    )}
                                                   </div>
+                                                  {(rData?.eseguitaAllEsterno && rData?.notaLaboratorioEsterno) && (
+                                                    <div className="text-[10px] text-purple-700 italic mt-0.5">
+                                                      Nota subappalto: {rData.notaLaboratorioEsterno}
+                                                    </div>
+                                                  )}
                                                   <div className="text-[10px] text-slate-400 font-mono mt-0.5 flex flex-wrap items-center gap-1.5">
                                                     <span>{p.metodoAnalitico || 'Metodo Interno'}</span>
                                                     {p.limiteQuantificazione && (
@@ -7623,6 +7798,14 @@ export function AccettazioneSection({
                                         </button>
                                         <button
                                           type="button"
+                                          onClick={() => setEmailRdpAcc(acc)}
+                                          className="bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 rounded-lg px-3.5 py-2.5 text-xs font-black transition shadow-sm cursor-pointer flex items-center gap-1.5"
+                                          title="Prepara email precompilata per inviare il Rapporto di Prova al cliente"
+                                        >
+                                          <Mail className="h-3.5 w-3.5 text-emerald-600" /> Email Invio RdP
+                                        </button>
+                                        <button
+                                          type="button"
                                           onClick={handleCloseReportAndReturnToList}
                                           className="bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 hover:text-slate-900 rounded-lg px-4 py-2.5 text-xs font-black transition shadow-sm cursor-pointer flex items-center gap-1.5"
                                           title="Chiudi la scheda e torna all'elenco dei campioni accettati"
@@ -7689,8 +7872,37 @@ export function AccettazioneSection({
             return p?.accreditataAccredia || (p as any)?.accreditata;
           }) ?? false);
 
-          const allExternalLabs = Array.from(new Set(resolvedProve.filter(p => p.eseguitaAllEsterno && p.laboratorioEsternoNome).map(p => p.laboratorioEsternoNome as string)));
+          const resolveExternalSubcontract = (p: Prova, rData?: RisultatoProva) => {
+            const isEsterna = rData?.eseguitaAllEsterno !== undefined
+              ? rData.eseguitaAllEsterno
+              : Boolean(p.eseguitaAllEsterno);
+            const labNome = (rData?.laboratorioEsternoNome || (isEsterna ? p.laboratorioEsternoNome : '') || '').trim();
+            const nota = (rData?.notaLaboratorioEsterno || '').trim();
+            if (!isEsterna || (!labNome && !nota)) return null;
+            const key = `${labNome.toLowerCase()}||${nota.toLowerCase()}`;
+            return { key, labNome, nota };
+          };
+
+          const externalSubcontractEntries: Array<{ key: string; labNome: string; nota: string }> = [];
+          const seenExtKeys = new Set<string>();
+          resolvedProve.forEach(p => {
+            const rData = previewReportAcc.risultatiAnalisi?.find(r => r.provaId === p.id);
+            const info = resolveExternalSubcontract(p, rData);
+            if (info && !seenExtKeys.has(info.key)) {
+              seenExtKeys.add(info.key);
+              externalSubcontractEntries.push(info);
+            }
+          });
           const todayStr = new Date().toLocaleDateString('it-IT');
+          const formatRdpDateIt = (raw?: string): string => {
+            if (!raw) return '';
+            const clean = raw.trim().split('T')[0];
+            if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+              const [y, m, d] = clean.split('-');
+              return `${d}/${m}/${y}`;
+            }
+            return clean;
+          };
 
           // Categoria merceologica corrente del campione per caricare opinioni abbinate
           const currentCategory = (previewReportAcc.categoriaMerceologica || previewReportAcc.matrice || 'Generico').trim();
@@ -7915,11 +8127,20 @@ export function AccettazioneSection({
                                 {!p.accreditataAccredia && (
                                   <span className="text-slate-800 font-black ml-0.5" title="Prova NON accreditata da ACCREDIA">*</span>
                                 )}
-                                {p.eseguitaAllEsterno && p.laboratorioEsternoNome && (
-                                  <span className="text-purple-700 font-black ml-0.5" title="Prova eseguita in subappalto presso laboratorio esterno partner">
-                                    ({allExternalLabs.indexOf(p.laboratorioEsternoNome) + 1})
-                                  </span>
-                                )}
+                                {(() => {
+                                  const extInfo = resolveExternalSubcontract(p, rData);
+                                  if (!extInfo) return null;
+                                  const extNum = externalSubcontractEntries.findIndex(e => e.key === extInfo.key) + 1;
+                                  if (extNum <= 0) return null;
+                                  return (
+                                    <span
+                                      className="text-purple-700 font-black ml-0.5"
+                                      title={`Prova eseguita in subappalto presso laboratorio esterno: ${extInfo.labNome || 'Esterno'}${extInfo.nota ? ` — ${extInfo.nota}` : ''}`}
+                                    >
+                                      ({extNum})
+                                    </span>
+                                  );
+                                })()}
                               </span>
                               {isTestRevised && (
                                 <span className="inline-flex items-center gap-0.5 text-[7px] font-black bg-amber-200 text-amber-950 border border-amber-400 px-1 py-0.5 rounded-xs uppercase leading-none shrink-0" title="Parametro analitico oggetto di rettifica in questa revisione">
@@ -8051,24 +8272,53 @@ export function AccettazioneSection({
                     <span>Le prove contrassegnate con l&apos;asterisco (*) non sono accreditate da ACCREDIA.</span>
                   </div>
                 )}
-                {proveList.some(p => p.eseguitaAllEsterno && p.laboratorioEsternoNome) && (
-                  <div className="px-2.5 py-1 bg-slate-50/80 border-t border-slate-150 text-[8px] font-semibold text-slate-700 flex flex-col gap-0.5 font-sans">
-                    {Array.from(new Set(proveList.filter(p => p.eseguitaAllEsterno && p.laboratorioEsternoNome).map(p => p.laboratorioEsternoNome as string))).map(lab => (
-                      <div key={lab} className="flex items-center gap-1.5">
-                        <span className="font-black text-purple-700 text-[10px]">({allExternalLabs.indexOf(lab) + 1})</span>
-                        <span>Prova eseguita in subappalto presso laboratorio esterno: <strong className="font-bold text-slate-800">{lab}</strong></span>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                {(() => {
+                  const pageExtKeys = new Set<string>();
+                  const pageExtEntries: Array<{ num: number; key: string; labNome: string; nota: string }> = [];
+                  proveList.forEach(p => {
+                    const rData = previewReportAcc.risultatiAnalisi?.find(r => r.provaId === p.id);
+                    const info = resolveExternalSubcontract(p, rData);
+                    if (info && !pageExtKeys.has(info.key)) {
+                      pageExtKeys.add(info.key);
+                      const num = externalSubcontractEntries.findIndex(e => e.key === info.key) + 1;
+                      if (num > 0) {
+                        pageExtEntries.push({ num, ...info });
+                      }
+                    }
+                  });
+                  if (pageExtEntries.length === 0) return null;
+                  return (
+                    <div className="px-2.5 py-1.5 bg-slate-50/80 border-t border-slate-150 text-[8px] font-semibold text-slate-700 flex flex-col gap-0.5 font-sans">
+                      {pageExtEntries.map(entry => (
+                        <div key={entry.key} className="flex items-start gap-1.5 leading-snug">
+                          <span className="font-black text-purple-700 text-[9.5px] shrink-0">({entry.num})</span>
+                          <span>
+                            Prova eseguita in subappalto presso laboratorio esterno
+                            {entry.labNome ? (
+                              <>
+                                : <strong className="font-bold text-slate-900">{entry.labNome}</strong>
+                              </>
+                            ) : null}
+                            {entry.nota ? (
+                              <span className="text-slate-700"> — {entry.nota}</span>
+                            ) : null}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
                 {showContinuationBadge && (
                   <div className="p-2 bg-emerald-50/70 border-t border-emerald-100 text-center text-[8.5px] font-bold text-emerald-850 flex items-center justify-center gap-1.5 font-mono">
-                    <span>➡️ Il Rapporto di Prova prosegue a Pagina 2 con ulteriori prove analitiche e relative convalidazioni / firme</span>
+                    <span>Il Rapporto di Prova prosegue a Pagina 2 con ulteriori prove analitiche e relative convalidazioni / firme</span>
                   </div>
                 )}
               </div>
             );
           };
+
+          // Valutazione automatica Checklist Pre-Emissione ISO/IEC 17025 §7.8
+          const preEmissionReport = evaluateRdpPreEmissionChecklist(previewReportAcc, prove, strumenti || []);
 
           // Nuovo Stato Locale Temporaneo interno al Modal per l'aggiunta rapida di un'opinione
           return (
@@ -8091,17 +8341,46 @@ export function AccettazioneSection({
                       <Award className="h-4 w-4" />
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <h4 className="font-extrabold text-[10px] uppercase tracking-wider text-slate-400">Rapporto di Prova LIMS Avanzato</h4>
                         <span className="bg-emerald-900/80 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded text-[9px] font-mono font-bold">
                           📄 {totalRdpPages === 1 ? '1 Pagina A4 (Pag. 1/1)' : `${totalRdpPages} Pagine A4`}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowPreEmissionPanel(prev => !prev)}
+                          className={`px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider border flex items-center gap-1 cursor-pointer transition ${
+                            preEmissionReport.errorCount > 0
+                              ? 'bg-rose-900/80 text-rose-200 border-rose-500/50 hover:bg-rose-800'
+                              : preEmissionReport.warningCount > 0
+                                ? 'bg-amber-900/80 text-amber-200 border-amber-500/50 hover:bg-amber-800'
+                                : 'bg-emerald-900/80 text-emerald-200 border-emerald-500/50 hover:bg-emerald-800'
+                          }`}
+                          title="Mostra o nascondi la Checklist Automatica Pre-Emissione ISO/IEC 17025"
+                        >
+                          <ShieldCheck className="h-3 w-3" />
+                          {preEmissionReport.errorCount > 0
+                            ? `Pre-Emissione: ${preEmissionReport.errorCount} Criticità`
+                            : preEmissionReport.warningCount > 0
+                              ? `Pre-Emissione: ${preEmissionReport.warningCount} Avvisi`
+                              : 'Pre-Emissione ISO OK'}
+                        </button>
                       </div>
                       <h3 className="font-black text-sm text-white">Certificato: Rapporto di Prova N. {previewReportAcc.codiceAccettazione}</h3>
                     </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEmailRdpAcc(previewReportAcc)}
+                      className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-2 border border-emerald-400/40 transition cursor-pointer shadow-xs"
+                      title="Prepara email precompilata per inviare questo Rapporto di Prova al cliente"
+                    >
+                      <Mail className="h-3.5 w-3.5" />
+                      <span>Email RdP</span>
+                    </button>
+
                     {/* Selettore Impaginazione A4 Antitaglio */}
                     <div className="flex items-center bg-indigo-500 rounded-lg px-2.5 py-1.5 border border-indigo-400">
                       <span className="text-[9px] font-bold uppercase tracking-wider text-slate-200 mr-2">Impaginazione A4:</span>
@@ -8147,6 +8426,58 @@ export function AccettazioneSection({
                     </button>
                   </div>
                 </div>
+
+                {/* CHECKLIST AUTOMATICA PRE-EMISSIONE ISO/IEC 17025 (SOLO SCHERMO - MAI STAMPATA) */}
+                {showPreEmissionPanel && (
+                  <div
+                    className={`px-4 py-2.5 border-b shrink-0 print:hidden ${
+                      preEmissionReport.errorCount > 0
+                        ? 'bg-rose-50 border-rose-200'
+                        : preEmissionReport.warningCount > 0
+                          ? 'bg-amber-50/80 border-amber-200'
+                          : 'bg-emerald-50/70 border-emerald-200'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                        <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />
+                        Checklist Automatica Pre-Emissione RdP (ISO/IEC 17025 §7.8)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowPreEmissionPanel(false)}
+                        className="text-[10px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                      >
+                        Nascondi
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                      {preEmissionReport.items.map(check => (
+                        <div
+                          key={check.id}
+                          className={`p-2 rounded-xl border text-left text-[10px] leading-snug ${
+                            check.severity === 'error'
+                              ? 'bg-white border-rose-300 text-rose-900'
+                              : check.severity === 'warning'
+                                ? 'bg-white border-amber-300 text-amber-900'
+                                : 'bg-white/90 border-emerald-200 text-emerald-900'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1 font-extrabold mb-0.5">
+                            <span className="truncate">
+                              {check.severity === 'error' ? '🔴 ' : check.severity === 'warning' ? '⚠️ ' : '✅ '}
+                              {check.label}
+                            </span>
+                            <span className="text-[8px] font-mono text-slate-400 shrink-0">{check.isoRef}</span>
+                          </div>
+                          <p className="text-[9.5px] opacity-85 line-clamp-2" title={check.detail}>
+                            {check.detail}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* AREA PRINCIPALE: FOGLI A4 CERTIFICATO */}
                 <div className="flex-1 flex flex-col overflow-hidden min-h-0 bg-slate-100">
@@ -8245,22 +8576,9 @@ export function AccettazioneSection({
                                   {/* PARAMETRI ACCETTAZIONE ED IDENTIFICAZIONE CAMPIONE - COMPACT LAYOUT */}
                                   <div className="border border-slate-200 rounded-lg overflow-hidden mb-3 text-left">
                                     <div className="grid grid-cols-1 md:grid-cols-12 text-[9px] leading-tight">
-                                      {/* Blocco Cliente e Destinatario in sequenza orizzontale */}
-                                      <div className="col-span-12 p-2.5 bg-slate-50/50 border-b border-slate-200 grid grid-cols-2 gap-4">
-                                        <div className="border-r border-dashed border-slate-200/80 pr-4 text-left">
-                                          <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">Cliente</span>
-                                          {payingClient ? (
-                                            <div className="space-y-0.5 text-slate-800 font-medium">
-                                              <h5 className="font-extrabold text-[10.5px] text-slate-900 uppercase leading-snug">{payingClient.denominazione}</h5>
-                                              <p className="text-slate-600 text-[9px]">{payingClient.indirizzo}</p>
-                                              <p className="font-mono text-[8px] text-slate-400">P.IVA / C.F.: <strong className="text-slate-700 font-medium">{payingClient.partitaIva}</strong></p>
-                                            </div>
-                                          ) : (
-                                            <p className="text-slate-400 italic">Cliente n.d.</p>
-                                          )}
-                                        </div>
-
-                                        <div className="text-left pl-1">
+                                      {/* Blocco Destinatario Finale e Cliente (disposti verticalmente: Cliente sotto Destinatario Finale) */}
+                                      <div className="col-span-12 px-2.5 py-2 bg-slate-50/50 border-b border-slate-200 flex flex-col divide-y divide-dashed divide-slate-200/90">
+                                        <div className="pb-1.5 text-left">
                                           <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">Destinatario Finale</span>
                                           <div className="space-y-0.5 text-slate-800 font-medium">
                                             <h5 className="font-extrabold text-[10.5px] text-slate-900 uppercase leading-snug">
@@ -8269,67 +8587,144 @@ export function AccettazioneSection({
                                                 : (client ? client.denominazione : 'Nessuno')}
                                             </h5>
                                             {client && (!previewReportAcc.destinatarioFinale || previewReportAcc.destinatarioFinale === 'Stesso Committente') && (
-                                              <>
-                                                <p className="text-slate-600 text-[9px]">{client.indirizzo}</p>
-                                                <p className="font-mono text-[8px] text-slate-400">Dettaglio: <strong className="text-slate-700 font-medium">{client.email}</strong></p>
-                                              </>
+                                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                                                {client.indirizzo && <p className="text-slate-600 text-[9px]">{client.indirizzo}</p>}
+                                                {client.email && (
+                                                  <p className="font-mono text-[8px] text-slate-400">
+                                                    Dettaglio: <strong className="text-slate-700 font-medium">{client.email}</strong>
+                                                  </p>
+                                                )}
+                                              </div>
                                             )}
                                           </div>
                                         </div>
+
+                                        <div className="pt-1.5 text-left">
+                                          <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">Cliente</span>
+                                          {payingClient ? (
+                                            <div className="space-y-0.5 text-slate-800 font-medium">
+                                              <h5 className="font-extrabold text-[10.5px] text-slate-900 uppercase leading-snug">{payingClient.denominazione}</h5>
+                                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                                                {payingClient.indirizzo && <p className="text-slate-600 text-[9px]">{payingClient.indirizzo}</p>}
+                                                {payingClient.partitaIva && (
+                                                  <p className="font-mono text-[8px] text-slate-400">
+                                                    P.IVA / C.F.: <strong className="text-slate-700 font-medium">{payingClient.partitaIva}</strong>
+                                                  </p>
+                                                )}
+                                              </div>
+                                            </div>
+                                          ) : (
+                                            <p className="text-slate-400 italic">Cliente n.d.</p>
+                                          )}
+                                        </div>
                                       </div>
 
-                                      {/* Dati Campionamento Disposti Orizzontalmente */}
-                                      <div className="col-span-12 p-2.5 bg-white grid grid-cols-2 md:grid-cols-5 gap-2.5 text-[9px]">
-                                        <div>
-                                          <span className="text-[7px] font-bold text-slate-400 uppercase block">Numero Campione</span>
-                                          <span className="font-mono font-bold text-slate-850 block">{previewReportAcc.codiceAccettazione}</span>
-                                        </div>
-                                        <div>
-                                          <span className="text-[7px] font-bold text-slate-400 uppercase block">Data Ricevimento</span>
-                                          <span className="text-slate-800 font-medium block">{previewReportAcc.dataAccettazione} {previewReportAcc.oraRicevimento ? `ore ${previewReportAcc.oraRicevimento}` : ''}</span>
-                                        </div>
-                                        <div>
-                                          <span className="text-[7px] font-bold text-slate-400 uppercase block">Inizio Prove</span>
-                                          <span className="font-mono text-slate-800 font-medium block">{previewReportAcc.dataInizioProva || previewReportAcc.dataAccettazione}</span>
-                                        </div>
-                                        <div>
-                                          <span className="text-[7px] font-bold text-slate-400 uppercase block">Termine Prove</span>
-                                          <span className="font-mono text-slate-800 font-medium block">{previewReportAcc.dataTermineProva || previewReportAcc.consegnaPrevista || todayStr}</span>
-                                        </div>
-                                        <div>
-                                          <span className="text-[7px] font-bold text-slate-400 uppercase block">Categoria Merceologica</span>
-                                          <span className="text-slate-800 font-normal block leading-tight">{currentCategory}</span>
-                                        </div>
-
-                                        <div className="md:col-span-2">
-                                          <span className="text-[7px] font-bold text-slate-400 uppercase block">Descrizione Campione</span>
-                                          <span className="text-slate-800 font-medium block leading-tight">{previewReportAcc.descrizioneCampione} <span className="text-[8px] text-slate-400 font-normal">da parte del laboratorio</span></span>
-                                        </div>
-                                        <div className="md:col-span-2">
-                                          <span className="text-[7px] font-bold text-slate-400 uppercase block">Etichetta Campione</span>
-                                          <span className="text-slate-700 font-medium italic block leading-tight truncate">{previewReportAcc.etichettaCampione || 'Nessuna etichetta allegata'}</span>
-                                        </div>
-                                        <div>
-                                          <span className="text-[7px] font-bold text-slate-400 uppercase block">Quantità</span>
-                                          <span className="text-slate-800 font-medium block">{previewReportAcc.quantitaCampione || 'N/A'}</span>
+                                      {/* Dati Campione Organizzati in 3 Fasce Logiche (Riferimenti/Date, Identificazione, Campionamento) */}
+                                      <div className="col-span-12 bg-white divide-y divide-slate-150 text-[9px]">
+                                        {/* Fascia 1: Riferimenti e Date (formato uniforme GG/MM/AAAA) */}
+                                        <div className="px-2.5 py-2 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                                          <div>
+                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Numero Campione</span>
+                                            <span className="font-mono font-extrabold text-slate-900 block">{previewReportAcc.codiceAccettazione}</span>
+                                          </div>
+                                          <div>
+                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Data Ricevimento</span>
+                                            <span className="font-mono text-slate-800 font-semibold block">
+                                              {formatRdpDateIt(previewReportAcc.dataAccettazione)}
+                                              {previewReportAcc.oraRicevimento ? ` ore ${previewReportAcc.oraRicevimento}` : ''}
+                                            </span>
+                                          </div>
+                                          <div>
+                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Inizio Prove</span>
+                                            <span className="font-mono text-slate-800 font-semibold block">
+                                              {formatRdpDateIt(previewReportAcc.dataInizioProva || previewReportAcc.dataAccettazione)}
+                                            </span>
+                                          </div>
+                                          <div>
+                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Termine Prove</span>
+                                            <span className="font-mono text-slate-800 font-semibold block">
+                                              {formatRdpDateIt(previewReportAcc.dataTermineProva || previewReportAcc.consegnaPrevista) || todayStr}
+                                            </span>
+                                          </div>
                                         </div>
 
-                                        <div>
-                                          <span className="text-[7px] font-bold text-slate-400 uppercase block">Imballaggio</span>
-                                          <span className="text-slate-800 font-medium block">{previewReportAcc.imballaggio || 'Bottiglia idonea'}</span>
-                                        </div>
-                                        <div className="md:col-span-2">
-                                          <span className="text-[7px] font-bold text-slate-400 uppercase block">Campionamento a cura di</span>
-                                          <span className="text-slate-800 font-medium block">{previewReportAcc.campionatoDa || 'A cura del Cliente'}</span>
-                                        </div>
-                                        <div className="md:col-span-2">
-                                          <span className="text-[7px] font-bold text-slate-400 uppercase block">Procedura di Campionamento</span>
-                                          <span className="text-slate-600 italic block leading-tight">{previewReportAcc.proceduraCampionamento || 'Non dichiarata'}</span>
+                                        {/* Fascia 2: Identificazione del Campione */}
+                                        <div className="px-2.5 py-2 grid grid-cols-2 sm:grid-cols-12 gap-2.5">
+                                          <div className="sm:col-span-3">
+                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Categoria Merceologica</span>
+                                            <span className="text-slate-800 font-semibold block leading-tight">{currentCategory}</span>
+                                          </div>
+                                          <div className="sm:col-span-4">
+                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Descrizione Campione</span>
+                                            <span className="text-slate-900 font-bold block leading-tight">{previewReportAcc.descrizioneCampione}</span>
+                                          </div>
+                                          <div className="sm:col-span-5">
+                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Etichetta Campione</span>
+                                            <span className="text-slate-700 font-medium italic block leading-tight whitespace-normal break-words">
+                                              {previewReportAcc.etichettaCampione || 'Nessuna etichetta allegata'}
+                                            </span>
+                                          </div>
+                                          <div className="sm:col-span-3">
+                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Quantità</span>
+                                            <span className="text-slate-800 font-medium block">{previewReportAcc.quantitaCampione || 'N/D'}</span>
+                                          </div>
+                                          <div className="sm:col-span-9">
+                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Imballaggio</span>
+                                            <span className="text-slate-800 font-medium block">{previewReportAcc.imballaggio || 'Contenitore idoneo'}</span>
+                                          </div>
                                         </div>
 
-                                        <div className="md:col-span-5 border-t border-slate-100 pt-1.5 mt-0.5">
-                                          <span className="text-[7px] font-bold text-slate-400 uppercase block">Informazioni dal Cliente</span>
-                                          <span className="text-slate-600 italic font-medium block leading-normal">{previewReportAcc.informazioniCliente || 'Nessuna riserva / Informazione idonea.'}</span>
+                                        {/* Fascia 3: Campionamento, Dati Prelievo (se compilati) e Informazioni dal Cliente */}
+                                        <div className="px-2.5 py-2 space-y-2">
+                                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                                            <div className="sm:col-span-5">
+                                              <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Campionamento a cura di</span>
+                                              <span className="text-slate-800 font-medium block">{previewReportAcc.campionatoDa || 'A cura del Cliente'}</span>
+                                            </div>
+                                            <div className="sm:col-span-7">
+                                              <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Procedura di Campionamento</span>
+                                              <span className="text-slate-600 italic block leading-tight">{previewReportAcc.proceduraCampionamento || 'Non dichiarata'}</span>
+                                            </div>
+                                          </div>
+
+                                          {(previewReportAcc.dataPrelievo || previewReportAcc.puntoPrelievo || previewReportAcc.comunePrelievo || previewReportAcc.temperaturaArrivo) && (
+                                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1.5 border-t border-dashed border-slate-150">
+                                              {previewReportAcc.dataPrelievo && (
+                                                <div>
+                                                  <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Data / Ora Prelievo</span>
+                                                  <span className="font-mono text-slate-800 font-medium block">
+                                                    {formatRdpDateIt(previewReportAcc.dataPrelievo)}
+                                                    {previewReportAcc.oraPrelievo ? ` ore ${previewReportAcc.oraPrelievo}` : ''}
+                                                  </span>
+                                                </div>
+                                              )}
+                                              {previewReportAcc.comunePrelievo && (
+                                                <div>
+                                                  <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Comune Prelievo</span>
+                                                  <span className="text-slate-800 font-medium block">{previewReportAcc.comunePrelievo}</span>
+                                                </div>
+                                              )}
+                                              {previewReportAcc.puntoPrelievo && (
+                                                <div>
+                                                  <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Punto di Prelievo</span>
+                                                  <span className="text-slate-800 font-medium block">{previewReportAcc.puntoPrelievo}</span>
+                                                </div>
+                                              )}
+                                              {previewReportAcc.temperaturaArrivo && (
+                                                <div>
+                                                  <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Temp. all&apos;Arrivo</span>
+                                                  <span className="font-mono text-slate-800 font-medium block">{previewReportAcc.temperaturaArrivo}</span>
+                                                </div>
+                                              )}
+                                            </div>
+                                          )}
+
+                                          <div className="pt-1.5 border-t border-slate-100">
+                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Informazioni dal Cliente</span>
+                                            <span className="text-slate-600 italic font-medium block leading-normal whitespace-normal break-words">
+                                              {previewReportAcc.informazioniCliente || 'Nessuna riserva / Informazione idonea.'}
+                                            </span>
+                                          </div>
                                         </div>
                                       </div>
                                     </div>
@@ -8389,7 +8784,7 @@ export function AccettazioneSection({
                               {pageSpec.hasRepeatabilityDetail && previewReportAcc.risultatiAnalisi?.some(r => r.determinazioniRipetibilita && r.determinazioniRipetibilita.length > 0) && (
                                 <div className="mt-3 border border-orange-200 p-3 rounded-lg bg-orange-50/5 text-[9.5px] mb-3 avoid-break text-left">
                                   <span className="font-extrabold text-orange-950 uppercase tracking-wider text-[8px] flex items-center gap-1.5 mb-2 pb-1 border-b border-orange-150">
-                                    🔄 Dettaglio Tracciabilità Prove di Ripetibilità dei Tecnici
+                                    Dettaglio Tracciabilità Prove di Ripetibilità dei Tecnici
                                   </span>
                                   <div className="space-y-2">
                                     {previewReportAcc.risultatiAnalisi
@@ -8445,7 +8840,7 @@ export function AccettazioneSection({
                                                     {d.valore} <span className="font-sans text-[8px] font-bold text-slate-500">{r.unitaMisura}</span>
                                                   </div>
                                                   <div className="text-[8px] font-bold text-indigo-950 mt-0.5 bg-indigo-50/50 px-1 py-0.5 rounded truncate" title={d.tecnico}>
-                                                    👤 {d.tecnico || 'N/A'}
+                                                    Tecnico: {d.tecnico || 'N/A'}
                                                   </div>
                                                 </div>
                                               ))}
@@ -8468,7 +8863,7 @@ export function AccettazioneSection({
                               {pageSpec.hasNotebook && previewReportAcc.risultatiAnalisi?.some(r => r.quadernoCalcolo?.formula) && (
                                 <div className="mt-3 border border-indigo-200 p-3 rounded-lg bg-indigo-50/5 text-[9.5px] mb-3 avoid-break">
                                   <span className="font-extrabold text-indigo-950 uppercase tracking-wider text-[8px] flex items-center gap-1.5 mb-2 pb-1 border-b border-indigo-150">
-                                    📒 Allegato Registro Calcolo di Laboratorio
+                                    Allegato Registro Calcolo di Laboratorio
                                   </span>
                                   <div className="space-y-1.5">
                                     {previewReportAcc.risultatiAnalisi
@@ -8483,7 +8878,7 @@ export function AccettazioneSection({
                                               <div className="font-mono text-indigo-950 text-[9.5px] font-bold mt-0.5">Valore: {formatValoreRilevatoDisplay(r.valoreRilevato)} {r.unitaMisura}</div>
                                               {qc.noteStrumento && (
                                                 <div className="text-[8px] text-slate-500 font-sans mt-1 flex items-center gap-1">
-                                                  <span className="font-bold text-slate-600">🏷️ Strumento:</span>
+                                                  <span className="font-bold text-slate-600">Strumento:</span>
                                                   <span className="text-slate-800 font-medium truncate" title={qc.noteStrumento}>{qc.noteStrumento}</span>
                                                 </div>
                                               )}
@@ -8510,88 +8905,108 @@ export function AccettazioneSection({
                                 </div>
                               )}
 
-                              {/* 1. FIRME DEI RESPONSABILI DI REPARTO - Inserite subito dopo l'ultima prova */}
-                              {pageSpec.hasFirmeReparto && (
-                                <div className="mt-5 pt-2.5 border-t border-slate-300 font-bold text-[9.5px] uppercase tracking-normal avoid-break pr-2">
-                                  <div className="flex justify-start text-left items-start">
-                                    <div className="w-full max-w-[280px] space-y-2">
-                                      <div className="border-b border-dashed border-slate-300 pb-1">
-                                        <span className="text-[7px] text-slate-500 font-bold uppercase tracking-widest leading-none font-mono block">
-                                          I Responsabili di Reparto
-                                        </span>
+                              {/* FIRME, CONFORMITÀ E OPINIONI (Affiancate quando non vi sono Conformità/Opinioni intermedie) */}
+                              {(() => {
+                                const hasConformitaText = Boolean(pageSpec.hasConformita && (previewReportAcc.dichiarazioneConformita || '').trim());
+                                const hasOpinioniText = Boolean(pageSpec.hasOpinioni && (previewReportAcc.opinioniInterpretazioni || '').trim());
+                                const canSideBySideSignatures =
+                                  pageSpec.hasFirmeReparto && pageSpec.hasFirmaTecnico && !hasConformitaText && !hasOpinioniText;
+
+                                const repartoBlock = (
+                                  <div className="w-full max-w-[280px] space-y-2 text-left">
+                                    <div className="border-b border-dashed border-slate-300 pb-1">
+                                      <span className="text-[7px] text-slate-500 font-bold uppercase tracking-widest leading-none font-mono block">
+                                        I Responsabili di Reparto
+                                      </span>
+                                    </div>
+                                    <div className="space-y-0.5 pt-1">
+                                      <div className="font-mono text-[8.5px] font-bold text-slate-850 leading-tight">
+                                        {formatFirmatarioName(previewReportAcc.firmatarioReparto1 || (operators || []).find(o => o.attivo !== false && o.autorizzatoFirma !== false && ((o.ruoloFirma || '').toLowerCase() === 'responsabile di reparto' || (o.ruolo || '').toLowerCase() === 'responsabile di reparto'))?.nome || 'Dott.ssa S. Bianchi')}
                                       </div>
-                                      
-                                      {/* Reparto 1 */}
-                                      <div className="space-y-0.5">
+                                      <div className="text-[6.5px] text-slate-500 font-semibold tracking-tight uppercase leading-normal font-sans">Responsabile di Reparto</div>
+                                    </div>
+                                    {previewReportAcc.firmatarioReparto2 && (
+                                      <div className="space-y-0.5 pt-1.5 border-t border-slate-100">
                                         <div className="font-mono text-[8.5px] font-bold text-slate-850 leading-tight">
-                                          {formatFirmatarioName(previewReportAcc.firmatarioReparto1 || (operators || []).find(o => o.attivo !== false && o.autorizzatoFirma !== false && ((o.ruoloFirma || '').toLowerCase() === 'responsabile di reparto' || (o.ruolo || '').toLowerCase() === 'responsabile di reparto'))?.nome || 'Dott.ssa S. Bianchi')}
+                                          {formatFirmatarioName(previewReportAcc.firmatarioReparto2)}
                                         </div>
                                         <div className="text-[6.5px] text-slate-500 font-semibold tracking-tight uppercase leading-normal font-sans">Responsabile di Reparto</div>
                                       </div>
+                                    )}
+                                  </div>
+                                );
 
-                                      {/* Reparto 2 (se selezionato) */}
-                                      {previewReportAcc.firmatarioReparto2 && (
-                                        <div className="space-y-0.5 pt-1.5 border-t border-slate-100">
-                                          <div className="font-mono text-[8.5px] font-bold text-slate-850 leading-tight">
-                                            {formatFirmatarioName(previewReportAcc.firmatarioReparto2)}
-                                          </div>
-                                          <div className="text-[6.5px] text-slate-500 font-semibold tracking-tight uppercase leading-normal font-sans">Responsabile di Reparto</div>
-                                        </div>
-                                      )}
+                                const tecnicoBlock = (
+                                  <div className="w-full max-w-[280px] space-y-2 text-right">
+                                    <div className="border-b border-dashed border-slate-300 pb-1 text-right">
+                                      <span className="text-[7px] text-slate-500 font-bold uppercase tracking-widest leading-none font-mono block">
+                                        {previewReportAcc.ruoloFirmatarioTecnico ? (previewReportAcc.ruoloFirmatarioTecnico.toLowerCase().startsWith('il ') ? previewReportAcc.ruoloFirmatarioTecnico : `Il ${previewReportAcc.ruoloFirmatarioTecnico}`) : 'Il Responsabile Tecnico'}
+                                      </span>
+                                    </div>
+                                    <div className="space-y-1 pt-1">
+                                      <div className="font-mono text-[8.5px] font-bold text-slate-900 leading-tight uppercase font-medium">
+                                        {formatFirmatarioName(previewReportAcc.firmatarioTecnico || (operators || []).find(o => o.attivo !== false && o.autorizzatoFirma !== false && ((o.ruoloFirma || '').toLowerCase().includes('tecnico') || (o.ruolo || '').toLowerCase() === 'responsabile tecnico'))?.nome || 'Dott. Chim. F. Lupo')}
+                                      </div>
+                                      <div className="text-[6.5px] text-slate-500 font-semibold tracking-tight uppercase leading-normal font-sans">
+                                        {previewReportAcc.ruoloFirmatarioTecnico || 'Responsabile Tecnico'}
+                                      </div>
                                     </div>
                                   </div>
-                                </div>
-                              )}
+                                );
 
-                              {/* 2. Dichiarazione di Conformità (ISO 17025) / Giudizio di Conformità */}
-                              {pageSpec.hasConformita && (previewReportAcc.dichiarazioneConformita || '').trim() && (
-                                <div className="mt-4 mb-3 p-3 rounded-lg border border-emerald-200 bg-emerald-55/20 text-[9.5px] leading-relaxed text-slate-700 font-medium relative text-left avoid-break">
-                                  <span className="absolute -top-2 left-4 bg-white border border-emerald-200 px-2 rounded-full text-[7.5px] font-black text-emerald-800 uppercase tracking-widest block shadow-3xs">
-                                    Dichiarazione di Conformità / Giudizio di Conformità
-                                  </span>
-                                  <p className="whitespace-pre-line font-medium leading-relaxed">{previewReportAcc.dichiarazioneConformita}</p>
-                                </div>
-                              )}
+                                if (canSideBySideSignatures) {
+                                  return (
+                                    <div className="mt-5 pt-3 border-t border-slate-300 font-bold text-[9.5px] uppercase tracking-normal avoid-break flex justify-between items-start gap-6">
+                                      {repartoBlock}
+                                      {tecnicoBlock}
+                                    </div>
+                                  );
+                                }
 
-                              {/* Opinioni ed Interpretazioni (ISO 17025) */}
-                              {pageSpec.hasOpinioni && (previewReportAcc.opinioniInterpretazioni || '').trim() && (
-                                <div className="mt-4 mb-3 p-3 rounded-lg border border-indigo-200 bg-indigo-50/10 text-[9.5px] leading-relaxed text-slate-700 font-medium relative text-left avoid-break">
-                                  <span className="absolute -top-2 left-4 bg-white border border-indigo-150 px-2 rounded-full text-[7.5px] font-black text-indigo-900 uppercase tracking-widest block shadow-3xs">
-                                    Opinioni ed Interpretazioni
-                                  </span>
-                                  <p className="whitespace-pre-line font-medium leading-relaxed">{previewReportAcc.opinioniInterpretazioni}</p>
-                                </div>
-                              )}
+                                return (
+                                  <>
+                                    {pageSpec.hasFirmeReparto && (
+                                      <div className="mt-5 pt-2.5 border-t border-slate-300 font-bold text-[9.5px] uppercase tracking-normal avoid-break pr-2">
+                                        <div className="flex justify-start text-left items-start">
+                                          {repartoBlock}
+                                        </div>
+                                      </div>
+                                    )}
 
-                              {/* 3. FIRMA RESPONSABILE TECNICO / RESPONSABILE DEL LABORATORIO */}
-                              {pageSpec.hasFirmaTecnico && (
-                                <div className="mt-4 pt-2.5 border-t border-slate-300 font-bold text-[9.5px] uppercase tracking-normal avoid-break pr-2">
-                                  <div className="flex justify-end text-right items-start">
-                                    <div className="w-full max-w-[280px] space-y-2 text-right">
-                                      <div className="border-b border-dashed border-slate-300 pb-1 text-right">
-                                        <span className="text-[7px] text-slate-500 font-bold uppercase tracking-widest leading-none font-mono block">
-                                          {previewReportAcc.ruoloFirmatarioTecnico ? (previewReportAcc.ruoloFirmatarioTecnico.toLowerCase().startsWith('il ') ? previewReportAcc.ruoloFirmatarioTecnico : `Il ${previewReportAcc.ruoloFirmatarioTecnico}`) : 'Il Responsabile Tecnico'}
+                                    {hasConformitaText && (
+                                      <div className="mt-4 mb-3 p-3 rounded-lg border border-emerald-200 bg-emerald-55/20 text-[9.5px] leading-relaxed text-slate-700 font-medium relative text-left avoid-break">
+                                        <span className="absolute -top-2 left-4 bg-white border border-emerald-200 px-2 rounded-full text-[7.5px] font-black text-emerald-800 uppercase tracking-widest block shadow-3xs">
+                                          Dichiarazione di Conformità / Giudizio di Conformità
                                         </span>
+                                        <p className="whitespace-pre-line font-medium leading-relaxed">{previewReportAcc.dichiarazioneConformita}</p>
                                       </div>
-                                      
-                                      <div className="space-y-1">
-                                        <div className="font-mono text-[8.5px] font-bold text-slate-900 leading-tight uppercase font-medium">
-                                          {formatFirmatarioName(previewReportAcc.firmatarioTecnico || (operators || []).find(o => o.attivo !== false && o.autorizzatoFirma !== false && ((o.ruoloFirma || '').toLowerCase().includes('tecnico') || (o.ruolo || '').toLowerCase() === 'responsabile tecnico'))?.nome || 'Dott. Chim. F. Lupo')}
-                                        </div>
-                                        <div className="text-[6.5px] text-slate-500 font-semibold tracking-tight uppercase leading-normal font-sans">
-                                          {previewReportAcc.ruoloFirmatarioTecnico || 'Responsabile Tecnico'}
+                                    )}
+
+                                    {hasOpinioniText && (
+                                      <div className="mt-4 mb-3 p-3 rounded-lg border border-indigo-200 bg-indigo-50/10 text-[9.5px] leading-relaxed text-slate-700 font-medium relative text-left avoid-break">
+                                        <span className="absolute -top-2 left-4 bg-white border border-indigo-150 px-2 rounded-full text-[7.5px] font-black text-indigo-900 uppercase tracking-widest block shadow-3xs">
+                                          Opinioni ed Interpretazioni
+                                        </span>
+                                        <p className="whitespace-pre-line font-medium leading-relaxed">{previewReportAcc.opinioniInterpretazioni}</p>
+                                      </div>
+                                    )}
+
+                                    {pageSpec.hasFirmaTecnico && (
+                                      <div className="mt-4 pt-2.5 border-t border-slate-300 font-bold text-[9.5px] uppercase tracking-normal avoid-break pr-2">
+                                        <div className="flex justify-end text-right items-start">
+                                          {tecnicoBlock}
                                         </div>
                                       </div>
-                                    </div>
-                                  </div>
-                                </div>
-                              )}
+                                    )}
+                                  </>
+                                );
+                              })()}
 
                               {/* 4. NOTA 1 COLLOCATA IN CALCE AL RAPPORTO DI PROVA */}
                               {pageSpec.hasNota1 && ((previewReportAcc.nota1 !== undefined ? previewReportAcc.nota1 : customNota1) || '').trim() && (
                                 <div className="mt-4 border-t border-dashed border-slate-300 pt-2 text-[8.5px] text-slate-600 leading-relaxed normal-case font-sans avoid-break">
-                                  <span className="not-italic font-bold text-slate-800 uppercase tracking-wider text-[8px] block font-mono mb-0.5">
-                                    📌 Note e Avvertenze:
+                                  <span className="not-italic font-bold text-slate-800 uppercase tracking-wider text-[7.5px] block font-mono mb-0.5">
+                                    Note e Avvertenze
                                   </span>
                                   <p className="whitespace-pre-line leading-relaxed">{previewReportAcc.nota1 !== undefined ? previewReportAcc.nota1 : customNota1}</p>
                                 </div>
@@ -8602,7 +9017,7 @@ export function AccettazioneSection({
                                 <div className="mt-3 border border-amber-300 bg-amber-50/20 p-2.5 rounded-lg text-[8px] text-slate-700 leading-normal normal-case font-normal avoid-break text-left shadow-2xs">
                                   <div className="flex items-center justify-between border-b border-amber-200 pb-1 mb-1">
                                     <span className="font-extrabold uppercase tracking-wider text-[7.5px] text-amber-900 text-left">
-                                      ⚠️ NOTA DI RETTIFICA & REVISIONE CONTROLLATA (ISO/IEC 17025 §7.8.8)
+                                      NOTA DI RETTIFICA E REVISIONE CONTROLLATA (ISO/IEC 17025 §7.8.8)
                                     </span>
                                     {previewReportAcc.tipologiaRevisione && (
                                       <span className="text-[7px] font-bold bg-amber-100/80 text-amber-900 px-1.5 py-0.5 rounded font-mono">
@@ -8621,7 +9036,7 @@ export function AccettazioneSection({
                                   {/* LEGENDA SIMBOLO [Δ] */}
                                   <div className="mt-1.5 bg-amber-50/60 border border-amber-200/70 rounded px-2 py-1 text-left">
                                     <p className="text-[7px] font-extrabold text-amber-800 uppercase tracking-wider mb-0.5 font-mono">
-                                      📋 Legenda Segni di Revisione:
+                                      Legenda Segni di Revisione:
                                     </p>
                                     <p className="text-[7px] text-slate-700 leading-snug">
                                       <span className="font-mono font-bold text-amber-700">[Δ]</span> — Il simbolo <span className="font-mono font-bold">[Δ]</span> posto accanto a un parametro analitico indica che quel dato è stato oggetto di <strong>rettifica</strong> rispetto alla revisione precedente (Rev. {String(previewReportAcc.revisioneCorrente - 1).padStart(2, '0')}). I parametri privi del simbolo <span className="font-mono font-bold">[Δ]</span> rimangono invariati rispetto alla versione precedente.
@@ -8632,7 +9047,7 @@ export function AccettazioneSection({
                                   {previewReportAcc.statoRevisione === 'In Bozza' ? (
                                     <div className="mt-1.5 bg-rose-50/70 border border-rose-300 rounded px-2 py-1 text-left">
                                       <p className="text-[7px] font-extrabold text-rose-800 uppercase tracking-wider mb-0.5 font-mono">
-                                        ⏳ BOZZA DI REVISIONE IN LAVORAZIONE (NON ANCORA APPROVATA):
+                                        BOZZA DI REVISIONE IN LAVORAZIONE (NON ANCORA APPROVATA):
                                       </p>
                                       <p className="text-[7px] text-rose-900 leading-snug font-semibold">
                                         Attenzione: La presente Revisione {String(previewReportAcc.revisioneCorrente).padStart(2, '0')} si trova attualmente in stato di <strong>BOZZA</strong> ed è in attesa di verifica Diff e convalida con PIN da parte del Responsabile autorizzato. Non costituisce emissione ufficiale definitiva.
@@ -8641,7 +9056,7 @@ export function AccettazioneSection({
                                   ) : (
                                     <div className="mt-1.5 bg-green-50/50 border border-green-200/70 rounded px-2 py-1 text-left">
                                       <p className="text-[7px] font-extrabold text-green-800 uppercase tracking-wider mb-0.5 font-mono">
-                                        ✅ Approvazione Formale (ISO/IEC 17025 §7.8.8):
+                                        Approvazione Formale (ISO/IEC 17025 §7.8.8):
                                       </p>
                                       <p className="text-[7px] text-slate-700 leading-snug">
                                         La presente revisione è stata <strong>approvata e firmata</strong> da{' '}
@@ -8652,14 +9067,14 @@ export function AccettazioneSection({
                                           <span className="text-slate-500"> ({previewReportAcc.ruoloFirmatarioTecnico})</span>
                                         )}
                                         {' '}il{' '}
-                                        <span className="font-mono font-bold">{previewReportAcc.dataRevisione || printDate}</span>
+                                        <span className="font-mono font-bold">{formatRdpDateIt(previewReportAcc.dataRevisione || printDate)}</span>
                                         {' '}mediante convalida con PIN personale. L&apos;approvazione sostituisce a tutti gli effetti la versione Rev. {String(previewReportAcc.revisioneCorrente - 1).padStart(2, '0')} che è da considerarsi annullata e sostituita.
                                       </p>
                                     </div>
                                   )}
 
                                   <p className="mt-1 text-[7px] text-slate-400 font-mono text-left border-t border-slate-200/60 pt-0.5">
-                                    Tracciabilità: ID {previewReportAcc.id}-REV-{previewReportAcc.revisioneCorrente} · Emissione digitale autorizzata da <strong>{previewReportAcc.firmatarioTecnico || 'Responsabile Tecnico'}</strong> il {previewReportAcc.dataRevisione || printDate}.
+                                    Tracciabilità: ID {previewReportAcc.id}-REV-{previewReportAcc.revisioneCorrente} · Emissione digitale autorizzata da <strong>{previewReportAcc.firmatarioTecnico || 'Responsabile Tecnico'}</strong> il {formatRdpDateIt(previewReportAcc.dataRevisione || printDate)}.
                                   </p>
                                 </div>
                               )}
@@ -9566,6 +9981,28 @@ export function AccettazioneSection({
           );
         })()}
       </AnimatePresence>
+
+      {/* MODALE PREPARAZIONE EMAIL INVIO RAPPORTO DI PROVA */}
+      {emailRdpAcc && (() => {
+        const targetClient = clients.find(c => c.id === emailRdpAcc.intestatarioRapportoClienteId);
+        const revLabel =
+          emailRdpAcc.revisioneCorrente && emailRdpAcc.revisioneCorrente > 0
+            ? ` (Rev. ${String(emailRdpAcc.revisioneCorrente).padStart(2, '0')})`
+            : '';
+        const cleanAccDate = (emailRdpAcc.dataAccettazione || '').split('T')[0];
+        return (
+          <EmailComposerModal
+            isOpen={true}
+            onClose={() => setEmailRdpAcc(null)}
+            title={`Prepara Email Invio Rapporto di Prova N. ${emailRdpAcc.codiceAccettazione}${revLabel}`}
+            subtitle={`Destinatario: ${targetClient?.denominazione || 'Cliente'}`}
+            accentColor="emerald"
+            initialTo={targetClient?.email || targetClient?.pec || ''}
+            initialSubject={`Trasmissione Rapporto di Prova N. ${emailRdpAcc.codiceAccettazione}${revLabel} — ${emailRdpAcc.descrizioneCampione || emailRdpAcc.matrice}`}
+            initialBody={`Gentile ${targetClient?.denominazione || 'Cliente'},\n\nsi trasmette in allegato il Rapporto di Prova N. ${emailRdpAcc.codiceAccettazione}${revLabel} relativo al campione "${emailRdpAcc.descrizioneCampione || emailRdpAcc.matrice}" (matrice: ${emailRdpAcc.matrice || 'N/D'}), accettato in data ${cleanAccDate || 'N/D'}.\n\nRestiamo a disposizione per qualsiasi chiarimento tecnico o amministrativo.\n\nCordiali saluti,\nLaboratorio Chimico Merceologico\nAgenzia per lo Sviluppo — Azienda Speciale CCIAA Gran Sasso d'Italia\nVia degli Opifici n°1 - Z.I. di Bazzano - 67100 L'Aquila`}
+          />
+        );
+      })()}
 
     </div>
   );

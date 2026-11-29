@@ -363,6 +363,10 @@ export interface RisultatoProva {
     gruppo?: string;
   quadernoCalcolo?: QuadernoCalcolo;
   determinazioniRipetibilita?: DeterminaRipetibilita[];
+  // ── Subappalto / Laboratorio Esterno su singolo campione (ISO/IEC 17025 §7.1.1c & §7.8.2.1p) ──
+  eseguitaAllEsterno?: boolean;
+  laboratorioEsternoNome?: string;
+  notaLaboratorioEsterno?: string;
 }
 
 export type TipologiaRevisione = 

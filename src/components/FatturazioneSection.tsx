@@ -21,13 +21,15 @@ import {
   FolderSync,
   Plus,
   Ban,
-  RotateCcw
+  RotateCcw,
+  Mail
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { logoAgenzia } from '../assets/images/logos';
 import { getOperatorQualificationLabel } from '../utils/operatorSanitizer';
 import { verifyOperatorPassword } from '../utils/limsHelpers';
 import { GoogleDriveXmlReconciliationModal } from './GoogleDriveXmlReconciliationModal';
+import { EmailComposerModal } from './EmailComposerModal';
 
 const executePrintSheet = (containerId: string, docTitle: string) => {
   const container = document.getElementById(containerId) || document.getElementById('fatturazione-print-content');
@@ -188,10 +190,38 @@ export function FatturazioneSection({
   // Search & Filter state
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'Tutti' | 'Da fatturare' | 'Fatturato' | 'Annullato'>('Tutti');
-  const [paymentFilter, setPaymentFilter] = useState<'Tutti' | 'Pagati' | 'Da pagare' | 'Insoluti'>('Tutti');
+  const [paymentFilter, setPaymentFilter] = useState<'Tutti' | 'Pagati' | 'Da pagare' | 'Insoluti' | 'Scadute30' | 'Scadute60'>('Tutti');
   const [amountFilter, setAmountFilter] = useState<'Tutti' | 'Zero' | 'Validi'>('Tutti');
   const [dateStart, setDateStart] = useState('');
   const [dateEnd, setDateEnd] = useState('');
+  const [reminderPratica, setReminderPratica] = useState<PraticaFatturazione | null>(null);
+
+  const getOverdueDays = (p: PraticaFatturazione): number | null => {
+    if (p.statoFatturazione !== 'Fatturato' || p.pagato || !p.dataFattura) return null;
+    const clean = p.dataFattura.trim().split('T')[0];
+    const parts = clean.split('-');
+    const fDate =
+      parts.length === 3
+        ? new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10))
+        : new Date(clean);
+    if (isNaN(fDate.getTime())) return null;
+    const today = new Date();
+    const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    return Math.floor((todayMidnight.getTime() - fDate.getTime()) / (1000 * 3600 * 24));
+  };
+
+  const overdueCounts = useMemo(() => {
+    let over30 = 0;
+    let over60 = 0;
+    pratiche.forEach(p => {
+      const days = getOverdueDays(p);
+      if (days !== null) {
+        if (days > 30) over30++;
+        if (days > 60) over60++;
+      }
+    });
+    return { over30, over60 };
+  }, [pratiche]);
 
   useEffect(() => {
     if (initialSearchQuery !== undefined && initialSearchQuery !== null) {
@@ -337,13 +367,16 @@ export function FatturazioneSection({
       // 2. Status filter
       const matchesStatus = statusFilter === 'Tutti' || p.statoFatturazione === statusFilter;
 
-      // 2b. Payment filter
+      // 2b. Payment filter (inclusi scadenzario >30gg e >60gg)
+      const overdueDays = getOverdueDays(p);
       const matchesPayment =
         paymentFilter === 'Tutti' ||
         (p.statoFatturazione !== 'Annullato' && (
           (paymentFilter === 'Pagati' && Boolean(p.pagato)) ||
           (paymentFilter === 'Da pagare' && !p.pagato) ||
-          (paymentFilter === 'Insoluti' && p.statoFatturazione === 'Fatturato' && !p.pagato)
+          (paymentFilter === 'Insoluti' && p.statoFatturazione === 'Fatturato' && !p.pagato) ||
+          (paymentFilter === 'Scadute30' && overdueDays !== null && overdueDays > 30) ||
+          (paymentFilter === 'Scadute60' && overdueDays !== null && overdueDays > 60)
         ));
 
       // 3. Amount filter
@@ -1304,6 +1337,8 @@ export function FatturazioneSection({
               <option value="Pagati">✅ Saldati / Pagati</option>
               <option value="Da pagare">⏳ Da pagare (Non saldati)</option>
               <option value="Insoluti">🚨 Fatturati non pagati (Insoluti)</option>
+              <option value="Scadute30">⏰ Scadute da oltre 30 gg ({overdueCounts.over30})</option>
+              <option value="Scadute60">🔴 Scadute da oltre 60 gg ({overdueCounts.over60})</option>
             </select>
           </div>
 
@@ -1358,6 +1393,35 @@ export function FatturazioneSection({
             )}
           </div>
         </div>
+
+        {/* SCADENZARIO RAPIDO CREDITI (>30 GG / >60 GG) */}
+        {(overdueCounts.over30 > 0 || paymentFilter === 'Scadute30' || paymentFilter === 'Scadute60') && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+            <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">Scadenzario Rapido Crediti:</span>
+            <button
+              type="button"
+              onClick={() => setPaymentFilter(paymentFilter === 'Scadute30' ? 'Tutti' : 'Scadute30')}
+              className={`px-3 py-1 rounded-full text-[11px] font-extrabold border transition cursor-pointer ${
+                paymentFilter === 'Scadute30'
+                  ? 'bg-amber-600 text-white border-amber-700 shadow-xs'
+                  : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+              }`}
+            >
+              ⏰ Scadute &gt; 30 gg ({overdueCounts.over30})
+            </button>
+            <button
+              type="button"
+              onClick={() => setPaymentFilter(paymentFilter === 'Scadute60' ? 'Tutti' : 'Scadute60')}
+              className={`px-3 py-1 rounded-full text-[11px] font-extrabold border transition cursor-pointer ${
+                paymentFilter === 'Scadute60'
+                  ? 'bg-rose-600 text-white border-rose-700 shadow-xs'
+                  : 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-200'
+              }`}
+            >
+              🔴 Scadute &gt; 60 gg ({overdueCounts.over60})
+            </button>
+          </div>
+        )}
 
         {/* BARRA AZIONI DI BLOCCO (QUANDO ALMENO UNA PRATICA È SELEZIONATA) */}
         {selectedRowIds.size > 0 && (
@@ -1812,16 +1876,33 @@ export function FatturazioneSection({
                               }}
                               className="text-[10px] text-emerald-700 font-black tracking-wide font-mono leading-none bg-transparent border-0 p-0 m-0 focus:ring-0 cursor-pointer w-[95px]"
                             />
-                          ) : (
-                            <span className="text-[9.5px] text-slate-400 font-semibold tracking-wide uppercase leading-none">No</span>
-                          )}
+                          ) : (() => {
+                            const rowOverdue = getOverdueDays(p);
+                            return (
+                              <div className="flex flex-col items-start gap-0.5">
+                                <span className="text-[9.5px] text-slate-400 font-semibold tracking-wide uppercase leading-none">No</span>
+                                {rowOverdue !== null && rowOverdue > 30 && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[8.5px] font-mono font-black leading-none ${
+                                      rowOverdue > 60
+                                        ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                                        : 'bg-amber-100 text-amber-800 border border-amber-200'
+                                    }`}
+                                    title={`Fattura emessa il ${p.dataFattura} — trascorsi ${rowOverdue} giorni senza incasso`}
+                                  >
+                                    +{rowOverdue} gg
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
                       )}
                     </td>
 
                     {/* Azioni Modifica */}
                     <td className="py-3 px-4 text-center select-none print:hidden">
-                      <div className="flex items-center justify-center gap-1.5">
+                      <div className="flex items-center justify-center gap-1.5 flex-wrap">
                         <button
                           type="button"
                           onClick={() => openEditModal(p)}
@@ -1831,6 +1912,17 @@ export function FatturazioneSection({
                           {isAnnullato ? <RotateCcw className="h-2.5 w-2.5" /> : <Lock className="h-2.5 w-2.5" />}
                           <span>{isAnnullato ? 'Gestisci / Ripristina' : 'Firma & Gestisci'}</span>
                         </button>
+                        {!isAnnullato && p.statoFatturazione === 'Fatturato' && !p.pagato && (
+                          <button
+                            type="button"
+                            onClick={() => setReminderPratica(p)}
+                            className="p-1 px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-2xs font-extrabold transition flex items-center justify-center gap-1 cursor-pointer"
+                            title="Prepara email precompilata di cortese sollecito pagamento"
+                          >
+                            <Mail className="h-2.5 w-2.5" />
+                            <span>Sollecito</span>
+                          </button>
+                        )}
                         {!isAnnullato && (
                           <button
                             type="button"
@@ -2358,6 +2450,34 @@ export function FatturazioneSection({
         selectedOperator={selectedOperator}
         addAuditLogEntry={addAuditLogEntry}
       />
+
+      {/* MODALE PREPARAZIONE EMAIL SOLLECITO PAGAMENTO */}
+      {reminderPratica && (() => {
+        const matchedClient = clients?.find(
+          c =>
+            (reminderPratica.clienteId && c.id === reminderPratica.clienteId) ||
+            (reminderPratica.partitaIva && c.partitaIva === reminderPratica.partitaIva) ||
+            (reminderPratica.nomeCliente && (c.denominazione || '').toLowerCase() === (reminderPratica.nomeCliente || '').toLowerCase())
+        );
+        const netto = Number(reminderPratica.importo) || 0;
+        const iva = netto * 0.22;
+        const lordo = netto * 1.22;
+        const daysElapsed = getOverdueDays(reminderPratica);
+        const fatLabel = reminderPratica.numeroFattura ? `N. ${reminderPratica.numeroFattura}` : '(in attesa numero)';
+        const fatDate = reminderPratica.dataFattura ? reminderPratica.dataFattura.split('T')[0] : 'N/D';
+        return (
+          <EmailComposerModal
+            isOpen={true}
+            onClose={() => setReminderPratica(null)}
+            title={`Prepara Email Sollecito Pagamento — Fattura ${fatLabel}`}
+            subtitle={`Cliente: ${reminderPratica.nomeCliente}${daysElapsed !== null && daysElapsed > 0 ? ` · Emessa da ${daysElapsed} giorni` : ''}`}
+            accentColor="amber"
+            initialTo={matchedClient?.email || matchedClient?.pec || ''}
+            initialSubject={`Cortese promemoria saldo Fattura ${fatLabel} del ${fatDate} — Rif. Campione ${reminderPratica.numeroCampione}`}
+            initialBody={`Spett.le ${reminderPratica.nomeCliente},\n\nda una verifica amministrativa risulta ancora in sospeso il saldo della seguente fattura emessa dal nostro Laboratorio:\n\n• Fattura: ${fatLabel} del ${fatDate}\n• Riferimento Campione / RdP: ${reminderPratica.numeroCampione}${reminderPratica.numeroProtocolloRdP ? ` (Prot. ${reminderPratica.numeroProtocolloRdP})` : ''}\n• Preventivo associato: ${reminderPratica.numeroPreventivo || 'N/D'}\n• Importo Imponibile: € ${netto.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\n• IVA (22%): € ${iva.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\n• Totale Complessivo: € ${lordo.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\n\nQualora il pagamento fosse già stato disposto, Vi preghiamo di non tenere conto della presente e di inviarci cortesemente copia della contabile di bonifico per l'allineamento contabile.\n\nRingraziando per la collaborazione, porgiamo cordiali saluti.\n\nUfficio Amministrazione — Laboratorio Chimico Merceologico\nAgenzia per lo Sviluppo — Azienda Speciale CCIAA Gran Sasso d'Italia\nCorso Vittorio Emanuele n°86 - 67100 L'Aquila | P.IVA 01751450667`}
+          />
+        );
+      })()}
     </div>
   );
 }

@@ -1,0 +1,246 @@
+import { AccettazioneCampione, Prova, Strumento } from '../types';
+import { getTaraturaStatus } from '../components/StrumentazioneSection';
+
+export interface RdpPreEmissionCheckItem {
+  id: string;
+  label: string;
+  severity: 'ok' | 'warning' | 'error';
+  detail: string;
+  isoRef: string;
+}
+
+export interface RdpPreEmissionReport {
+  items: RdpPreEmissionCheckItem[];
+  errorCount: number;
+  warningCount: number;
+  okCount: number;
+  isReadyForEmission: boolean;
+}
+
+const cleanDateOnly = (d?: string): string => {
+  if (!d) return '';
+  return d.trim().split('T')[0];
+};
+
+/**
+ * Valuta la conformità pre-emissione di un Rapporto di Prova (ISO/IEC 17025 §7.8, §6.4.4, §7.6).
+ */
+export function evaluateRdpPreEmissionChecklist(
+  acc: AccettazioneCampione,
+  allProve: Prova[],
+  strumentiCatalogo: Strumento[] = []
+): RdpPreEmissionReport {
+  const items: RdpPreEmissionCheckItem[] = [];
+  const risultati = acc.risultatiAnalisi || [];
+  const proveMap = new Map(allProve.map(p => [p.id, p]));
+  const strumentiMap = new Map(strumentiCatalogo.map(s => [s.id, s]));
+
+  // 1. Completezza risultati analitici
+  if (risultati.length === 0) {
+    items.push({
+      id: 'risultati',
+      label: 'Risultati Analitici',
+      severity: 'error',
+      detail: 'Nessuna prova analitica associata al campione.',
+      isoRef: 'ISO 17025 §7.8.2'
+    });
+  } else {
+    const missingResults = risultati.filter(r => !r.valoreRilevato || !String(r.valoreRilevato).trim());
+    if (missingResults.length > 0) {
+      const names = missingResults
+        .slice(0, 3)
+        .map(r => proveMap.get(r.provaId)?.nome || r.provaId)
+        .join(', ');
+      items.push({
+        id: 'risultati',
+        label: 'Completezza Risultati',
+        severity: 'error',
+        detail: `${missingResults.length} ${missingResults.length === 1 ? 'prova senza risultato' : 'prove senza risultato'}: ${names}${missingResults.length > 3 ? '…' : ''}`,
+        isoRef: 'ISO 17025 §7.8.2'
+      });
+    } else {
+      items.push({
+        id: 'risultati',
+        label: 'Completezza Risultati',
+        severity: 'ok',
+        detail: `Tutte le ${risultati.length} prove hanno un risultato compilato.`,
+        isoRef: 'ISO 17025 §7.8.2'
+      });
+    }
+  }
+
+  // 2. Coerenza cronologica delle date (Accettazione <= Inizio Prova <= Termine Prova)
+  const dAcc = cleanDateOnly(acc.dataAccettazione);
+  const dInizio = cleanDateOnly(acc.dataInizioProva);
+  const dTermine = cleanDateOnly(acc.dataTermineProva);
+  const dateIssues: string[] = [];
+
+  if (!dInizio || !dTermine) {
+    dateIssues.push(
+      !dInizio && !dTermine
+        ? 'Data inizio e data termine prova non impostate'
+        : !dInizio
+          ? 'Data inizio prova mancante'
+          : 'Data termine prova mancante'
+    );
+  }
+  if (dAcc && dInizio && dInizio < dAcc) {
+    dateIssues.push(`Data inizio prova (${dInizio}) precedente all'accettazione (${dAcc})`);
+  }
+  if (dInizio && dTermine && dTermine < dInizio) {
+    dateIssues.push(`Data termine prova (${dTermine}) precedente alla data inizio (${dInizio})`);
+  }
+  if (dAcc && dTermine && dTermine < dAcc) {
+    dateIssues.push(`Data termine prova (${dTermine}) precedente all'accettazione (${dAcc})`);
+  }
+
+  if (dateIssues.length > 0) {
+    const isChronologicalInversion =
+      (dAcc && dInizio && dInizio < dAcc) ||
+      (dInizio && dTermine && dTermine < dInizio) ||
+      (dAcc && dTermine && dTermine < dAcc);
+    items.push({
+      id: 'date',
+      label: 'Coerenza Cronologica Date',
+      severity: isChronologicalInversion ? 'error' : 'warning',
+      detail: dateIssues.join(' · '),
+      isoRef: 'ISO 17025 §7.8.2.1'
+    });
+  } else {
+    items.push({
+      id: 'date',
+      label: 'Coerenza Cronologica Date',
+      severity: 'ok',
+      detail: `Accettazione ${dAcc} → Inizio ${dInizio} → Termine ${dTermine}.`,
+      isoRef: 'ISO 17025 §7.8.2.1'
+    });
+  }
+
+  // 3. Firmatari ufficiali (Responsabile di Reparto + Responsabile Tecnico)
+  const hasReparto = Boolean((acc.firmatarioReparto1 || '').trim() || (acc.firmatarioReparto2 || '').trim());
+  const hasTecnico = Boolean((acc.firmatarioTecnico || '').trim());
+  if (!hasReparto || !hasTecnico) {
+    const missingSigners = [
+      !hasReparto ? 'Responsabile di Reparto' : null,
+      !hasTecnico ? 'Responsabile Tecnico' : null
+    ].filter(Boolean);
+    items.push({
+      id: 'firme',
+      label: 'Firmatari Autorizzati RdP',
+      severity: 'warning',
+      detail: `Firmatario mancante: ${missingSigners.join(' e ')}.`,
+      isoRef: 'ISO 17025 §7.8.2.1(o)'
+    });
+  } else {
+    items.push({
+      id: 'firme',
+      label: 'Firmatari Autorizzati RdP',
+      severity: 'ok',
+      detail: `Reparto: ${acc.firmatarioReparto1 || acc.firmatarioReparto2} · Tecnico: ${acc.firmatarioTecnico}.`,
+      isoRef: 'ISO 17025 §7.8.2.1(o)'
+    });
+  }
+
+  // 4. Tracciabilità Strumentazione & Reagenti / CRM nel Quaderno di Laboratorio
+  const expiredInstruments: string[] = [];
+  const expiredMaterials: string[] = [];
+  let totalInstrumentsLinked = 0;
+
+  risultati.forEach(r => {
+    const q = r.quadernoCalcolo;
+    if (!q) return;
+    (q.strumentazioneUsata || []).forEach(su => {
+      totalInstrumentsLinked++;
+      const liveStr = su.strumentoId ? strumentiMap.get(su.strumentoId) : undefined;
+      const effScad = liveStr?.prossimaTaratura || su.prossimaTaratura;
+      const status = getTaraturaStatus(effScad);
+      if (status.stato === 'scaduta' || liveStr?.attivo === false) {
+        expiredInstruments.push(
+          `${su.strumentoCodice ? su.strumentoCodice + ' ' : ''}${su.strumentoNome} (${liveStr?.attivo === false ? 'Fuori servizio' : `Scad: ${effScad}`})`
+        );
+      }
+    });
+    (q.materialiRiferimento || []).forEach(m => {
+      if (m.scadenza && getTaraturaStatus(m.scadenza).stato === 'scaduta') {
+        expiredMaterials.push(`${m.nome || 'Reagente'} (Scad: ${m.scadenza})`);
+      }
+    });
+    (q.materialiCertificati || []).forEach(c => {
+      if (c.scadenza && getTaraturaStatus(c.scadenza).stato === 'scaduta') {
+        expiredMaterials.push(`${c.nome || 'CRM'} (Scad: ${c.scadenza})`);
+      }
+    });
+  });
+
+  if (expiredInstruments.length > 0 || expiredMaterials.length > 0) {
+    const uniqueErrs = Array.from(new Set([...expiredInstruments, ...expiredMaterials]));
+    items.push({
+      id: 'strumenti_reagenti',
+      label: 'Taratura Strumenti & Scadenze QC',
+      severity: 'error',
+      detail: `Rilevati elementi scaduti/fuori servizio nel Quaderno: ${uniqueErrs.slice(0, 3).join(', ')}${uniqueErrs.length > 3 ? '…' : ''}`,
+      isoRef: 'ISO 17025 §6.4.4 / §6.6'
+    });
+  } else {
+    items.push({
+      id: 'strumenti_reagenti',
+      label: 'Taratura Strumenti & Scadenze QC',
+      severity: 'ok',
+      detail:
+        totalInstrumentsLinked > 0
+          ? `Tutti i ${totalInstrumentsLinked} strumenti collegati nel Quaderno risultano conformi.`
+          : 'Nessuno strumento o materiale scaduto rilevato nel Quaderno.',
+      isoRef: 'ISO 17025 §6.4.4 / §6.6'
+    });
+  }
+
+  // 5. Incertezza di Misura sulle Prove Accreditate ACCREDIA (quantificate > LOQ)
+  const accreditedMissingUnc: string[] = [];
+  let accreditedCount = 0;
+
+  risultati.forEach(r => {
+    const prova = proveMap.get(r.provaId);
+    if (!prova?.accreditataAccredia) return;
+    accreditedCount++;
+    const valStr = String(r.valoreRilevato || '').trim();
+    if (!valStr) return;
+    const isBelowLoq = valStr.startsWith('<') || valStr.startsWith('≤') || valStr.toLowerCase().includes('n.r') || valStr.toLowerCase().includes('assent');
+    const numericVal = parseFloat(valStr.replace(',', '.'));
+    const hasUnc = Boolean((r.incertezza || '').trim() && (r.incertezza || '').trim() !== 'N/D' && (r.incertezza || '').trim() !== '-');
+    if (!isBelowLoq && !isNaN(numericVal) && !hasUnc && (prova.puntiIncertezza?.length || 0) >= 2) {
+      accreditedMissingUnc.push(prova.nome);
+    }
+  });
+
+  if (accreditedCount > 0) {
+    if (accreditedMissingUnc.length > 0) {
+      items.push({
+        id: 'incertezza',
+        label: 'Incertezza Prove Accreditate ACCREDIA',
+        severity: 'warning',
+        detail: `Incertezza non indicata per ${accreditedMissingUnc.length} ${accreditedMissingUnc.length === 1 ? 'prova quantificata' : 'prove quantificate'}: ${accreditedMissingUnc.slice(0, 3).join(', ')}`,
+        isoRef: 'ISO 17025 §7.6 / §7.8.3'
+      });
+    } else {
+      items.push({
+        id: 'incertezza',
+        label: 'Incertezza Prove Accreditate ACCREDIA',
+        severity: 'ok',
+        detail: `Tutte le ${accreditedCount} prove accreditate quantificate riportano l'incertezza.`,
+        isoRef: 'ISO 17025 §7.6 / §7.8.3'
+      });
+    }
+  }
+
+  const errorCount = items.filter(i => i.severity === 'error').length;
+  const warningCount = items.filter(i => i.severity === 'warning').length;
+  const okCount = items.filter(i => i.severity === 'ok').length;
+
+  return {
+    items,
+    errorCount,
+    warningCount,
+    okCount,
+    isReadyForEmission: errorCount === 0
+  };
+}

@@ -2407,18 +2407,36 @@ export function useAppData() {
   const revisioniTotaliCount = accettazioni.filter(a => (a.revisioneCorrente !== undefined && a.revisioneCorrente > 0) || (a.storicoRevisioni && a.storicoRevisioni.length > 0)).length;
 
   const todayDate = new Date();
-  const reagentsNearExpiry = [...reagenti]
+  const todayMidnight = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate());
+  const parseLocalYmd = (raw?: string): Date | null => {
+    if (!raw) return null;
+    const clean = raw.trim().split('T')[0];
+    const parts = clean.split('-');
+    if (parts.length === 3) {
+      const y = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10) - 1;
+      const d = parseInt(parts[2], 10);
+      if (!isNaN(y) && !isNaN(m) && !isNaN(d)) {
+        return new Date(y, m, d);
+      }
+    }
+    const parsed = new Date(clean);
+    if (isNaN(parsed.getTime())) return null;
+    return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+  };
+
+  const allReagentsNearExpiry = [...reagenti]
     .map(r => {
       const dataChiusa = r.dataNuovaScadenza || r.dataScadenzaChiusa || r.dataScadenza;
       let daysChiusa = 9999;
-      if (dataChiusa) {
-        const expDate = new Date(dataChiusa);
-        daysChiusa = Math.ceil((expDate.getTime() - todayDate.getTime()) / (1000 * 3600 * 24));
+      const expChiusa = parseLocalYmd(dataChiusa);
+      if (expChiusa) {
+        daysChiusa = Math.round((expChiusa.getTime() - todayMidnight.getTime()) / (1000 * 3600 * 24));
       }
       let daysAperta = 9999;
-      if (r.dataScadenzaAperta) {
-        const expAperta = new Date(r.dataScadenzaAperta);
-        daysAperta = Math.ceil((expAperta.getTime() - todayDate.getTime()) / (1000 * 3600 * 24));
+      const expAperta = parseLocalYmd(r.dataScadenzaAperta);
+      if (expAperta) {
+        daysAperta = Math.round((expAperta.getTime() - todayMidnight.getTime()) / (1000 * 3600 * 24));
       }
       const daysToExpiry = Math.min(daysChiusa, daysAperta);
       return {
@@ -2429,8 +2447,63 @@ export function useAppData() {
       };
     })
     .filter(r => r.scaduto || r.inScadenza)
-    .sort((a, b) => a.daysToExpiry - b.daysToExpiry)
-    .slice(0, 3);
+    .sort((a, b) => a.daysToExpiry - b.daysToExpiry);
+
+  const reagentsNearExpiry = allReagentsNearExpiry.slice(0, 5);
+  const reagentsNearExpiryTotal = allReagentsNearExpiry.length;
+
+  // Campioni in lavorazione con consegna prevista scaduta, oggi o entro 3 giorni (TAT)
+  const clientsMapById = new Map<string, Client>(clients.map(c => [c.id, c]));
+  const allSamplesDueSoon = accettazioni
+    .filter(a => (a.analisiStato === 'In Attesa' || a.analisiStato === 'In Corso') && Boolean(a.consegnaPrevista))
+    .map(a => {
+      const dueDate = parseLocalYmd(a.consegnaPrevista);
+      const daysLeft = dueDate
+        ? Math.round((dueDate.getTime() - todayMidnight.getTime()) / (1000 * 3600 * 24))
+        : 9999;
+      const clienteNome =
+        clientsMapById.get(a.intestatarioRapportoClienteId)?.denominazione ||
+        clientsMapById.get(a.destinatarioFatturaClienteId)?.denominazione ||
+        'Uso interno / Cliente N/D';
+      return {
+        id: a.id,
+        codiceAccettazione: a.codiceAccettazione,
+        descrizioneCampione: a.descrizioneCampione || a.matrice,
+        clienteNome,
+        consegnaPrevista: (a.consegnaPrevista || '').split('T')[0],
+        analisiStato: a.analisiStato,
+        daysLeft,
+        inRitardo: daysLeft < 0,
+        scadeOggi: daysLeft === 0
+      };
+    })
+    .filter(item => item.daysLeft <= 3)
+    .sort((a, b) => a.daysLeft - b.daysLeft);
+
+  const samplesDueSoon = allSamplesDueSoon.slice(0, 5);
+  const samplesDueSoonTotal = allSamplesDueSoon.length;
+
+  // Strumenti attivi con taratura scaduta o in scadenza entro 30 giorni (ISO/IEC 17025 §6.4.4)
+  const allInstrumentsNearExpiry = strumenti
+    .filter(s => s.attivo !== false && Boolean(s.prossimaTaratura))
+    .map(s => {
+      const nextDate = parseLocalYmd(s.prossimaTaratura);
+      const daysToExpiry = nextDate
+        ? Math.round((nextDate.getTime() - todayMidnight.getTime()) / (1000 * 3600 * 24))
+        : 9999;
+      return {
+        ...s,
+        prossimaTaraturaClean: (s.prossimaTaratura || '').split('T')[0],
+        daysToExpiry,
+        scaduta: daysToExpiry <= 0,
+        inScadenza: daysToExpiry > 0 && daysToExpiry <= 30
+      };
+    })
+    .filter(s => s.scaduta || s.inScadenza)
+    .sort((a, b) => a.daysToExpiry - b.daysToExpiry);
+
+  const instrumentsNearExpiry = allInstrumentsNearExpiry.slice(0, 5);
+  const instrumentsNearExpiryTotal = allInstrumentsNearExpiry.length;
 
   const hasAccessTo = (areaId: string) => {
     // 1. Carmine Marroccella (Super-Admin / Responsabile Tecnico) ha sempre pieno accesso
@@ -2657,6 +2730,11 @@ export function useAppData() {
     topCategories,
     latestClients,
     reagentsNearExpiry,
+    reagentsNearExpiryTotal,
+    samplesDueSoon,
+    samplesDueSoonTotal,
+    instrumentsNearExpiry,
+    instrumentsNearExpiryTotal,
     campioniInLavorazioneCount,
     preventiviInAttesaCount,
     praticheDaFatturareCount,

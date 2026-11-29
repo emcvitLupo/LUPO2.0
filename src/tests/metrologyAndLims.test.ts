@@ -28,7 +28,8 @@ import {
   sanitizeOperatorsList
 } from '../utils/operatorSanitizer';
 import { computeRdpDiff } from '../utils/rdpDiff';
-import { Operator } from '../types';
+import { evaluateRdpPreEmissionChecklist } from '../utils/rdpPreEmissionCheck';
+import { Operator, AccettazioneCampione, Prova } from '../types';
 
 test('1. Modello EURACHEM QUAM App. E.5: regressione lineare sui quadrati xi^2 vs u^2(xi) e incertezza RdP', () => {
   // Costruiamo 3 punti che seguono esattamente la legge u^2(x) = 0.0004 + 0.01 * x^2
@@ -217,4 +218,65 @@ test('7. Deduplicazione Ruoli e Operatori (case-insensitive, ruoli composti e me
   assert.equal(dedupedOps[0].ruolo, 'Responsabile di Reparto');
   assert.equal(dedupedOps[0].email, 'mario.rossi@lab.it');
   assert.deepEqual(dedupedOps[0].areeCompetenza, ['dashboard', 'clienti', 'prove', 'backupDrive']);
+});
+
+test('8. Checklist Automatica Pre-Emissione RdP (ISO/IEC 17025 §7.8)', () => {
+  const sampleProve: Prova[] = [
+    {
+      id: 'p1',
+      nome: 'Acidità Oleica',
+      categoriaMerceologica: 'Oli',
+      metodoAnalitico: 'Reg. CEE 2568/91',
+      prezzoListino: 25,
+      tempoEsecuzioneGiorni: 2,
+      accreditataAccredia: true,
+      puntiIncertezza: [
+        { concentrazione: 0.1, incertezza: 0.01 },
+        { concentrazione: 1.0, incertezza: 0.05 }
+      ]
+    }
+  ];
+
+  const badAcc: AccettazioneCampione = {
+    id: 'a1',
+    codiceAccettazione: 'ACC-2026-0100',
+    dataAccettazione: '2026-11-25',
+    dataInizioProva: '2026-11-24', // data precedente all'accettazione!
+    dataTermineProva: '2026-11-26',
+    descrizioneCampione: 'Olio EVO',
+    matrice: 'Olio',
+    quantitaCampione: '500 ml',
+    statoInArrivo: 'Idoneo',
+    intestatarioRapportoClienteId: 'c1',
+    destinatarioFatturaClienteId: 'c1',
+    analisiStato: 'In Corso',
+    risultatiAnalisi: [
+      {
+        provaId: 'p1',
+        valoreRilevato: '0.35',
+        incertezza: '',
+        unitaMisura: '%',
+        conforme: 'Conforme',
+        operatore: 'Op1',
+        dataAnalisi: '2026-11-25',
+        quadernoCalcolo: {
+          formula: 'x',
+          variabili: [],
+          strumentazioneUsata: [
+            {
+              strumentoId: 's1',
+              strumentoNome: 'Bilancia Analitica',
+              strumentoCodice: 'BIL-01',
+              prossimaTaratura: '2024-01-01' // scaduta!
+            }
+          ]
+        }
+      }
+    ]
+  };
+
+  const report = evaluateRdpPreEmissionChecklist(badAcc, sampleProve, []);
+  assert.equal(report.isReadyForEmission, false);
+  assert.ok(report.errorCount >= 2, 'Deve rilevare inversione date e strumento con taratura scaduta');
+  assert.ok(report.warningCount >= 2, 'Deve segnalare firmatari mancanti e incertezza mancante su prova accreditata');
 });

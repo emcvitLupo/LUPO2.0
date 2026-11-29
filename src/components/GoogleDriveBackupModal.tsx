@@ -307,6 +307,48 @@ export function GoogleDriveBackupModal({
     }
   };
 
+  // 1B. SALVA DIRETTAMENTE SCEGLIENDO LA CARTELLA (es. Google Drive per Desktop su Windows) SENZA OAUTH ID
+  const handleSaveToChosenFolder = async () => {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    const fileName = `LIMS_Backup_${getTimestampSuffix()}.json`;
+    try {
+      const payload = buildFullBackupPayload();
+      const jsonString = JSON.stringify(payload, null, 2);
+
+      const picker = (window as any).showSaveFilePicker;
+      if (typeof picker === 'function') {
+        const handle = await picker({
+          suggestedName: fileName,
+          types: [
+            {
+              description: 'Backup Database LIMS (.json)',
+              accept: { 'application/json': ['.json'] }
+            }
+          ]
+        });
+        const writable = await handle.createWritable();
+        await writable.write(jsonString);
+        await writable.close();
+
+        recordBackupSuccess('Cartella PC / Google Drive Desktop', handle.name || fileName);
+        setSuccessMessage(`Backup salvato direttamente nella cartella scelta come "${handle.name || fileName}"!`);
+        addAuditLogEntry(
+          currentUserProfileName || selectedOperator || 'Amministratore',
+          'Sistema / Database',
+          'Salvataggio Backup in Cartella Scelta (Drive Desktop / PC)',
+          '-',
+          `File: ${handle.name || fileName} (${accettazioni.length} campioni, ${preventivi.length} preventivi, ${clients.length} clienti)`
+        );
+      } else {
+        handleDownloadLocalBackup();
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
+      setErrorMessage(err?.message || 'Errore durante il salvataggio del file nella cartella selezionata.');
+    }
+  };
+
   // OTTIENE TOKEN OAUTH2 GOOGLE CON PERMESSO SCRITTURA FILE DELL'APP (drive.file + drive.readonly)
   const obtainDriveWriteToken = async (): Promise<string> => {
     if (accessTokenRef.current) {
@@ -894,11 +936,20 @@ export function GoogleDriveBackupModal({
                     <button
                       type="button"
                       disabled={isBusy}
-                      onClick={handleDownloadLocalBackup}
+                      onClick={handleSaveToChosenFolder}
                       className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl font-black text-xs uppercase tracking-wide flex items-center justify-center gap-2 transition cursor-pointer shadow-sm"
                     >
-                      <Download className="h-4 w-4" />
-                      <span>Scarica Backup Completo su PC (.JSON)</span>
+                      <FolderOpen className="h-4 w-4" />
+                      <span>Scegli Cartella (Google Drive Desktop / PC)</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={handleDownloadLocalBackup}
+                      className="w-full py-2 px-4 bg-white hover:bg-emerald-50 disabled:opacity-50 text-emerald-800 border border-emerald-300 rounded-xl font-extrabold text-[11px] uppercase tracking-wide flex items-center justify-center gap-2 transition cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Download Rapido nella Cartella Download (.JSON)</span>
                     </button>
                   </div>
                 </div>
@@ -1087,76 +1138,118 @@ export function GoogleDriveBackupModal({
 
           {/* SCHEDA 3: IMPOSTAZIONI GOOGLE DRIVE */}
           {activeTab === 'settings' && (
-            <form onSubmit={handleSaveGoogleSettings} className="space-y-4">
-              <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2">
-                <h4 className="font-black text-slate-900 text-xs uppercase tracking-wider">
-                  Credenziali OAuth 2.0 Google Drive (Condivise con Riconciliazione Fatture XML)
-                </h4>
-                <p className="text-[11px] text-slate-600 leading-relaxed">
-                  Se hai già inserito il <strong>Google OAuth Client ID</strong> nel modulo di Riconciliazione Fatture XML, viene usato automaticamente anche qui. In alternativa puoi incollarlo qui sotto (oppure usare sempre il download diretto su PC dalla scheda 1 senza alcuna chiave Google).
-                </p>
-              </div>
+            <div className="space-y-4">
+              <form onSubmit={handleSaveGoogleSettings} className="space-y-4">
+                <div className="p-4 bg-indigo-50/70 border border-indigo-200 rounded-2xl space-y-2">
+                  <h4 className="font-black text-indigo-950 text-xs uppercase tracking-wider flex items-center gap-1.5">
+                    <Key className="h-4 w-4 text-indigo-600" />
+                    Credenziali OAuth 2.0 Google Drive (Sincronizzate su Supabase)
+                  </h4>
+                  <p className="text-[11px] text-slate-700 leading-relaxed">
+                    Per permettere al browser di caricare file direttamente sul tuo Google Drive tramite API (<strong>Opzione A</strong>), Google richiede un <strong>OAuth 2.0 Client ID</strong> associato al tuo account. Una volta incollato qui sotto e premuto <em>Salva</em>, rimarrà memorizzato anche su Supabase.
+                  </p>
+                  <p className="text-[11px] text-emerald-800 font-bold bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg">
+                    💡 Nota: Se non hai ancora creato un OAuth Client ID su Google Cloud, puoi usare subito l&apos;<strong>Opzione B (Scarica Backup Completo su PC .JSON)</strong> nella Scheda 1, che funziona istantaneamente senza alcuna chiave!
+                  </p>
+                </div>
 
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-[10px] font-black uppercase text-slate-600 mb-1">
-                    Google OAuth 2.0 Client ID:
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showClientId ? 'text' : 'password'}
-                      value={clientId}
-                      onChange={e => setClientId(e.target.value)}
-                      placeholder="es. 1234567890-abcdefg.apps.googleusercontent.com"
-                      className="w-full bg-white border border-slate-300 rounded-xl py-2.5 pl-3 pr-10 text-xs font-mono text-slate-800"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowClientId(!showClientId)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                    >
-                      {showClientId ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase text-slate-600 mb-1">
+                      Google OAuth 2.0 Client ID (*):
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showClientId ? 'text' : 'password'}
+                        value={clientId}
+                        onChange={e => setClientId(e.target.value)}
+                        placeholder="es. 1234567890-abcdefg.apps.googleusercontent.com"
+                        className="w-full bg-white border border-slate-300 rounded-xl py-2.5 pl-3 pr-10 text-xs font-mono text-slate-800"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowClientId(!showClientId)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        {showClientId ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-black uppercase text-slate-600 mb-1">
+                      Google API Key (Opzionale):
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showApiKey ? 'text' : 'password'}
+                        value={apiKey}
+                        onChange={e => setApiKey(e.target.value)}
+                        placeholder="es. AIzaSy..."
+                        className="w-full bg-white border border-slate-300 rounded-xl py-2.5 pl-3 pr-10 text-xs font-mono text-slate-800"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowApiKey(!showApiKey)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-[10px] font-black uppercase text-slate-600 mb-1">
-                    Google API Key (Opzionale):
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showApiKey ? 'text' : 'password'}
-                      value={apiKey}
-                      onChange={e => setApiKey(e.target.value)}
-                      placeholder="es. AIzaSy..."
-                      className="w-full bg-white border border-slate-300 rounded-xl py-2.5 pl-3 pr-10 text-xs font-mono text-slate-800"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowApiKey(!showApiKey)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                    >
-                      {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
+                <div className="flex items-center justify-end gap-3 pt-2">
+                  {credentialsSavedMsg && (
+                    <span className="text-emerald-700 font-bold text-xs flex items-center gap-1">
+                      <Check className="h-4 w-4" /> Credenziali salvate e sincronizzate!
+                    </span>
+                  )}
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black uppercase tracking-wide cursor-pointer transition shadow-xs"
+                  >
+                    Salva Credenziali Google
+                  </button>
                 </div>
-              </div>
+              </form>
 
-              <div className="flex items-center justify-end gap-3 pt-2">
-                {credentialsSavedMsg && (
-                  <span className="text-emerald-700 font-bold text-xs flex items-center gap-1">
-                    <Check className="h-4 w-4" /> Credenziali salvate!
-                  </span>
-                )}
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-black uppercase tracking-wide cursor-pointer transition"
-                >
-                  Salva Credenziali Google
-                </button>
+              {/* Guida Rapida Passo-Passo per ottenere o recuperare il Google OAuth Client ID */}
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2.5">
+                <h5 className="font-black text-slate-800 text-[11px] uppercase tracking-wider">
+                  📖 Come recuperare o creare il tuo Google OAuth Client ID (in 2 minuti)
+                </h5>
+                <ol className="list-decimal pl-5 space-y-1.5 text-[11px] text-slate-600 leading-relaxed">
+                  <li>
+                    Se lo avevi già inserito nel modulo <strong>Fatturazione → Riconciliazione Fatture XML da Drive</strong> su un altro browser o link online, aprilo lì nella scheda <em>Configurazione Chiavi</em>, clicca sull&apos;icona dell&apos;occhio per mostrarlo e copialo qui.
+                  </li>
+                  <li>
+                    Se invece devi crearlo da zero, apri la{' '}
+                    <a
+                      href="https://console.cloud.google.com/apis/credentials"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-indigo-600 font-bold underline hover:text-indigo-800"
+                    >
+                      Google Cloud Console (Credenziali)
+                    </a>{' '}
+                    con il tuo account Google.
+                  </li>
+                  <li>
+                    Abilita la <strong>Google Drive API</strong> (menu <em>Libreria</em> → cerca &ldquo;Google Drive API&rdquo; → <em>Abilita</em>).
+                  </li>
+                  <li>
+                    Vai su <strong>Credenziali → + Crea credenziali → ID client OAuth</strong>, scegli tipo applicazione <strong>Applicazione web</strong> e in <strong>Origini JavaScript autorizzate</strong> aggiungi l&apos;indirizzo attuale del software:{' '}
+                    <code className="font-mono font-bold bg-white border border-slate-300 px-1.5 py-0.5 rounded text-slate-900">
+                      {typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'}
+                    </code>
+                  </li>
+                  <li>
+                    Copia l&apos;<strong>ID client</strong> generato (termina con <code className="font-mono">.apps.googleusercontent.com</code>) e incollalo nel campo qui sopra.
+                  </li>
+                </ol>
               </div>
-            </form>
+            </div>
           )}
         </div>
 

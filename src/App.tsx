@@ -18,6 +18,8 @@ const RevisioniRdpSection = lazy(() => import('./components/RevisioniRdpSection'
 const StrumentazioneSection = lazy(() => import('./components/StrumentazioneSection').then(m => ({ default: m.StrumentazioneSection })));
 const RdpDiffModal = lazy(() => import('./components/RdpDiffModal').then(m => ({ default: m.RdpDiffModal })));
 const GoogleDriveBackupModal = lazy(() => import('./components/GoogleDriveBackupModal').then(m => ({ default: m.GoogleDriveBackupModal })));
+const GlobalSearchModal = lazy(() => import('./components/GlobalSearchModal').then(m => ({ default: m.GlobalSearchModal })));
+import type { GlobalSearchResult } from './components/GlobalSearchModal';
 import { TipologiaRevisione } from './types';
 
 import { 
@@ -59,7 +61,8 @@ import {
   BadgeEuro,
   RotateCcw,
   Menu,
-  X
+  X,
+  Search
 } from 'lucide-react';
 
 export default function App() {
@@ -193,13 +196,25 @@ export default function App() {
     topCategories,
     latestClients,
     reagentsNearExpiry,
+    reagentsNearExpiryTotal,
+    samplesDueSoon,
+    samplesDueSoonTotal,
+    instrumentsNearExpiry,
+    instrumentsNearExpiryTotal,
     hasAccessTo,
     strumenti
   } = useAppData();
 
-  // Scorciatoia da tastiera Alt + Freccia Sinistra per tornare alla schermata precedente
+  const [showGlobalSearch, setShowGlobalSearch] = useState(false);
+
+  // Scorciatoie da tastiera: Alt + Freccia Sinistra (Indietro) e Ctrl/Cmd + K (Ricerca Globale)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowGlobalSearch(prev => !prev);
+        return;
+      }
       if (e.altKey && e.key === 'ArrowLeft' && navigationHistory.length > 0) {
         e.preventDefault();
         handleNavigateBack();
@@ -208,6 +223,25 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [navigationHistory.length, handleNavigateBack]);
+
+  const handleSelectGlobalSearchResult = (item: GlobalSearchResult) => {
+    const fromLabel = SECTION_LABELS[activeTab] || 'Ricerca Globale';
+    if (item.category === 'clienti') {
+      handleGoToClient(item.targetId, fromLabel);
+    } else if (item.category === 'accettazione') {
+      handleGoToAccettazione(item.targetId, fromLabel);
+    } else if (item.category === 'preventivi') {
+      handleGoToPreventivo(item.targetId, fromLabel);
+    } else if (item.category === 'fatturazione') {
+      handleGoToFatturazione(item.targetId, fromLabel);
+    } else if (item.category === 'prove') {
+      handleGoToProva(item.targetId, fromLabel);
+    } else if (item.category === 'strumenti') {
+      setActiveTab('strumenti');
+    } else if (item.category === 'reagentario') {
+      setActiveTab('reagentario');
+    }
+  };
 
   // Solo gli operatori con Stato: Attivo possono firmare o essere selezionati nei moduli operativi
   const activeOperators = operators.filter(op => op.attivo !== false);
@@ -730,6 +764,14 @@ export default function App() {
 
         <div className="flex items-center gap-2">
           <button
+            onClick={() => setShowGlobalSearch(true)}
+            className="p-1.5 px-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold rounded-lg flex items-center gap-1.5 cursor-pointer"
+            title="Ricerca Globale (Ctrl+K)"
+          >
+            <Search className="h-3.5 w-3.5" />
+            <span>Cerca</span>
+          </button>
+          <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             className="p-1.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-lg flex items-center gap-1.5 cursor-pointer"
           >
@@ -1044,6 +1086,17 @@ export default function App() {
 
             {/* Azioni rapide trasversali nella barra superiore */}
             <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => setShowGlobalSearch(true)}
+                className="px-2.5 py-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition cursor-pointer inline-flex items-center gap-1.5"
+                title="Ricerca Globale istantanea (Ctrl + K)"
+              >
+                <Search className="h-3.5 w-3.5 text-indigo-600" />
+                <span>Cerca</span>
+                <kbd className="hidden xl:inline-block px-1 py-0.2 bg-white border border-indigo-200 rounded text-[9px] font-mono text-indigo-500">
+                  Ctrl+K
+                </kbd>
+              </button>
               {activeTab !== 'clienti' && hasAccessTo('clienti') && (
                 <button
                   onClick={() => setActiveTab('clienti')}
@@ -1111,8 +1164,21 @@ export default function App() {
                   </p>
                 </div>
 
-                {/* Pillola compatta Stato Cloud & Sessione */}
+                {/* Pillola compatta Stato Cloud & Sessione + Ricerca Globale */}
                 <div className="flex flex-wrap items-center gap-2.5 bg-white border border-slate-200 rounded-2xl px-4 py-2.5 shadow-2xs">
+                  <div className="pr-2.5 border-r border-slate-150">
+                    <button
+                      onClick={() => setShowGlobalSearch(true)}
+                      className="inline-flex items-center gap-2 px-3 py-1.5 bg-slate-50 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 border border-slate-200 hover:border-indigo-200 rounded-xl text-[11px] font-bold transition cursor-pointer"
+                      title="Cerca istantaneamente tra Clienti, Campioni/RdP, Preventivi, Fatture, Prove e Strumenti (Ctrl + K)"
+                    >
+                      <Search className="h-3.5 w-3.5 text-indigo-600" />
+                      <span>Cerca ovunque...</span>
+                      <kbd className="px-1.5 py-0.2 bg-white border border-slate-200 rounded text-[9px] font-mono text-slate-400">
+                        Ctrl+K
+                      </kbd>
+                    </button>
+                  </div>
                   <div className="flex items-center gap-2 pr-2.5 border-r border-slate-150">
                     <span className={`h-2 w-2 rounded-full ${
                       supabaseStatus === 'connected' ? 'bg-emerald-500 animate-pulse' :
@@ -1230,6 +1296,215 @@ export default function App() {
                   </div>
                 )}
               </div>
+
+              {/* CENTRO SCADENZE UNIFICATO DEL LABORATORIO (CAMPIONI TAT + TARATURE STRUMENTI + REAGENTI) */}
+              {(hasAccessTo('accettazione') || hasAccessTo('strumenti') || hasAccessTo('reagentario')) && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ShieldAlert className="h-4 w-4 text-rose-600" />
+                      <h2 className="text-xs font-black uppercase tracking-widest text-slate-700">
+                        Centro Scadenze &amp; Urgenze del Laboratorio (ISO/IEC 17025)
+                      </h2>
+                    </div>
+                    <span className="text-[10.5px] font-semibold text-slate-500">
+                      Monitoraggio in tempo reale di consegne campioni (≤ 3 gg), tarature strumenti e reagenti (≤ 30 gg)
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                    {/* 1. Scadenze Consegna Campioni (TAT) */}
+                    {hasAccessTo('accettazione') && (
+                      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-3xs flex flex-col justify-between">
+                        <div>
+                          <div className="flex justify-between items-center mb-3.5">
+                            <div className="flex items-center gap-2">
+                              <Clock className="h-4 w-4 text-indigo-600" />
+                              <h3 className="font-extrabold text-sm text-slate-900 tracking-tight">Scadenze Campioni (TAT)</h3>
+                              {samplesDueSoonTotal > 0 && (
+                                <span className="px-1.5 py-0.5 bg-indigo-100 text-indigo-800 rounded-md font-mono text-[10px] font-black">
+                                  {samplesDueSoonTotal}
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              onClick={() => setActiveTab('accettazione')}
+                              className="text-xs font-bold text-slate-500 hover:text-indigo-700 flex items-center gap-0.5 cursor-pointer"
+                            >
+                              Campioni <ChevronRight className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="divide-y divide-slate-100">
+                            {samplesDueSoon.map(sample => (
+                              <div
+                                key={sample.id}
+                                onClick={() => handleGoToAccettazione(sample.id, 'Dashboard')}
+                                className="py-2.5 flex justify-between items-center gap-2 text-xs hover:bg-indigo-50/50 px-2 -mx-2 rounded-lg transition cursor-pointer group"
+                                title={`Apri campione ${sample.codiceAccettazione} (Consegna prevista: ${sample.consegnaPrevista})`}
+                              >
+                                <div className="min-w-0 pr-1">
+                                  <span className="text-slate-900 font-extrabold block truncate group-hover:text-indigo-700">
+                                    {sample.codiceAccettazione} — {sample.descrizioneCampione}
+                                  </span>
+                                  <span className="text-[10.5px] text-slate-500 block truncate mt-0.5">
+                                    {sample.clienteNome} · Consegna: <strong className="font-mono">{sample.consegnaPrevista}</strong>
+                                  </span>
+                                </div>
+                                <div className="shrink-0">
+                                  {sample.inRitardo ? (
+                                    <span className="px-2 py-0.5 bg-rose-100 text-rose-800 border border-rose-200 text-[9.5px] font-black rounded uppercase animate-pulse">
+                                      Ritardo {Math.abs(sample.daysLeft)} gg
+                                    </span>
+                                  ) : sample.scadeOggi ? (
+                                    <span className="px-2 py-0.5 bg-amber-100 text-amber-900 border border-amber-300 text-[9.5px] font-black rounded uppercase">
+                                      Scade Oggi
+                                    </span>
+                                  ) : (
+                                    <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9.5px] font-bold rounded">
+                                      {sample.daysLeft === 1 ? 'Domani' : `Tra ${sample.daysLeft} gg`}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                            {samplesDueSoon.length === 0 && (
+                              <div className="text-center py-5 text-xs text-slate-400 flex flex-col items-center justify-center gap-1.5">
+                                <CheckCircle className="h-6 w-6 text-emerald-500/80" />
+                                <p className="font-bold text-slate-700">Consegne nei tempi</p>
+                                <p className="text-[10px] text-slate-450">Nessun campione in ritardo o in scadenza entro 3 giorni.</p>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 2. Tarature Strumenti (ISO 17025 §6.4.4) */}
+                    {hasAccessTo('strumenti') && (
+                      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-3xs flex flex-col justify-between">
+                        <div>
+                          <div className="flex justify-between items-center mb-3.5">
+                            <div className="flex items-center gap-2">
+                              <Gauge className="h-4 w-4 text-cyan-600" />
+                              <h3 className="font-extrabold text-sm text-slate-900 tracking-tight">Tarature Strumenti</h3>
+                              {instrumentsNearExpiryTotal > 0 && (
+                                <span className="px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded-md font-mono text-[10px] font-black">
+                                  {instrumentsNearExpiryTotal}
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              onClick={() => setActiveTab('strumenti')}
+                              className="text-xs font-bold text-slate-500 hover:text-cyan-700 flex items-center gap-0.5 cursor-pointer"
+                            >
+                              Anagrafe <ChevronRight className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="divide-y divide-slate-100">
+                            {instrumentsNearExpiry.map(str => (
+                              <div
+                                key={str.id}
+                                onClick={() => setActiveTab('strumenti')}
+                                className="py-2.5 flex justify-between items-center gap-2 text-xs hover:bg-cyan-50/50 px-2 -mx-2 rounded-lg transition cursor-pointer group"
+                                title={`Prossima taratura: ${str.prossimaTaraturaClean}`}
+                              >
+                                <div className="min-w-0 pr-1">
+                                  <span className="text-slate-900 font-extrabold block truncate group-hover:text-cyan-800">
+                                    {str.codice ? `[${str.codice}] ` : ''}{str.nome}
+                                  </span>
+                                  <span className="text-[10.5px] font-mono text-slate-500 block truncate mt-0.5">
+                                    {str.marca} {str.modello} · Scad: <strong>{str.prossimaTaraturaClean}</strong>
+                                  </span>
+                                </div>
+                                <div className="shrink-0">
+                                  {str.scaduta ? (
+                                    <span className="px-2 py-0.5 bg-rose-100 text-rose-800 border border-rose-200 text-[9.5px] font-black rounded uppercase animate-pulse">
+                                      SCADUTA
+                                    </span>
+                                  ) : (
+                                    <span className="px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 text-[9.5px] font-bold rounded">
+                                      -{str.daysToExpiry} gg
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                            {instrumentsNearExpiry.length === 0 && (
+                              <div className="text-center py-5 text-xs text-slate-400 flex flex-col items-center justify-center gap-1.5">
+                                <CheckCircle className="h-6 w-6 text-emerald-500/80" />
+                                <p className="font-bold text-slate-700">Tarature conformi</p>
+                                <p className="text-[10px] text-slate-450">Nessuno strumento scaduto o in scadenza entro 30 giorni.</p>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 3. Scadenze Reagenti & CRM */}
+                    {hasAccessTo('reagentario') && (
+                      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-3xs flex flex-col justify-between">
+                        <div>
+                          <div className="flex justify-between items-center mb-3.5">
+                            <div className="flex items-center gap-2">
+                              <Beaker className="h-4 w-4 text-rose-500" />
+                              <h3 className="font-extrabold text-sm text-slate-900 tracking-tight">Scadenze Reagenti</h3>
+                              {reagentsNearExpiryTotal > 0 && (
+                                <span className="px-1.5 py-0.5 bg-rose-100 text-rose-800 rounded-md font-mono text-[10px] font-black">
+                                  {reagentsNearExpiryTotal}
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              onClick={() => setActiveTab('reagentario')}
+                              className="text-xs font-bold text-slate-500 hover:text-rose-700 flex items-center gap-0.5 cursor-pointer"
+                            >
+                              Gestisci <ChevronRight className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="divide-y divide-slate-100">
+                            {reagentsNearExpiry.map(reag => (
+                              <div
+                                key={reag.id}
+                                onClick={() => setActiveTab('reagentario')}
+                                className="py-2.5 flex justify-between items-center gap-2 text-xs hover:bg-rose-50/40 px-2 -mx-2 rounded-lg transition cursor-pointer"
+                              >
+                                <div className="min-w-0 pr-1">
+                                  <span className="text-slate-900 font-extrabold block truncate">{reag.nome}</span>
+                                  <span className="text-[10.5px] font-mono text-slate-500 block truncate mt-0.5">
+                                    {reag.formulaChimica ? `[${reag.formulaChimica}] · ` : ''}{reag.quantitaDisponibile} {reag.unitaMisura}
+                                  </span>
+                                </div>
+                                <div className="shrink-0">
+                                  {reag.scaduto ? (
+                                    <span className="px-2 py-0.5 bg-red-100 text-red-800 border border-red-200 text-[9.5px] font-black rounded uppercase animate-pulse">
+                                      SCADUTO
+                                    </span>
+                                  ) : (
+                                    <span className="px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 text-[9.5px] font-bold rounded">
+                                      -{reag.daysToExpiry} gg
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                            {reagentsNearExpiry.length === 0 && (
+                              <div className="text-center py-5 text-xs text-slate-400 flex flex-col items-center justify-center gap-1.5">
+                                <CheckCircle className="h-6 w-6 text-emerald-500/80" />
+                                <p className="font-bold text-slate-700">Scorte in validità</p>
+                                <p className="text-[10px] text-slate-450">Nessun reagente scaduto o in scadenza entro 30 giorni.</p>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* GRIGLIA FUNZIONALE: CARD CON ICONE GRANDI E COLORI TENUI */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6" id="dashboard-grid-cards">
@@ -1521,8 +1796,8 @@ export default function App() {
 
               </div>
 
-              {/* SEZIONI IN GRID: TOP CATEGORIE, ULTIMI CLIENTI & ALLERTA SCADENZE REAGENTI */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              {/* SEZIONI IN GRID: TOP CATEGORIE & ULTIMI CLIENTI */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 
                 {/* Box Left: Top Categorie */}
                 <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-3xs">
@@ -1601,60 +1876,6 @@ export default function App() {
                         <div className="text-center py-6 text-xs text-slate-400">Nessun cliente inserito.</div>
                       )}
                     </div>
-                  </div>
-
-                </div>
-
-                {/* Box Right: Scadenze Reagenti (Near Expiry) */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-3xs flex flex-col justify-between">
-                  <div>
-                    <div className="flex justify-between items-center mb-4">
-                      <div className="flex items-center gap-2">
-                        <ShieldAlert className="h-5 w-5 text-rose-500" />
-                        <h3 className="font-extrabold text-base text-slate-850 tracking-tight">Scadenze Reagenti</h3>
-                      </div>
-                      <button
-                        onClick={() => setActiveTab('reagentario')}
-                        className="text-xs font-bold text-slate-500 hover:text-slate-900 flex items-center gap-0.5 cursor-pointer"
-                      >
-                        Gestisci <ChevronRight className="h-4 w-4" />
-                      </button>
-                    </div>
-
-                    <div className="divide-y divide-slate-100">
-                      {reagentsNearExpiry.map((reag) => (
-                        <div key={reag.id} className="py-3 flex justify-between items-center text-sm">
-                          <div className="min-w-0 pr-2">
-                            <span className="text-slate-800 font-bold block truncate">{reag.nome}</span>
-                            <span className="text-[11px] font-mono text-slate-400 block mt-0.5 truncate">
-                              {reag.formulaChimica ? `[${reag.formulaChimica}] · ` : ''}{reag.quantitaDisponibile} {reag.unitaMisura}
-                            </span>
-                          </div>
-                          
-                          <div className="text-right shrink-0">
-                            {reag.scaduto ? (
-                              <span className="px-2 py-1 bg-red-100 text-red-800 text-[10px] font-extrabold rounded uppercase tracking-wider animate-pulse">
-                                SCADUTO
-                              </span>
-                            ) : (
-                              <span className="px-2 py-1 bg-rose-50 text-rose-700 text-[10px] font-bold rounded">
-                                -{reag.daysToExpiry} gg
-                              </span>
-                )}
-                          </div>
-
-
-                        </div>
-                      ))}
-                      {reagentsNearExpiry.length === 0 && (
-                        <div className="text-center py-6 text-xs text-slate-400 flex flex-col items-center justify-center gap-2">
-                          <CheckCircle className="h-7 w-7 text-emerald-500/80 mb-1" />
-                          <p className="font-bold text-slate-650">Scorte in validità</p>
-                          <p className="text-[10px] text-slate-450 px-2 line-clamp-2">Nessun reagente scaduto o in scadenza nei prossimi 30 giorni.</p>
-                        </div>
-                )}
-                    </div>
-
                   </div>
 
                 </div>
@@ -1994,6 +2215,21 @@ export default function App() {
             isSupabaseConnected={supabaseStatus === 'connected'}
             onRestoreFullBackup={handleRestoreFullBackup}
             addAuditLogEntry={handleAddAuditLogEntry}
+          />
+        )}
+        {showGlobalSearch && (
+          <GlobalSearchModal
+            isOpen={showGlobalSearch}
+            onClose={() => setShowGlobalSearch(false)}
+            clients={clients}
+            accettazioni={accettazioni}
+            preventivi={preventivi}
+            praticheFatturazione={praticheFatturazione}
+            prove={prove}
+            strumenti={strumenti}
+            reagenti={reagenti}
+            hasAccessTo={hasAccessTo}
+            onSelectResult={handleSelectGlobalSearchResult}
           />
         )}
       </Suspense>

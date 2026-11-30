@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { AccettazioneCampione, RevisioneRDP, Operator, Prova } from '../types';
+import { AccettazioneCampione, RevisioneRDP, Operator, Prova, Client } from '../types';
 import { computeRdpDiff } from '../utils/rdpDiff';
 import { getTechnicalSigners, verifyOperatorPassword } from '../utils/limsHelpers';
 import { getOperatorQualificationLabel } from '../utils/operatorSanitizer';
-import { X, CheckCircle2, AlertTriangle, ArrowRight, ShieldCheck, FileText, Filter, RotateCcw, History } from 'lucide-react';
+import { X, CheckCircle2, AlertTriangle, ArrowRight, ShieldCheck, FileText, Filter, RotateCcw, History, Printer } from 'lucide-react';
 
 interface RdpDiffModalProps {
   isOpen: boolean;
@@ -12,9 +12,11 @@ interface RdpDiffModalProps {
   snapshotConfronto?: RevisioneRDP | null;
   operators: Operator[];
   prove?: Prova[];
+  clients?: Client[];
   currentUser?: string;
   onApproveRevision?: (accettazioneId: string, operatore: string, motivo: string, tipologia: string) => void;
   onCancelRevisionBozza?: (accettazioneId: string, operatore?: string) => void;
+  onOpenPrintRdp?: (accettazioneId: string) => void;
 }
 
 export const RdpDiffModal: React.FC<RdpDiffModalProps> = ({
@@ -24,9 +26,11 @@ export const RdpDiffModal: React.FC<RdpDiffModalProps> = ({
   snapshotConfronto,
   operators,
   prove = [],
+  clients = [],
   currentUser,
   onApproveRevision,
   onCancelRevisionBozza,
+  onOpenPrintRdp,
 }) => {
   const technicalResponsibles = useMemo(() => getTechnicalSigners(operators), [operators]);
   const [selectedSezione, setSelectedSezione] = useState<string>('Tutte');
@@ -37,6 +41,7 @@ export const RdpDiffModal: React.FC<RdpDiffModalProps> = ({
   const [operatorPin, setOperatorPin] = useState<string>('');
   const [pinError, setPinError] = useState<string | null>(null);
   const [isApproving, setIsApproving] = useState<boolean>(false);
+  const [openPrintAfterApprove, setOpenPrintAfterApprove] = useState<boolean>(true);
   const [selectedSnapshotId, setSelectedSnapshotId] = useState<string>('');
   const [confirmCancelBozza, setConfirmCancelBozza] = useState<boolean>(false);
 
@@ -84,7 +89,7 @@ export const RdpDiffModal: React.FC<RdpDiffModalProps> = ({
     );
   }
 
-  const diffResult = computeRdpDiff(oldSnapshot, accettazione, prove);
+  const diffResult = computeRdpDiff(oldSnapshot, accettazione, prove, clients);
   const revVecchia = String(oldSnapshot.numeroRevisione).padStart(2, '0');
   const revNuova = String(accettazione.revisioneCorrente ?? 1).padStart(2, '0');
 
@@ -92,7 +97,7 @@ export const RdpDiffModal: React.FC<RdpDiffModalProps> = ({
     ? diffResult.items
     : diffResult.items.filter(i => i.sezione === selectedSezione);
 
-  const sezioni = ['Tutte', 'Parametri Analitici', 'Dati Campione', 'Note e Conformità', 'Firmatari e Date'];
+  const sezioni = ['Tutte', 'Dati Anagrafici', 'Parametri Analitici', 'Dati Campione', 'Note e Conformità', 'Firmatari e Date'];
 
   const handleConfirmApproval = () => {
     if (!onApproveRevision || !approvingOperator) {
@@ -119,12 +124,103 @@ export const RdpDiffModal: React.FC<RdpDiffModalProps> = ({
       accettazione.tipologiaRevisione || 'Rettifica valore analitico / ricalcolo'
     );
     setIsApproving(false);
+    const shouldOpenPrint = openPrintAfterApprove && Boolean(onOpenPrintRdp);
+    const targetAccId = accettazione.id;
     onClose();
+    if (shouldOpenPrint && onOpenPrintRdp) {
+      setTimeout(() => onOpenPrintRdp(targetAccId), 120);
+    }
+  };
+
+  const handlePrintAuditDiffSheet = () => {
+    const escapeHtml = (s: string) =>
+      String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    const rowsHtml = diffResult.items.length > 0
+      ? diffResult.items
+          .map(
+            (it) => `
+          <tr>
+            <td style="padding:7px 9px;border:1px solid #cbd5e1;font-weight:700;color:#0f172a;">
+              ${escapeHtml(it.campo)}
+              <div style="font-size:9px;color:#64748b;text-transform:uppercase;margin-top:2px;">${escapeHtml(it.sezione)}</div>
+            </td>
+            <td style="padding:7px 9px;border:1px solid #cbd5e1;background:#fef2f2;color:#991b1b;text-decoration:line-through;">${escapeHtml(it.vecchioValore)}</td>
+            <td style="padding:7px 9px;border:1px solid #cbd5e1;background:#ecfdf5;color:#065f46;font-weight:700;">${escapeHtml(it.nuovoValore)}</td>
+            <td style="padding:7px 9px;border:1px solid #cbd5e1;text-align:center;font-size:10px;text-transform:uppercase;font-weight:700;">${escapeHtml(it.tipoModifica)}</td>
+          </tr>`
+          )
+          .join('')
+      : `<tr><td colspan="4" style="padding:14px;border:1px solid #cbd5e1;text-align:center;color:#64748b;">Nessuna variazione rilevata rispetto a Rev. ${revVecchia}.</td></tr>`;
+
+    const win = window.open('', '_blank', 'width=980,height=900,scrollbars=yes');
+    if (!win) return;
+    win.document.open();
+    win.document.write(`<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <title>Foglio_Diff_Revisione_${escapeHtml(accettazione.codiceAccettazione)}_Rev${revNuova}</title>
+  <style>
+    @page { size: A4 portrait; margin: 14mm; }
+    body { font-family: Inter, system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; font-size: 11px; line-height: 1.4; }
+    .hdr { border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: flex-end; }
+    .badge { display: inline-block; background: #eef2ff; border: 1px solid #c7d2fe; color: #3730a3; padding: 2px 8px; border-radius: 6px; font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; }
+    .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; margin-bottom: 14px; }
+    table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+    th { background: #f1f5f9; border: 1px solid #cbd5e1; padding: 8px 9px; text-align: left; text-transform: uppercase; font-size: 9.5px; letter-spacing: 0.04em; color: #334155; }
+    .foot { margin-top: 18px; border-top: 1px dashed #cbd5e1; padding-top: 10px; font-size: 9.5px; color: #475569; display: flex; justify-content: space-between; }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <div>
+      <span class="badge">ISO/IEC 17025 §7.8.8 · Fascicolo Qualità</span>
+      <h1 style="margin:6px 0 0;font-size:16px;">Verbale di Confronto Revisioni RdP (Prima → Dopo)</h1>
+    </div>
+    <div style="text-align:right;font-family:monospace;">
+      <div style="font-weight:800;font-size:13px;">${escapeHtml(accettazione.codiceAccettazione)}</div>
+      <div style="font-size:10px;color:#475569;">Confronto Rev. ${revVecchia} → Rev. ${revNuova} (${escapeHtml(accettazione.statoRevisione || 'Vigente')})</div>
+    </div>
+  </div>
+  <div class="meta">
+    <div><strong>Campione:</strong> ${escapeHtml(accettazione.descrizioneCampione || 'N/D')}</div>
+    <div><strong>Tipologia Revisione:</strong> ${escapeHtml(accettazione.tipologiaRevisione || 'Non specificata')}</div>
+    <div><strong>Motivazione:</strong> ${escapeHtml(accettazione.revisioneMotivo || 'Non specificata')}</div>
+    <div><strong>Firmatario Tecnico:</strong> ${escapeHtml(accettazione.firmatarioTecnico || 'Da approvare')} · ${escapeHtml(accettazione.dataRevisione || new Date().toLocaleDateString('it-IT'))}</div>
+  </div>
+  <p style="margin:0 0 8px;font-weight:700;">${escapeHtml(diffResult.riepilogoTestuale)}</p>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:28%;">Campo / Parametro</th>
+        <th style="width:30%;">Prima (Rev. ${revVecchia})</th>
+        <th style="width:30%;">Dopo (Rev. ${revNuova})</th>
+        <th style="width:12%;text-align:center;">Esito</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+  <div class="foot">
+    <span>Documento ad uso interno qualità · Laboratorio Chimico Merceologico — Agenzia per lo Sviluppo</span>
+    <span>Generato il ${new Date().toLocaleString('it-IT')}</span>
+  </div>
+  <script>
+    var done = false;
+    function closeMe() { if (done) return; done = true; try { window.close(); } catch (e) {} }
+    window.addEventListener('afterprint', function() { setTimeout(closeMe, 120); });
+    window.onload = function() { setTimeout(function() { window.focus(); window.print(); setTimeout(closeMe, 400); }, 200); };
+  </script>
+</body>
+</html>`);
+    win.document.close();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-3 sm:p-6 overflow-y-auto animate-fadeIn">
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-4xl w-full flex flex-col max-h-[92vh] overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-2 sm:p-5 overflow-y-auto animate-fadeIn">
+      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-5xl w-full flex flex-col max-h-[94vh] overflow-hidden">
         
         {/* HEADER */}
         <div className="p-6 bg-slate-900 text-white flex items-center justify-between shrink-0">
@@ -289,107 +385,157 @@ export const RdpDiffModal: React.FC<RdpDiffModalProps> = ({
           )}
         </div>
 
-        {/* FOOTER DI APPROVAZIONE / AZIONI */}
-        <div className="p-4 sm:p-5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-4 shrink-0">
-          <div className="text-[11px] text-slate-500 text-left">
-            📌 <strong>Conformità ISO 17025:</strong> Tutte le variazioni vengono registrate nel registro storico e stampate sul certificato.
-          </div>
+        {/* FOOTER DI APPROVAZIONE / AZIONI (Layout a 2 fasce senza tagli orizzontali) */}
+        <div className="p-4 sm:p-5 bg-slate-50 border-t border-slate-200 flex flex-col gap-3 shrink-0">
+          {/* Fascia 1 (solo in Bozza): Convalida e Firma con PIN a piena larghezza */}
+          {accettazione.statoRevisione === 'In Bozza' && onApproveRevision && (
+            <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-black uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
+                  <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+                  Convalida e Firma Ufficiale Revisione {revNuova}
+                </span>
+                {onOpenPrintRdp ? (
+                  <label className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-emerald-900 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={openPrintAfterApprove}
+                      onChange={(e) => setOpenPrintAfterApprove(e.target.checked)}
+                      className="rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500 h-3.5 w-3.5 cursor-pointer"
+                    />
+                    <span>Apri subito Stampa RdP Rev. {revNuova} dopo la firma</span>
+                  </label>
+                ) : (
+                  <span className="text-[10px] font-semibold text-emerald-700 hidden sm:inline">
+                    Richiede Responsabile Tecnico autorizzato + PIN personale
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
+                <select
+                  value={approvingOperator}
+                  onChange={(e) => {
+                    setApprovingOperator(e.target.value);
+                    setPinError(null);
+                  }}
+                  className="md:col-span-5 w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 outline-none"
+                >
+                  <option value="">-- Seleziona Responsabile Tecnico --</option>
+                  {technicalResponsibles.map(op => (
+                    <option key={op.nome} value={op.nome}>
+                      {op.nome} ({getOperatorQualificationLabel(op)})
+                    </option>
+                  ))}
+                </select>
 
-          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto justify-end">
-            <button
-              onClick={onClose}
-              className="px-4 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold rounded-xl text-xs uppercase tracking-wider transition-colors cursor-pointer"
-            >
-              Chiudi
-            </button>
+                <input
+                  type="password"
+                  placeholder="Password / PIN Operatore"
+                  value={operatorPin}
+                  onChange={(e) => {
+                    setOperatorPin(e.target.value);
+                    setPinError(null);
+                  }}
+                  className="md:col-span-3 w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 outline-none"
+                />
 
-            {accettazione.statoRevisione === 'In Bozza' && onCancelRevisionBozza && (
-              confirmCancelBozza ? (
-                <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-xl text-xs">
-                  <span className="text-rose-800 font-bold">Ripristinare Rev. {revVecchia}?</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onCancelRevisionBozza(accettazione.id, approvingOperator || currentUser);
-                      setConfirmCancelBozza(false);
-                      onClose();
-                    }}
-                    className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg cursor-pointer"
-                  >
-                    Sì, Ripristina
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmCancelBozza(false)}
-                    className="px-2 py-1 bg-white border border-slate-200 text-slate-600 font-bold rounded-lg cursor-pointer"
-                  >
-                    No
-                  </button>
-                </div>
-              ) : (
                 <button
                   type="button"
-                  onClick={() => setConfirmCancelBozza(true)}
-                  className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold rounded-xl text-xs uppercase tracking-wider transition-colors flex items-center gap-1.5 cursor-pointer"
-                  title="Annulla la bozza in lavorazione e ripristina i dati della versione precedente"
+                  disabled={!approvingOperator || !operatorPin.trim() || isApproving}
+                  onClick={handleConfirmApproval}
+                  className={`md:col-span-4 w-full px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap ${
+                    !approvingOperator || !operatorPin.trim() || isApproving ? 'opacity-50 cursor-not-allowed' : ''
+                  }`}
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Annulla Bozza (Torna a Rev. {revVecchia})
+                  <ShieldCheck className="h-4 w-4 shrink-0" />
+                  <span>Approva e Firma Rev. {revNuova}</span>
                 </button>
-              )
-            )}
+              </div>
+              {pinError && (
+                <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1 font-bold">
+                  {pinError}
+                </div>
+              )}
+            </div>
+          )}
 
-            {accettazione.statoRevisione === 'In Bozza' && onApproveRevision && (
-              <div className="flex flex-col sm:flex-row items-end sm:items-center gap-2">
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={approvingOperator}
-                      onChange={(e) => {
-                        setApprovingOperator(e.target.value);
-                        setPinError(null);
-                      }}
-                      className="px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-indigo-500"
-                    >
-                      <option value="">-- Seleziona Responsabile Tecnico --</option>
-                      {technicalResponsibles.map(op => (
+          {/* Fascia 2: Nota ISO a sinistra + Annulla Bozza e Chiudi a destra */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-[11px] text-slate-500 text-left flex-1 min-w-[220px]">
+              📌 <strong>Conformità ISO 17025:</strong> Tutte le variazioni vengono registrate nel registro storico ed evidenziate con <sup className="font-mono font-bold text-amber-700">[Δ]</sup> sul certificato.
+            </div>
 
-                          <option key={op.nome} value={op.nome}>
-                            {op.nome} ({getOperatorQualificationLabel(op)})
-                          </option>
-                        ))}
-                    </select>
+            <div className="flex flex-wrap items-center gap-2 justify-end shrink-0">
+              <button
+                type="button"
+                onClick={handlePrintAuditDiffSheet}
+                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 font-bold rounded-xl text-xs uppercase tracking-wider transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                title="Stampa il foglio riepilogativo Prima → Dopo per il fascicolo qualità / audit ACCREDIA"
+              >
+                <Printer className="h-3.5 w-3.5 shrink-0" />
+                <span>Stampa Foglio Diff</span>
+              </button>
 
-                    <input
-                      type="password"
-                      placeholder="Password/PIN Operatore"
-                      value={operatorPin}
-                      onChange={(e) => {
-                        setOperatorPin(e.target.value);
-                        setPinError(null);
-                      }}
-                      className="px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:ring-1 focus:ring-indigo-500 w-44"
-                    />
+              {accettazione.statoRevisione !== 'In Bozza' && onOpenPrintRdp && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = accettazione.id;
+                    onClose();
+                    setTimeout(() => onOpenPrintRdp(targetId), 80);
+                  }}
+                  className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer whitespace-nowrap"
+                  title="Apri subito l'anteprima di stampa del Rapporto di Prova in questa revisione"
+                >
+                  <Printer className="h-3.5 w-3.5 shrink-0" />
+                  <span>Stampa RdP Rev. {revNuova}</span>
+                </button>
+              )}
 
+              {accettazione.statoRevisione === 'In Bozza' && onCancelRevisionBozza && (
+                confirmCancelBozza ? (
+                  <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-xl text-xs">
+                    <span className="text-rose-800 font-bold whitespace-nowrap">Ripristinare Rev. {revVecchia}?</span>
                     <button
-                      disabled={!approvingOperator || !operatorPin.trim() || isApproving}
-                      onClick={handleConfirmApproval}
-                      className={`px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition-all flex items-center gap-1.5 shadow-sm cursor-pointer ${
-                        !approvingOperator || !operatorPin.trim() || isApproving ? 'opacity-50 cursor-not-allowed' : ''
-                      }`}
+                      type="button"
+                      onClick={() => {
+                        onCancelRevisionBozza(accettazione.id, approvingOperator || currentUser);
+                        setConfirmCancelBozza(false);
+                        onClose();
+                      }}
+                      className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg cursor-pointer whitespace-nowrap"
                     >
-                      <ShieldCheck className="h-4 w-4" />
-                      Approva e Firma Rev. {revNuova}
+                      Sì, Ripristina
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCancelBozza(false)}
+                      className="px-2 py-1 bg-white border border-slate-200 text-slate-600 font-bold rounded-lg cursor-pointer"
+                    >
+                      No
                     </button>
                   </div>
-                  {pinError && (
-                    <div className="text-[10px] text-rose-600 font-bold text-right pr-1">
-                      {pinError}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmCancelBozza(true)}
+                    className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold rounded-xl text-xs uppercase tracking-wider transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    title="Annulla la bozza in lavorazione e ripristina i dati della versione precedente"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                    <span>Annulla Bozza (Torna a Rev. {revVecchia})</span>
+                  </button>
+                )
+              )}
+
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold rounded-xl text-xs uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Chiudi
+              </button>
+            </div>
           </div>
         </div>
 

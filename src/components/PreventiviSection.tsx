@@ -52,11 +52,12 @@ const formatDateItalianFullMonth = (dateStr: string): string => {
   return cleanDateStr;
 };
 
-const executePrintSheet = (containerId: string, _docTitle: string) => {
+const executePrintSheet = (containerId: string, _docTitle: string, onPrintLaunched?: () => void) => {
   const container = document.getElementById(containerId) || document.getElementById('print-area-container');
   if (!container) {
     window.focus();
     window.print();
+    if (onPrintLaunched) onPrintLaunched();
     return;
   }
 
@@ -142,6 +143,23 @@ const executePrintSheet = (containerId: string, _docTitle: string) => {
 <body class="bg-white text-slate-800">
   <div class="printable-sheet">${printContent}</div>
   <script>
+    var hasClosed = false;
+    function closePrintWin() {
+      if (hasClosed) return;
+      hasClosed = true;
+      try { window.close(); } catch (e) {}
+    }
+    window.addEventListener('afterprint', function() {
+      setTimeout(closePrintWin, 100);
+    });
+    if (window.matchMedia) {
+      var mql = window.matchMedia('print');
+      if (mql && typeof mql.addEventListener === 'function') {
+        mql.addEventListener('change', function(e) {
+          if (!e.matches) setTimeout(closePrintWin, 150);
+        });
+      }
+    }
     function doPrint() {
       const images = Array.from(document.images);
       const imgPromises = images.map(img => {
@@ -155,6 +173,7 @@ const executePrintSheet = (containerId: string, _docTitle: string) => {
         setTimeout(() => {
           window.focus();
           window.print();
+          setTimeout(closePrintWin, 400);
         }, 300);
       });
     }
@@ -172,6 +191,9 @@ const executePrintSheet = (containerId: string, _docTitle: string) => {
     win.document.open();
     win.document.write(html);
     win.document.close();
+    if (onPrintLaunched) {
+      setTimeout(() => onPrintLaunched(), 250);
+    }
   } else {
     let secretIframe = document.getElementById('secret-print-iframe') as HTMLIFrameElement;
     if (!secretIframe) {
@@ -193,6 +215,9 @@ const executePrintSheet = (containerId: string, _docTitle: string) => {
     } else {
       window.focus();
       window.print();
+    }
+    if (onPrintLaunched) {
+      setTimeout(() => onPrintLaunched(), 500);
     }
   }
 };
@@ -348,11 +373,23 @@ export function PreventiviSection({
 
   React.useEffect(() => {
     if (typeof window !== 'undefined' && printOnlyId && resolvedPrintPrev) {
+      const handleAfterPrint = () => {
+        setTimeout(() => {
+          window.close();
+        }, 150);
+      };
+      window.addEventListener('afterprint', handleAfterPrint);
       const printTimer = setTimeout(() => {
         window.focus();
         window.print();
+        setTimeout(() => {
+          window.close();
+        }, 400);
       }, 700);
-      return () => clearTimeout(printTimer);
+      return () => {
+        clearTimeout(printTimer);
+        window.removeEventListener('afterprint', handleAfterPrint);
+      };
     }
   }, [printOnlyId, resolvedPrintPrev]);
 
@@ -1284,6 +1321,126 @@ export function PreventiviSection({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  // ── Autosave bozza preventivo lungo (protezione da chiusura accidentale pagina) ──
+  const QUOTE_DRAFT_STORAGE_KEY = 'lims_preventivo_form_draft_v1';
+  const [quoteDraftSavedAt, setQuoteDraftSavedAt] = useState<string | null>(null);
+  const [pendingRestorableDraft, setPendingRestorableDraft] = useState<any | null>(() => {
+    try {
+      const raw = localStorage.getItem('lims_preventivo_form_draft_v1');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (
+        parsed &&
+        ((Array.isArray(parsed.selectedQuoteProve) && parsed.selectedQuoteProve.length > 0) ||
+          (Array.isArray(parsed.selectedQuotePacchetti) && parsed.selectedQuotePacchetti.length > 0) ||
+          (parsed.quoteNotes && String(parsed.quoteNotes).trim().length > 0))
+      ) {
+        return parsed;
+      }
+    } catch {
+      // ignore corrupted draft
+    }
+    return null;
+  });
+
+  const clearQuoteDraftStorage = () => {
+    try {
+      localStorage.removeItem(QUOTE_DRAFT_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    setQuoteDraftSavedAt(null);
+    setPendingRestorableDraft(null);
+  };
+
+  const handleRestoreSavedDraft = () => {
+    if (!pendingRestorableDraft) return;
+    const d = pendingRestorableDraft;
+    if (d.quoteClienteId) setQuoteClienteId(d.quoteClienteId);
+    if (typeof d.clientSearchText === 'string') setClientSearchText(d.clientSearchText);
+    if (typeof d.professionistaId === 'string') setProfessionistaId(d.professionistaId);
+    if (typeof d.professionistaSearchText === 'string') setProfessionistaSearchText(d.professionistaSearchText);
+    if (typeof d.clienteFinaleId === 'string') setClienteFinaleId(d.clienteFinaleId);
+    if (typeof d.clienteFinaleSearchText === 'string') setClienteFinaleSearchText(d.clienteFinaleSearchText);
+    if (typeof d.quoteDestinatarioFinale === 'string') setQuoteDestinatarioFinale(d.quoteDestinatarioFinale);
+    if (typeof d.destinatarioSearchText === 'string') setDestinatarioSearchText(d.destinatarioSearchText);
+    if (Array.isArray(d.selectedQuoteProve)) setSelectedQuoteProve(d.selectedQuoteProve);
+    if (Array.isArray(d.selectedQuotePacchetti)) setSelectedQuotePacchetti(d.selectedQuotePacchetti);
+    if (typeof d.quoteDiscount === 'number') setQuoteDiscount(d.quoteDiscount);
+    if (typeof d.nascondiPrezziSingoli === 'boolean') setNascondiPrezziSingoli(d.nascondiPrezziSingoli);
+    if (typeof d.isTotaleManualeForfait === 'boolean') setIsTotaleManualeForfait(d.isTotaleManualeForfait);
+    if (d.totaleManualeForfait !== undefined) setTotaleManualeForfait(d.totaleManualeForfait);
+    if (typeof d.quoteNotes === 'string') setQuoteNotes(d.quoteNotes);
+    if (typeof d.quoteQualityNote === 'string') setQuoteQualityNote(d.quoteQualityNote);
+    if (typeof d.quoteOggetto === 'string') setQuoteOggetto(d.quoteOggetto);
+    setPendingRestorableDraft(null);
+    setQuoteDraftSavedAt(d.savedAtLabel || null);
+  };
+
+  React.useEffect(() => {
+    if (!showAddQuote || editingPreventivo || isCreatingRevision) return;
+    const hasMeaningfulContent =
+      selectedQuoteProve.length > 0 ||
+      selectedQuotePacchetti.length > 0 ||
+      quoteNotes.trim().length > 0;
+    if (!hasMeaningfulContent) return;
+
+    const timer = setTimeout(() => {
+      const nowTime = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+      const payload = {
+        quoteClienteId,
+        clientSearchText,
+        professionistaId,
+        professionistaSearchText,
+        clienteFinaleId,
+        clienteFinaleSearchText,
+        quoteDestinatarioFinale,
+        destinatarioSearchText,
+        selectedQuoteProve,
+        selectedQuotePacchetti,
+        quoteDiscount,
+        nascondiPrezziSingoli,
+        isTotaleManualeForfait,
+        totaleManualeForfait,
+        quoteNotes,
+        quoteQualityNote,
+        quoteOggetto,
+        savedAtLabel: nowTime,
+        savedAtIso: new Date().toISOString()
+      };
+      try {
+        localStorage.setItem(QUOTE_DRAFT_STORAGE_KEY, JSON.stringify(payload));
+        setQuoteDraftSavedAt(nowTime);
+        setPendingRestorableDraft(null);
+      } catch {
+        // storage full
+      }
+    }, 600);
+
+    return () => clearTimeout(timer);
+  }, [
+    showAddQuote,
+    editingPreventivo,
+    isCreatingRevision,
+    quoteClienteId,
+    clientSearchText,
+    professionistaId,
+    professionistaSearchText,
+    clienteFinaleId,
+    clienteFinaleSearchText,
+    quoteDestinatarioFinale,
+    destinatarioSearchText,
+    selectedQuoteProve,
+    selectedQuotePacchetti,
+    quoteDiscount,
+    nascondiPrezziSingoli,
+    isTotaleManualeForfait,
+    totaleManualeForfait,
+    quoteNotes,
+    quoteQualityNote,
+    quoteOggetto
+  ]);
+
   // Inizia la composizione di un Nuovo Preventivo precaricando tutte le indicazioni da "Modalità e Condizioni"
   const handleStartNewQuote = (overrideTargetYear?: number, preselectedClientId?: string) => {
     setEditingPreventivo(null);
@@ -1427,7 +1584,17 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
       .filter((lab): lab is string => Boolean(lab)) || []
   ));
 
-  return sortedKeys.map(gruppo => {
+  // Flag globale per l'unica Legenda Unificata a fondo tabella del Preventivo
+  const hasAnyNonAccreditedInQuote =
+    (prev.proveSelezionate || []).some(item => !getProvaInfo(item.provaId)?.accreditataAccredia) ||
+    (prev.pacchettiSelezionati || []).some(item => {
+      const pck = getPacchettoInfo(item.pacchettoId);
+      return pck?.proveIds?.some(pid => !getProvaInfo(pid)?.accreditataAccredia);
+    });
+
+  return (
+    <>
+      {sortedKeys.map(gruppo => {
     const { prove: grpProve, pacchetti: grpPack } = groupsMap.get(gruppo);
     
     // Calcolo subtotali per il gruppo
@@ -1469,15 +1636,15 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                 <div className="flex items-start gap-1">
                   <span>
                     {info?.nome || 'Parametro Chimico'}
-                    {/* Asterisco per prova NON accreditata ACCREDIA */}
+                    {/* Asterisco in apice per prova NON accreditata ACCREDIA */}
                     {isNonAccreditata && (
-                      <span className="text-slate-600 font-black ml-0.5" title="Prova NON accreditata da ACCREDIA">*</span>
+                      <sup className="text-slate-700 font-black ml-0.5 text-[8.5px] leading-none" title="Prova NON accreditata da ACCREDIA">*</sup>
                     )}
-                    {/* Numero progressivo per prova eseguita in subappalto */}
+                    {/* Numero progressivo in apice per prova eseguita in subappalto */}
                     {labIndex !== -1 && (
-                      <span className="text-purple-700 font-black ml-1" title={`Prova eseguita in subappalto presso: ${labNome}`}>
+                      <sup className="text-purple-700 font-black ml-0.5 text-[8px] leading-none" title={`Prova eseguita in subappalto presso: ${labNome}`}>
                         ({labIndex + 1})
-                      </span>
+                      </sup>
                     )}
                   </span>
                 </div>
@@ -1503,7 +1670,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-800">€{(item.quantita * item.prezzoApplicato).toFixed(2)}</td>
                 </>
               ) : (
-                <td className="py-2.5 px-3 text-center text-slate-450 italic text-[10px]">Incluso nel preventivo</td>
+                <td className="py-2.5 px-3 text-center text-slate-500 font-semibold text-xs"> - </td>
               )}
             </tr>
           );
@@ -1528,7 +1695,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           <span>
                             {pInfo.nome}
                             {!pInfo.accreditataAccredia && (
-                              <span className="text-slate-700 font-black ml-0.5" title="Prova NON accreditata da ACCREDIA">*</span>
+                              <sup className="text-slate-700 font-black ml-0.5 text-[8px] leading-none" title="Prova NON accreditata da ACCREDIA">*</sup>
                             )}
                           </span>
                           {pInfo.metodoAnalitico && (
@@ -1548,7 +1715,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   <td className="py-2.5 px-3 text-right font-mono font-bold text-purple-700">€{(item.quantita * item.prezzoApplicato).toFixed(2)}</td>
                 </>
               ) : (
-                <td className="py-2.5 px-3 text-center text-slate-450 italic text-[10px]">Incluso nel preventivo</td>
+                <td className="py-2.5 px-3 text-center text-slate-500 font-semibold text-xs"> - </td>
               )}
             </tr>
           );
@@ -1585,57 +1752,39 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
             </td>
           </tr>
         )}
-        {/* Legenda laboratori esterni per le prove in subappalto nel gruppo corrente */}
-        {(() => {
-          const groupLabs = Array.from(new Set(
-            grpProve
-              .map(item => {
-                const pInfo = getProvaInfo(item.provaId);
-                const isEsterna = item.eseguitaAllEsterno ?? pInfo?.eseguitaAllEsterno;
-                const labNome = (item.laboratorioEsternoNome || pInfo?.laboratorioEsternoNome || '').trim();
-                return isEsterna && labNome ? labNome : null;
-              })
-              .filter((lab): lab is string => Boolean(lab))
-          ));
-
-          if (groupLabs.length === 0) return null;
-
-          return (
-            <tr className="border-b border-slate-150">
-              <td colSpan={isPriceHidden ? 4 : 5} className="py-1.5 px-3 text-[8.5px] font-semibold text-slate-600">
-                {groupLabs.map(lab => (
-                  <div key={lab} className="flex items-center gap-1.5">
-                    <span className="font-black text-purple-700 text-[10px]">({allExternalLabs.indexOf(lab) + 1})</span>
-                    <span>Prova eseguita in subappalto presso laboratorio esterno: <strong className="font-bold text-slate-800">{lab}</strong></span>
-                  </div>
-                ))}
-              </td>
-            </tr>
-          );
-        })()}
-        {/* Legenda asterisco prove NON accreditate ACCREDIA nel gruppo corrente */}
-        {(() => {
-          const hasNonAccreditedInGroup =
-            grpProve.some(item => !getProvaInfo(item.provaId)?.accreditataAccredia) ||
-            grpPack.some(item => {
-              const pck = getPacchettoInfo(item.pacchettoId);
-              return pck?.proveIds?.some(pid => !getProvaInfo(pid)?.accreditataAccredia);
-            });
-          if (!hasNonAccreditedInGroup) return null;
-          return (
-            <tr className="border-b border-slate-150 bg-slate-50/60">
-              <td colSpan={isPriceHidden ? 4 : 5} className="py-1 px-3 text-[8.5px] font-semibold text-slate-600">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-black text-slate-800 text-[10px]">*</span>
-                  <span>Le prove contrassegnate con l&apos;asterisco (*) non sono accreditate da ACCREDIA.</span>
-                </div>
-              </td>
-            </tr>
-          );
-        })()}
       </React.Fragment>
     );
-  });
+  })}
+      {/* UNICA LEGENDA UNIFICATA A FONDO TABELLA DEL PREVENTIVO */}
+      {(hasAnyNonAccreditedInQuote || allExternalLabs.length > 0) && (
+        <tr className="bg-slate-50/80 border-t-2 border-slate-200">
+          <td colSpan={isPriceHidden ? 4 : 5} className="py-2 px-3 text-[8.5px] font-semibold text-slate-700">
+            <div className="text-[7.5px] font-extrabold uppercase tracking-wider text-slate-800 font-mono mb-1">
+              Legenda Simboli e Note
+            </div>
+            <div className="space-y-0.5 leading-snug">
+              {hasAnyNonAccreditedInQuote && (
+                <div className="flex items-start gap-1.5">
+                  <sup className="font-black text-slate-900 text-[9px] shrink-0 mt-0.5">*</sup>
+                  <span>
+                    Le prove contrassegnate con l&apos;asterisco in apice (<sup>*</sup>) <strong>non sono accreditate</strong> da ACCREDIA.
+                  </span>
+                </div>
+              )}
+              {allExternalLabs.map((lab, labIdx) => (
+                <div key={lab} className="flex items-start gap-1.5">
+                  <sup className="font-black text-purple-700 text-[8.5px] shrink-0 mt-0.5">({labIdx + 1})</sup>
+                  <span>
+                    Prova eseguita in subappalto presso laboratorio esterno: <strong className="font-bold text-slate-900">{lab}</strong>.
+                  </span>
+                </div>
+              ))}
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
+  );
 };
 
 
@@ -1918,6 +2067,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
     }
 
     onAddPreventivo(finalPrev);
+    clearQuoteDraftStorage();
 
     // Reset Form Preventivo
     setQuoteClienteId(clients[0]?.id || '');
@@ -2318,8 +2468,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
         pInfo?.metodoAnalitico || 'n/d',
         pInfo?.tempoEsecuzioneGiorni?.toString() || 'n/d',
         item.quantita.toString(),
-        isPriceHidden ? 'Incluso nel totale' : item.prezzoApplicato.toFixed(2),
-        isPriceHidden ? 'Incluso nel totale' : (item.quantita * item.prezzoApplicato).toFixed(2)
+        isPriceHidden ? ' - ' : item.prezzoApplicato.toFixed(2),
+        isPriceHidden ? ' - ' : (item.quantita * item.prezzoApplicato).toFixed(2)
       ]);
     });
 
@@ -2335,8 +2485,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
         packInfo?.descrizione || 'n/d',
         'Varia',
         item.quantita.toString(),
-        isPriceHidden ? 'Incluso nel totale' : item.prezzoApplicato.toFixed(2),
-        isPriceHidden ? 'Incluso nel totale' : (item.quantita * item.prezzoApplicato).toFixed(2)
+        isPriceHidden ? ' - ' : item.prezzoApplicato.toFixed(2),
+        isPriceHidden ? ' - ' : (item.quantita * item.prezzoApplicato).toFixed(2)
       ]);
       
       // Sotto-voci: elenca anche le singole prove del pacchetto per trasparenza
@@ -2501,7 +2651,9 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
             </div>
             <div className="flex items-center gap-3">
               <button
-                onClick={() => executePrintSheet('lims-preventivo-standalone-sheet', `Preventivo_${prev.codice || 'ufficiale'}`)}
+                onClick={() => executePrintSheet('lims-preventivo-standalone-sheet', `Preventivo_${prev.codice || 'ufficiale'}`, () => {
+                  window.close();
+                })}
                 className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-extrabold text-xs rounded-xl shadow-md border border-emerald-550 flex items-center gap-2 transition cursor-pointer"
               >
                 <Printer className="h-3.5 w-3.5" />
@@ -3399,6 +3551,11 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       Revisione Integrativa
                     </span>
                   )}
+                  {!editingPreventivo && !isCreatingRevision && quoteDraftSavedAt && (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                      💾 Bozza salvata alle {quoteDraftSavedAt}
+                    </span>
+                  )}
                 </div>
                 <button
                   onClick={() => {
@@ -3463,6 +3620,35 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     <span className="text-[10px] font-extrabold text-amber-800 bg-amber-100 border border-amber-200 px-2.5 py-1 rounded">
                       Rev. {customRevisionCode.split('Rev.')[1]?.trim() || '01'}
                     </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Banner Ripristino Bozza Salvata Automaticamente */}
+              {!editingPreventivo && !isCreatingRevision && pendingRestorableDraft && selectedQuoteProve.length === 0 && selectedQuotePacchetti.length === 0 && (
+                <div className="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="text-amber-950 font-medium">
+                    💾 <strong>Bozza preventivo trovata</strong> (salvata alle{' '}
+                    <span className="font-mono font-bold">{pendingRestorableDraft.savedAtLabel || 'recente'}</span> ·{' '}
+                    {(pendingRestorableDraft.selectedQuoteProve?.length || 0)} prove,{' '}
+                    {(pendingRestorableDraft.selectedQuotePacchetti?.length || 0)} pacchetti
+                    {pendingRestorableDraft.clientSearchText ? ` · ${pendingRestorableDraft.clientSearchText}` : ''}).
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleRestoreSavedDraft}
+                      className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-extrabold text-[11px] cursor-pointer transition"
+                    >
+                      Ripristina Bozza
+                    </button>
+                    <button
+                      type="button"
+                      onClick={clearQuoteDraftStorage}
+                      className="px-2.5 py-1 bg-white hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg font-bold text-[11px] cursor-pointer transition"
+                    >
+                      Scarta
+                    </button>
                   </div>
                 </div>
               )}
@@ -4092,7 +4278,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           <span>
                             {pr.nome}
                             {!pr.accreditataAccredia && (
-                              <span className="text-slate-700 font-black ml-0.5" title="Prova NON accreditata da ACCREDIA">*</span>
+                              <sup className="text-slate-700 font-black ml-0.5 text-[8.5px]" title="Prova NON accreditata da ACCREDIA">*</sup>
                             )}
                           </span>
                           {pr.accreditataAccredia && (
@@ -4508,21 +4694,22 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
               </div>
             </div>
 
-            {/* Colonna Destra del Form: Carrello dinamico / Calcolo totale */}
-            <div className="lg:col-span-5 bg-slate-50 p-4 rounded-xl border border-slate-150 flex flex-col justify-between">
-              <div>
-                <h5 className="font-bold text-sm text-slate-800 mb-3 flex items-center gap-1.5 border-b border-slate-200 pb-2">
-                  <Calculator className="h-4 w-4 text-blue-500" />
-                  Riepilogo Costi Calcolati
-                </h5>
+            {/* Colonna Destra del Form: Carrello dinamico / Calcolo totale — espande nello spazio in basso e scorre solo quando pieno */}
+            <div className="lg:col-span-5 lg:relative min-h-[520px]">
+              <div className="lg:absolute lg:inset-0 bg-slate-50 p-4 rounded-xl border border-slate-150 flex flex-col justify-between">
+                <div className="flex-1 flex flex-col min-h-0">
+                  <h5 className="font-bold text-sm text-slate-800 mb-3 flex items-center gap-1.5 border-b border-slate-200 pb-2 shrink-0">
+                    <Calculator className="h-4 w-4 text-blue-500" />
+                    Riepilogo Costi Calcolati
+                  </h5>
 
-                {/* Lista carrello prove */}
-                {selectedQuoteProve.length === 0 && selectedQuotePacchetti.length === 0 ? (
-                  <div className="text-center py-16 text-slate-400 text-xs">
-                    Nessun servizio selezionato. Fai click sulle prove o sui pacchetti a sinistra per popolare il preventivo.
-                  </div>
-                ) : (
-                  <div className="space-y-3.5 max-h-[350px] overflow-y-auto pr-1">
+                  {/* Lista carrello prove */}
+                  {selectedQuoteProve.length === 0 && selectedQuotePacchetti.length === 0 ? (
+                    <div className="text-center py-16 text-slate-400 text-xs flex-1 flex items-center justify-center">
+                      Nessun servizio selezionato. Fai click sulle prove o sui pacchetti a sinistra per popolare il preventivo.
+                    </div>
+                  ) : (
+                    <div className="space-y-3.5 flex-1 max-h-[65vh] lg:max-h-none overflow-y-auto pr-1">
                     {/* Prove nel carrello */}
                     {selectedQuoteProve.map(item => {
                       const info = getProvaInfo(item.provaId);
@@ -4537,7 +4724,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                               <span>
                                 {info?.nome || 'Prova'}
                                 {info && !info.accreditataAccredia && (
-                                  <span className="text-slate-700 font-black ml-0.5" title="Prova NON accreditata da ACCREDIA">*</span>
+                                  <sup className="text-slate-700 font-black ml-0.5 text-[8.5px]" title="Prova NON accreditata da ACCREDIA">*</sup>
                                 )}
                               </span>
                               {info?.accreditataAccredia && (
@@ -4817,7 +5004,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
               </div>
 
               {/* Box Calcolatore Finale delle tasse ed invio */}
-              <div className="mt-4 pt-3 border-t border-slate-200 space-y-3">
+              <div className="mt-4 pt-3 border-t border-slate-200 space-y-3 shrink-0">
                 <div className="flex justify-between items-center text-xs">
                   <span className="font-bold text-slate-500 uppercase">Totale Imponibile (Fisso):</span>
                   <span className="font-bold text-slate-800 font-mono">
@@ -5045,7 +5232,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   </button>
                 </div>
               </div>
-
+              </div>
             </div>
           </motion.div>
         ) : showAddPackage && activeTab === 'pacchetti' ? (
@@ -6428,7 +6615,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                           <span>
                                             {info?.nome || 'Parametro Chimico'}
                                             {info && !info.accreditataAccredia && (
-                                              <span className="text-slate-700 font-black ml-0.5" title="Prova NON accreditata da ACCREDIA">*</span>
+                                              <sup className="text-slate-700 font-black ml-0.5 text-[8.5px]" title="Prova NON accreditata da ACCREDIA">*</sup>
                                             )}
                                           </span>
                                           <span className="text-[9px] text-slate-400 font-normal ml-1 shrink-0 bg-slate-100 px-1 py-0.2 rounded">(collega 🔗)</span>
@@ -9322,7 +9509,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   </div>
                   <div className="flex items-center gap-3">
                     <button
-                      onClick={() => executePrintSheet('lims-preventivo-modal-sheet', `Preventivo_${prev.codice || 'ufficiale'}`)}
+                      onClick={() => executePrintSheet('lims-preventivo-modal-sheet', `Preventivo_${prev.codice || 'ufficiale'}`, () => setPrintPreviewQuote(null))}
                       className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-extrabold text-xs rounded-xl shadow-md border border-emerald-550 flex items-center gap-2 transition cursor-pointer"
                     >
                       <Printer className="h-3.5 w-3.5" />

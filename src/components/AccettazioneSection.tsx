@@ -318,24 +318,65 @@ export function formatValoreRilevatoDisplay(val?: string): string {
   return trimmed;
 }
 
+// Helper per rilevare risultati qualitativi o inferiori al LOQ (per cui l'incertezza è N/A)
+export function isQualitativeOrBelowLoqResult(val: string, loq?: string): boolean {
+  const trimmed = (val || '').trim();
+  if (!trimmed) return false;
+  if (isValueLowerThanLoq(trimmed, loq) || trimmed.startsWith('<') || trimmed.startsWith('≤')) {
+    return true;
+  }
+  const lower = trimmed.toLowerCase();
+  const qualitativeKeywords = [
+    'assent',
+    'present',
+    'negativ',
+    'positiv',
+    'conform',
+    'non rilev',
+    'n.r',
+    'n/r',
+    'n.d',
+    'n/d',
+    'tracce',
+    'esente',
+    'idone',
+    '< loq',
+    '< lod',
+    'inf.'
+  ];
+  if (qualitativeKeywords.some(k => lower.includes(k))) {
+    return true;
+  }
+  // Testo puramente alfabetico / descrittivo senza cifre numeriche
+  const hasDigit = /\d/.test(trimmed);
+  if (!hasDigit && trimmed.length >= 2) {
+    return true;
+  }
+  return false;
+}
+
 // Helper modulare per calcolare e sincronizzare automaticamente risultato, LOQ e incertezza
 export function computeUpdatedResultRow(
   val: string, 
   prova: Prova, 
   existingRow: Partial<RisultatoProva> = {}
 ): RisultatoProva {
-  const isLowerThanLoq = isValueLowerThanLoq(val, prova.limiteQuantificazione) || val.trim().startsWith('<') || val.trim().startsWith('≤');
+  const isLowerOrQualitative = isQualitativeOrBelowLoqResult(val, prova.limiteQuantificazione);
+  const prevInc = existingRow.incertezza || '';
   const updatedRow: RisultatoProva = { 
     ...existingRow,
     provaId: prova.id,
     valoreRilevato: val,
-    incertezza: existingRow.incertezza || '',
+    incertezza: prevInc === 'N/A' && !isLowerOrQualitative ? '' : prevInc,
     incertezzaPercentuale: existingRow.incertezzaPercentuale || '',
     escludiIncertezza: existingRow.escludiIncertezza || false,
   };
 
-  if (updatedRow.escludiIncertezza || isLowerThanLoq) {
+  if (updatedRow.escludiIncertezza) {
     updatedRow.incertezza = 'N/D';
+    updatedRow.incertezzaPercentuale = '';
+  } else if (isLowerOrQualitative) {
+    updatedRow.incertezza = 'N/A';
     updatedRow.incertezzaPercentuale = '';
   } else if (prova.puntiIncertezza && prova.puntiIncertezza.length >= 2) {
     const automatedResult = calculateAutomatedUncertainty(val, prova.puntiIncertezza);
@@ -347,7 +388,7 @@ export function computeUpdatedResultRow(
       updatedRow.incertezza = '';
       updatedRow.incertezzaPercentuale = '';
     }
-  } else if (updatedRow.incertezza && updatedRow.incertezza !== 'N/D') {
+  } else if (updatedRow.incertezza && updatedRow.incertezza !== 'N/D' && updatedRow.incertezza !== 'N/A') {
     const cleanedVal = val.replace(',', '.');
     const valMatch = cleanedVal.match(/[-+]?[0-9]*\.?[0-9]+/);
     const cleanedInc = updatedRow.incertezza.replace('±', '').trim().replace(',', '.');
@@ -912,6 +953,8 @@ interface AccettazioneSectionProps {
   onGoToFatturazione?: (query: string, fromLabel?: string) => void;
   onStartRevisionBozza?: (accettazioneId: string, motivo: string, tipologia: string, operatore: string) => void;
   onOpenDiffModal?: (accId: string) => void;
+  pendingPrintRdpAccId?: string | null;
+  onClearPendingPrintRdpAccId?: () => void;
 }
 
 export function AccettazioneSection({
@@ -938,7 +981,9 @@ export function AccettazioneSection({
   onGoToAreeSpecialistiche,
   onGoToFatturazione,
   onStartRevisionBozza,
-  onOpenDiffModal
+  onOpenDiffModal,
+  pendingPrintRdpAccId,
+  onClearPendingPrintRdpAccId
  }: AccettazioneSectionProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedMatrice, setSelectedMatrice] = useState<string>('Tutte');
@@ -971,6 +1016,22 @@ export function AccettazioneSection({
     setTempRisultati({});
     setAppliedFeedbackMsg(null);
   };
+
+  // Apertura diretta Anteprima Stampa RdP su richiesta dalla modale Diff Revisioni
+  useEffect(() => {
+    if (!pendingPrintRdpAccId) return;
+    const found = accettazioni.find(a => a.id === pendingPrintRdpAccId);
+    if (found) {
+      const firstRepar = found.firmatarioReparto1 || getDepartmentSigners(operators)[0]?.nome || 'Dott.ssa S. Bianchi';
+      const techSign = found.firmatarioTecnico || getTechnicalSigners(operators)[0]?.nome || 'Dott. Chim. F. Lupo';
+      setPreviewReportAcc({
+        ...found,
+        firmatarioReparto1: found.firmatarioReparto1 || firstRepar,
+        firmatarioTecnico: found.firmatarioTecnico || techSign,
+      });
+    }
+    onClearPendingPrintRdpAccId?.();
+  }, [pendingPrintRdpAccId, accettazioni, operators]);
   const [activeCalcRowId, setActiveCalcRowId] = useState<string | null>(null);
   const [openQuadernoRowId, setOpenQuadernoRowId] = useState<string | null>(null);
   const [openRepeatabilityRowId, setOpenRepeatabilityRowId] = useState<string | null>(null);
@@ -5057,92 +5118,124 @@ export function AccettazioneSection({
                         isExpanded ? 'border-slate-300 ring-1 ring-slate-100 shadow-sm' : 'border-slate-200 hover:border-slate-300'
                       } ${alertStyle}`}
                     >
-                      {/* BARRA SUPERIORE COMPRESSA */}
-                      <div className="p-5 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-                        
-                        {/* Codice, Titolo, Data, Matrice */}
-                        <div className="flex-1 space-y-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="px-2.5 py-1 bg-slate-900 text-white font-mono text-[10px] font-black rounded-lg uppercase tracking-wider">
-                              {acc.codiceAccettazione}
-                            </span>
-                            {(acc.revisioneCorrente || 0) > 0 && (
-                              <span
-                                className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border ${
-                                  acc.statoRevisione === 'In Bozza'
-                                    ? 'bg-amber-100 text-amber-900 border-amber-300 animate-pulse'
-                                    : 'bg-purple-100 text-purple-900 border-purple-300'
-                                }`}
-                                title={`Rapporto di Prova in Revisione ${String(acc.revisioneCorrente).padStart(2, '0')} (${acc.statoRevisione || 'Vigente'})`}
-                              >
-                                Rev. {String(acc.revisioneCorrente).padStart(2, '0')} · {acc.statoRevisione || 'Vigente'}
+                      {/* BARRA SUPERIORE ORDINATA: RIGA 1 (DATI & DATE) + RIGA 2 (BARRA AZIONI DEDICATA) */}
+                      <div className="p-4 sm:p-5 flex flex-col gap-3">
+                        {/* RIGA 1: Codice ACC, Badge di Stato, Descrizione Campione e Date */}
+                        <div className="flex flex-col lg:flex-row justify-between items-start gap-3">
+                          {/* Codice, Badge e Descrizione */}
+                          <div className="flex-1 min-w-0 space-y-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="px-2.5 py-1 bg-slate-900 text-white font-mono text-[10px] font-black rounded-lg uppercase tracking-wider">
+                                {acc.codiceAccettazione}
                               </span>
-                            )}
-                            <span className="px-2 py-0.5 bg-slate-100 border border-slate-200 text-slate-600 rounded-md text-[10px] font-extrabold uppercase">
-                              🏷️ {acc.matrice}
-                            </span>
-                            {acc.quantitaCampione && (
-                              <span className="px-2 py-0.5 bg-slate-50 border border-slate-200 text-slate-500 rounded-md text-[10px] font-bold">
-                                📦 {acc.quantitaCampione}
+                              {(acc.revisioneCorrente || 0) > 0 && (
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border ${
+                                    acc.statoRevisione === 'In Bozza'
+                                      ? 'bg-amber-100 text-amber-900 border-amber-300 animate-pulse'
+                                      : 'bg-purple-100 text-purple-900 border-purple-300'
+                                  }`}
+                                  title={`Rapporto di Prova in Revisione ${String(acc.revisioneCorrente).padStart(2, '0')} (${acc.statoRevisione || 'Vigente'})`}
+                                >
+                                  Rev. {String(acc.revisioneCorrente).padStart(2, '0')} · {acc.statoRevisione || 'Vigente'}
+                                </span>
+                              )}
+                              <span className="px-2 py-0.5 bg-slate-100 border border-slate-200 text-slate-600 rounded-md text-[10px] font-extrabold uppercase">
+                                🏷️ {acc.matrice}
                               </span>
-                            )}
-                            {acc.preventivoAssociatoId ? (
+                              {acc.quantitaCampione && (
+                                <span className="px-2 py-0.5 bg-slate-50 border border-slate-200 text-slate-500 rounded-md text-[10px] font-bold">
+                                  📦 {acc.quantitaCampione}
+                                </span>
+                              )}
+                              {acc.preventivoAssociatoId ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onViewPreventivo?.(acc.preventivoAssociatoId!);
+                                  }}
+                                  className="px-2 py-0.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-md text-[10px] font-black transition cursor-pointer flex items-center gap-1 shadow-3xs"
+                                  title={`Preventivo collegato: ${assocPrev ? assocPrev.codice : acc.preventivoAssociatoId}. Clicca per visualizzare, revisionare o integrare nuove prove.`}
+                                >
+                                  <FileSpreadsheet className="h-3 w-3 text-amber-600" />
+                                  <span>{assocPrev ? assocPrev.codice : 'Prev. Collegato'}</span>
+                                </button>
+                              ) : acc.modalitaAccettazione === 'uso_interno' ? (
+                                <span
+                                  className="px-2 py-0.5 bg-cyan-50 text-cyan-800 border border-cyan-200 rounded-md text-[10px] font-black flex items-center gap-1 shadow-3xs"
+                                  title="Campione ad Uso Interno / Ring Test / Controllo Qualità (Non Fatturabile)"
+                                >
+                                  🔬 Uso Interno / QC
+                                </span>
+                              ) : (
+                                <span
+                                  className="px-2 py-0.5 bg-indigo-50 text-indigo-800 border border-indigo-200 rounded-md text-[10px] font-black flex items-center gap-1 shadow-3xs"
+                                  title="Accettazione Diretta da Listino (Senza Preventivo). Puoi collegare un preventivo in qualsiasi momento cliccando su Modifica."
+                                >
+                                  🏷️ Da Listino (Senza Prev.)
+                                </span>
+                              )}
+                              {/* Stato Idoneità Arrivo - Clickable per modifica rapida con password */}
                               <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onViewPreventivo?.(acc.preventivoAssociatoId!);
-                                }}
-                                className="px-2 py-0.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-md text-[10px] font-black transition cursor-pointer flex items-center gap-1 shadow-3xs"
-                                title={`Preventivo collegato: ${assocPrev ? assocPrev.codice : acc.preventivoAssociatoId}. Clicca per visualizzare, revisionare o integrare nuove prove.`}
+                                onClick={() => handleToggleAccStatus(acc.id, 'statoInArrivo', acc.statoInArrivo)}
+                                className={`px-2.5 py-0.5 border rounded-md text-[10px] font-extrabold transition hover:opacity-80 active:scale-95 cursor-pointer flex items-center gap-1.5 ${idoneitaBadge}`}
+                                title="Clicca per modificare lo stato in arrivo"
                               >
-                                <FileSpreadsheet className="h-3 w-3 text-amber-600" />
-                                <span>{assocPrev ? assocPrev.codice : 'Prev. Collegato'}</span>
+                                📦 Arrivo: {acc.statoInArrivo} ⚙️
                               </button>
-                            ) : acc.modalitaAccettazione === 'uso_interno' ? (
-                              <span
-                                className="px-2 py-0.5 bg-cyan-50 text-cyan-800 border border-cyan-200 rounded-md text-[10px] font-black flex items-center gap-1 shadow-3xs"
-                                title="Campione ad Uso Interno / Ring Test / Controllo Qualità (Non Fatturabile)"
+
+                              {/* Stato Analisi - Clickable per cambio rapido con password */}
+                              <button
+                                onClick={() => handleToggleAccStatus(acc.id, 'analisiStato', acc.analisiStato)}
+                                className={`px-2.5 py-0.5 border rounded-md text-[10px] font-extrabold transition hover:bg-indigo-500 hover:text-white active:scale-95 cursor-pointer flex items-center gap-1.5 ${analisiBadge}`}
+                                title="Clicca per modificare lo stato dell'analisi"
                               >
-                                🔬 Uso Interno / QC
-                              </span>
-                            ) : (
-                              <span
-                                className="px-2 py-0.5 bg-indigo-50 text-indigo-800 border border-indigo-200 rounded-md text-[10px] font-black flex items-center gap-1 shadow-3xs"
-                                title="Accettazione Diretta da Listino (Senza Preventivo). Puoi collegare un preventivo in qualsiasi momento cliccando su Modifica."
-                              >
-                                🏷️ Da Listino (Senza Prev.)
-                              </span>
-                            )}
-                            {/* Stato Idoneità Arrivo - Clickable per modifica rapida con password */}
-                            <button
-                              onClick={() => handleToggleAccStatus(acc.id, 'statoInArrivo', acc.statoInArrivo)}
-                              className={`px-2.5 py-0.5 border rounded-md text-[10px] font-extrabold transition hover:opacity-80 active:scale-95 cursor-pointer flex items-center gap-1.5 ${idoneitaBadge}`}
-                              title="Clicca per modificare lo stato in arrivo"
-                            >
-                              📦 Arrivo: {acc.statoInArrivo} ⚙️
-                            </button>
- 
-                            {/* Stato Analisi - Clickable per cambia rapido con password */}
-                            <button
-                              onClick={() => handleToggleAccStatus(acc.id, 'analisiStato', acc.analisiStato)}
-                              className={`px-2.5 py-0.5 border rounded-md text-[10px] font-extrabold transition hover:bg-indigo-500 hover:text-white active:scale-95 cursor-pointer flex items-center gap-1.5 ${analisiBadge}`}
-                              title="Clicca per modificare lo stato dell'analisi"
-                            >
-                              🧪 Stato: {acc.analisiStato} ⚙️
-                            </button>
+                                🧪 Stato: {acc.analisiStato} ⚙️
+                              </button>
+
+                              {/* Badge Tracciamento Invio RdP al Cliente */}
+                              {acc.rdpInviatoIl ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setEmailRdpAcc(acc);
+                                  }}
+                                  className="px-2 py-0.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-250 rounded-md text-[10px] font-extrabold transition cursor-pointer flex items-center gap-1"
+                                  title={`RdP trasmesso il ${acc.rdpInviatoIl.split('-').reverse().join('/')}${acc.rdpInviatoCanale ? ` via ${acc.rdpInviatoCanale}` : ''}${acc.rdpInviatoDestinatario ? ` a ${acc.rdpInviatoDestinatario}` : ''}. Clicca per aprire la finestra Email/PEC.`}
+                                >
+                                  <span>📨 Inviato il {acc.rdpInviatoIl.split('-').reverse().join('/')}</span>
+                                  {acc.rdpInviatoCanale && (
+                                    <span className="text-[9px] font-black uppercase bg-emerald-100 px-1 rounded">
+                                      {acc.rdpInviatoCanale}
+                                    </span>
+                                  )}
+                                </button>
+                              ) : acc.analisiStato === 'Completato' ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setEmailRdpAcc(acc);
+                                  }}
+                                  className="px-2 py-0.5 bg-amber-50 hover:bg-amber-100 text-amber-850 border border-amber-300 rounded-md text-[10px] font-extrabold transition cursor-pointer flex items-center gap-1"
+                                  title="RdP completato ma non ancora registrato come inviato. Clicca per preparare Email/PEC e segnarlo come inviato."
+                                >
+                                  <span>✉️ Da inviare</span>
+                                </button>
+                              ) : null}
+                            </div>
+
+                            <div>
+                              <h4 className="font-extrabold text-slate-850 text-sm md:text-base leading-snug">
+                                {acc.descrizioneCampione}
+                              </h4>
+                            </div>
                           </div>
- 
-                          <div>
-                            <h4 className="font-extrabold text-slate-850 text-sm md:text-base leading-snug">
-                              {acc.descrizioneCampione}
-                            </h4>
-                          </div>
-                        </div>
- 
-                        {/* Informazioni Crono e Pulsantiera destra */}
-                        <div className="flex flex-row lg:flex-col lg:items-end justify-between w-full lg:w-auto border-t lg:border-t-0 pt-3 lg:pt-0 border-slate-100 shrink-0 gap-3">
-                          <div className="text-left lg:text-right font-mono text-[10px] text-slate-400 space-y-0.5">
+
+                          {/* Informazioni Crono a destra */}
+                          <div className="text-left lg:text-right font-mono text-[10px] text-slate-400 space-y-0.5 shrink-0 bg-slate-50/80 border border-slate-150 rounded-lg px-2.5 py-1.5">
                             <div className="flex lg:justify-end items-center gap-1">
                               <Calendar className="h-3 w-3" />
                               <span>Arrivo: {acc.dataAccettazione}</span>
@@ -5175,106 +5268,35 @@ export function AccettazioneSection({
                               </div>
                             )}
                           </div>
+                        </div>
 
-                          <div className="flex items-center gap-1.5 self-end flex-wrap">
-                            {/* Tasto Aree Specialistiche (Etichetta Nutrizionale / Rifiuti) */}
-                            {onGoToAreeSpecialistiche && (
+                        {/* RIGA 2: Barra Azioni & Icone ben distribuita sotto ACC. Anno-nnn */}
+                        <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                          {/* Gruppo Sinistro: Azioni principali sul Rapporto di Prova e Revisioni */}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {/* Tasto Redigi Rapporto & Dettagli / Torna all'Elenco */}
+                            {activeAcc ? (
                               <button
                                 type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onGoToAreeSpecialistiche(acc.id, undefined, `Campione ${acc.codiceAccettazione}`);
-                                }}
-                                className="p-1.5 px-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1 text-[10px] font-bold"
-                                title="Apri questo campione nelle Aree Specialistiche (Etichetta Nutrizionale / Classificazione Rifiuti)"
+                                onClick={handleCloseReportAndReturnToList}
+                                className="h-8 px-3 bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200 hover:text-slate-900 rounded-lg transition-all flex items-center gap-1.5 text-[11px] font-black cursor-pointer shadow-3xs active:scale-95"
+                                title="Torna all'elenco generale dei campioni accettati"
                               >
-                                <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
-                                <span className="hidden xl:inline">Aree Spec.</span>
+                                <ArrowLeft className="h-3.5 w-3.5 text-slate-700" />
+                                <span>Torna all&apos;Elenco</span>
                               </button>
-                            )}
-
-                            {/* Tasto Fatturazione Collegata */}
-                            {onGoToFatturazione && (
+                            ) : (
                               <button
                                 type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onGoToFatturazione(acc.codiceAccettazione, `Campione ${acc.codiceAccettazione}`);
+                                onClick={() => {
+                                  setExpandedId(acc.id);
+                                  handleStartEditResults(acc);
                                 }}
-                                className="p-1.5 px-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1 text-[10px] font-bold"
-                                title="Vai alla pratica contabile di fatturazione per questo campione"
+                                className="h-8 px-3 bg-indigo-50 border border-indigo-200 text-indigo-750 hover:bg-indigo-100 hover:text-indigo-900 rounded-lg transition-all flex items-center gap-1.5 text-[11px] font-black cursor-pointer shadow-3xs hover:shadow active:scale-95"
+                                title="Apri la scheda autonoma del campione per redigere il rapporto di prova e compilare i dettagli"
                               >
-                                <CreditCard className="h-3.5 w-3.5 text-amber-600" />
-                                <span className="hidden xl:inline">Fattura</span>
-                              </button>
-                            )}
-
-                            {/* Tasto Verbale di Accettazione & Etichetta Campione */}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setPreviewVerbaleAcc(acc);
-                              }}
-                              className="p-1.5 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-750 border border-slate-250 rounded-lg transition-colors cursor-pointer flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wide shadow-3xs"
-                              title="Stampa Verbale di Accettazione Campione (MPG 07) ed Etichetta / Cartellino identificativo"
-                            >
-                              <Tag className="h-3.5 w-3.5 text-slate-600" />
-                              <span>Verbale / Etichetta</span>
-                            </button>
-
-                            {/* Tasto Duplica / Clona Campione */}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDuplicateAccettazione(acc);
-                              }}
-                              className="p-1.5 px-2 bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 border border-slate-200 hover:border-emerald-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1 text-[10px] font-bold"
-                              title="Duplica questa scheda per accettare rapidamente un nuovo campione dello stesso lotto / cliente / preventivo"
-                            >
-                              <Copy className="h-3.5 w-3.5" />
-                              <span className="hidden xl:inline">Duplica</span>
-                            </button>
-
-                            {/* Tasti Revisione Controllata RdP (ISO/IEC 17025 §7.8.8) */}
-                            {(acc.analisiStato === 'Completato' || (acc.revisioneCorrente || 0) > 0) && onStartRevisionBozza && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  const techSigners = getTechnicalSigners(operators);
-                                  const preferredOp = techSigners.find(o => o.nome === acc.firmatarioTecnico)
-                                    || techSigners[0];
-                                  setRevModalAcc(acc);
-                                  setRevMotivo('');
-                                  setRevTipologia('Rettifica errore materiale / analitico');
-                                  setRevOperatore(preferredOp?.nome || (operators || [])[0]?.nome || '');
-                                }}
-                                className="p-1.5 px-2 bg-amber-50 hover:bg-amber-100 text-amber-850 border border-amber-250 rounded-lg transition-colors cursor-pointer flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wide"
-                                title="Avvia una nuova Revisione Controllata del Rapporto di Prova (ISO/IEC 17025 §7.8.8)"
-                              >
-                                <RefreshCw className="h-3.5 w-3.5 text-amber-700" />
-                                <span>Revisiona RdP</span>
-                              </button>
-                            )}
-
-                            {(acc.revisioneCorrente || 0) > 0 && onOpenDiffModal && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onOpenDiffModal(acc.id);
-                                }}
-                                className={`p-1.5 px-2.5 rounded-lg transition-colors cursor-pointer flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wide border ${
-                                  acc.statoRevisione === 'In Bozza'
-                                    ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-600 shadow-xs'
-                                    : 'bg-purple-50 hover:bg-purple-100 text-purple-800 border-purple-250'
-                                }`}
-                                title="Confronta le modifiche (Diff Side-by-Side) e approva/emetti la revisione del RdP"
-                              >
-                                <FileCheck className="h-3.5 w-3.5" />
-                                <span>{acc.statoRevisione === 'In Bozza' ? 'Approva Rev.' : 'Storico Diff'}</span>
+                                <FileText className="h-3.5 w-3.5 text-indigo-600" />
+                                <span>Redigi Rapporto &amp; Dettagli</span>
                               </button>
                             )}
 
@@ -5291,77 +5313,158 @@ export function AccettazioneSection({
                                   firmatarioTecnico: acc.firmatarioTecnico || techSign,
                                 });
                               }}
-                              className="p-1.5 px-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wide shadow-3xs"
+                              className="h-8 px-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wide shadow-3xs"
                               title="Visualizza e stampa subito il Rapporto di Prova (RdP)"
                             >
                               <Printer className="h-3.5 w-3.5 text-indigo-100" />
                               <span>Stampa RdP</span>
                             </button>
 
-                            {/* Tasto Modifica */}
+                            {/* Tasto Verbale di Accettazione & Etichetta Campione */}
                             <button
-                              onClick={() => handleOpenEdit(acc)}
-                              className="p-1.5 bg-slate-50 border border-slate-200 text-slate-600 hover:text-blue-600 hover:bg-blue-50 hover:border-blue-200 rounded-lg transition-colors cursor-pointer"
-                              title="Modifica scheda accettazione"
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setPreviewVerbaleAcc(acc);
+                              }}
+                              className="h-8 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-750 border border-slate-250 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wide shadow-3xs"
+                              title="Stampa Verbale di Accettazione Campione (MPG 07) ed Etichetta / Cartellino identificativo"
                             >
-                              <Pencil className="h-3.5 w-3.5" />
+                              <Tag className="h-3.5 w-3.5 text-slate-600" />
+                              <span>Verbale / Etichetta</span>
                             </button>
 
-                            {/* Tasto Cancella con Flow */}
-                            {deletingId === acc.id ? (
-                              <div className="flex items-center gap-1 bg-red-50 p-1 rounded-lg border border-red-100 animate-fadeIn text-[10px] font-bold">
-                                <span className="text-red-700 px-1">Eliminare?</span>
-                                <button
-                                  onClick={() => {
-                                    onDeleteAccettazione(acc.id);
-                                    setDeletingId(null);
-                                  }}
-                                  className="bg-red-600 text-white rounded px-2 py-0.5 cursor-pointer hover:bg-red-700"
-                                >
-                                  Sì
-                                </button>
-                                <button
-                                  onClick={() => setDeletingId(null)}
-                                  className="bg-white border text-slate-500 rounded px-2 py-0.5 cursor-pointer hover:bg-slate-50"
-                                >
-                                  No
-                                </button>
-                              </div>
-                            ) : (
+                            {/* Tasti Revisione Controllata RdP (ISO/IEC 17025 §7.8.8) */}
+                            {(acc.analisiStato === 'Completato' || (acc.revisioneCorrente || 0) > 0) && onStartRevisionBozza && (
                               <button
-                                onClick={() => setDeletingId(acc.id)}
-                                className="p-1.5 bg-slate-50 border border-slate-200 text-slate-600 hover:text-red-650 hover:bg-red-50 hover:border-red-100 rounded-lg transition-colors cursor-pointer"
-                                title="Cancella accettazione"
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const techSigners = getTechnicalSigners(operators);
+                                  const preferredOp = techSigners.find(o => o.nome === acc.firmatarioTecnico)
+                                    || techSigners[0];
+                                  setRevModalAcc(acc);
+                                  setRevMotivo('');
+                                  setRevTipologia('Rettifica errore materiale / analitico');
+                                  setRevOperatore(preferredOp?.nome || (operators || [])[0]?.nome || '');
+                                }}
+                                className="h-8 px-2.5 bg-amber-50 hover:bg-amber-100 text-amber-850 border border-amber-250 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wide"
+                                title="Avvia una nuova Revisione Controllata del Rapporto di Prova (ISO/IEC 17025 §7.8.8)"
                               >
-                                <Trash2 className="h-3.5 w-3.5" />
+                                <RefreshCw className="h-3.5 w-3.5 text-amber-700" />
+                                <span>Revisiona RdP</span>
                               </button>
                             )}
 
-                            {/* Tasto Redigi Rapporto & Dettagli (Apre Scheda Autonoma) / Chiudi Scheda */}
-                            {activeAcc ? (
+                            {(acc.revisioneCorrente || 0) > 0 && onOpenDiffModal && (
                               <button
                                 type="button"
-                                onClick={handleCloseReportAndReturnToList}
-                                className="p-1.5 px-3 bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200 hover:text-slate-900 rounded-lg transition-all flex items-center gap-1.5 text-xs font-black cursor-pointer shadow-xs active:scale-95"
-                                title="Torna all'elenco generale dei campioni accettati"
-                              >
-                                <ArrowLeft className="h-3.5 w-3.5 text-slate-700" />
-                                <span>Torna all&apos;Elenco</span>
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setExpandedId(acc.id);
-                                  handleStartEditResults(acc);
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onOpenDiffModal(acc.id);
                                 }}
-                                className="p-1.5 px-3 bg-indigo-50 border border-indigo-200 text-indigo-750 hover:bg-indigo-100 hover:text-indigo-900 rounded-lg transition-all flex items-center gap-1.5 text-xs font-black cursor-pointer shadow-xs hover:shadow active:scale-95"
-                                title="Apri la scheda autonoma del campione per redigere il rapporto di prova e compilare i dettagli"
+                                className={`h-8 px-2.5 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wide border ${
+                                  acc.statoRevisione === 'In Bozza'
+                                    ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-600 shadow-xs'
+                                    : 'bg-purple-50 hover:bg-purple-100 text-purple-800 border-purple-250'
+                                }`}
+                                title="Confronta le modifiche (Diff Side-by-Side) e approva/emetti la revisione del RdP"
                               >
-                                <FileText className="h-3.5 w-3.5 text-indigo-600" />
-                                <span>Redigi Rapporto & Dettagli</span>
+                                <FileCheck className="h-3.5 w-3.5" />
+                                <span>{acc.statoRevisione === 'In Bozza' ? 'Approva Rev.' : 'Storico Diff'}</span>
                               </button>
                             )}
+                          </div>
+
+                          {/* Gruppo Destro: Collegamenti Rapidi e Icone Utilità */}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {/* Tasto Aree Specialistiche (Etichetta Nutrizionale / Rifiuti) */}
+                            {onGoToAreeSpecialistiche && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onGoToAreeSpecialistiche(acc.id, undefined, `Campione ${acc.codiceAccettazione}`);
+                                }}
+                                className="h-8 px-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 text-[10px] font-bold"
+                                title="Apri questo campione nelle Aree Specialistiche (Etichetta Nutrizionale / Classificazione Rifiuti)"
+                              >
+                                <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
+                                <span>Aree Spec.</span>
+                              </button>
+                            )}
+
+                            {/* Tasto Fatturazione Collegata */}
+                            {onGoToFatturazione && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onGoToFatturazione(acc.codiceAccettazione, `Campione ${acc.codiceAccettazione}`);
+                                }}
+                                className="h-8 px-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 text-[10px] font-bold"
+                                title="Vai alla pratica contabile di fatturazione per questo campione"
+                              >
+                                <CreditCard className="h-3.5 w-3.5 text-amber-600" />
+                                <span>Fattura</span>
+                              </button>
+                            )}
+
+                            <span className="hidden sm:inline-block h-5 w-px bg-slate-200 mx-0.5" aria-hidden="true" />
+
+                            {/* Gruppetto Icone Gestione Scheda: Duplica, Modifica, Elimina */}
+                            <div className="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-lg p-0.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDuplicateAccettazione(acc);
+                                }}
+                                className="h-7 px-2 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 rounded-md transition-colors cursor-pointer flex items-center gap-1 text-[10px] font-bold"
+                                title="Duplica questa scheda per accettare rapidamente un nuovo campione dello stesso lotto / cliente / preventivo"
+                              >
+                                <Copy className="h-3.5 w-3.5" />
+                                <span className="hidden sm:inline">Duplica</span>
+                              </button>
+
+                              <button
+                                onClick={() => handleOpenEdit(acc)}
+                                className="h-7 px-2 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors cursor-pointer flex items-center gap-1 text-[10px] font-bold"
+                                title="Modifica scheda accettazione"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                <span className="hidden sm:inline">Modifica</span>
+                              </button>
+
+                              {deletingId === acc.id ? (
+                                <div className="flex items-center gap-1 bg-red-50 px-1.5 py-0.5 rounded-md border border-red-200 animate-fadeIn text-[10px] font-bold">
+                                  <span className="text-red-700">Eliminare?</span>
+                                  <button
+                                    onClick={() => {
+                                      onDeleteAccettazione(acc.id);
+                                      setDeletingId(null);
+                                    }}
+                                    className="bg-red-600 text-white rounded px-1.5 py-0.5 cursor-pointer hover:bg-red-700"
+                                  >
+                                    Sì
+                                  </button>
+                                  <button
+                                    onClick={() => setDeletingId(null)}
+                                    className="bg-white border text-slate-500 rounded px-1.5 py-0.5 cursor-pointer hover:bg-slate-50"
+                                  >
+                                    No
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  onClick={() => setDeletingId(acc.id)}
+                                  className="h-7 w-7 flex items-center justify-center text-slate-500 hover:text-red-650 hover:bg-red-50 rounded-md transition-colors cursor-pointer"
+                                  title="Cancella accettazione"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
 
@@ -5869,7 +5972,7 @@ export function AccettazioneSection({
                                                           return syncIdrocarburiTotaliResults(updated, resolvedProve, p.id);
                                                         });
                                                       }}
-                                                      placeholder={currentVal.escludiIncertezza ? "N/D (Esclusa)" : "es: ± 0.02, N/D"}
+                                                      placeholder={currentVal.escludiIncertezza ? "N/D (Esclusa)" : "es: ± 0.02, N/A"}
                                                       className="flex-1 bg-white border border-slate-200 rounded px-2 py-1 text-xs font-semibold text-slate-800 disabled:bg-slate-50 disabled:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 min-w-0"
                                                     />
                                                     
@@ -7226,6 +7329,56 @@ export function AccettazioneSection({
                                                   </select>
                                                 </div>
 
+                                                {/* Regola Decisionale Rapida (ISO/IEC 17025 §7.8.6) */}
+                                                <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-lg p-2 space-y-1.5">
+                                                  <div className="flex items-center justify-between gap-2">
+                                                    <span className="text-[9px] font-black uppercase tracking-wider text-emerald-900">
+                                                      ⚖️ Regola Decisionale Rapida (ISO/IEC 17025 §7.8.6)
+                                                    </span>
+                                                    <span className="text-[8.5px] text-emerald-700 font-semibold">
+                                                      Clicca per aggiungere la clausola
+                                                    </span>
+                                                  </div>
+                                                  <div className="flex flex-wrap gap-1">
+                                                    {[
+                                                      {
+                                                        label: 'Accettazione Semplice',
+                                                        clause: "Regola decisionale applicata (ISO/IEC 17025 §7.8.6): accettazione semplice (rischio condiviso); la conformità è valutata confrontando direttamente il risultato rilevato con il limite di riferimento senza applicare bande di guardia basate sull'incertezza di misura."
+                                                      },
+                                                      {
+                                                        label: 'Banda di Guardia Prudenziale (x + U ≤ L)',
+                                                        clause: "Regola decisionale applicata (ISO/IEC 17025 §7.8.6): accettazione con banda di guardia prudenziale basata sull'incertezza estesa U (k = 2, livello di fiducia ~95%); il campione è dichiarato conforme solo se il valore rilevato aumentato dell'incertezza estesa non supera il limite di riferimento (x + U ≤ L)."
+                                                      },
+                                                      {
+                                                        label: 'Banda di Guardia Cliente (x − U > L)',
+                                                        clause: "Regola decisionale applicata (ISO/IEC 17025 §7.8.6): valutazione con banda di guardia a favore del cliente basata sull'incertezza estesa U (k = 2, livello di fiducia ~95%); la non conformità è dichiarata solo se il valore rilevato diminuito dell'incertezza estesa supera il limite di riferimento (x − U > L)."
+                                                      },
+                                                      {
+                                                        label: 'Da Norma / Specifica Cliente',
+                                                        clause: "Regola decisionale applicata (ISO/IEC 17025 §7.8.6): conformità valutata secondo la regola decisionale prescritta dalla normativa di riferimento o concordata contrattualmente con il Cliente, tenendo conto dell'incertezza di misura estesa (k = 2, P ≈ 95%)."
+                                                      }
+                                                    ].map(rule => (
+                                                      <button
+                                                        key={rule.label}
+                                                        type="button"
+                                                        onClick={() => {
+                                                          const trimmed = currentDichiarazioneVal.trim();
+                                                          const nextText = trimmed
+                                                            ? (trimmed.includes(rule.clause) ? trimmed : `${trimmed}\n${rule.clause}`)
+                                                            : rule.clause;
+                                                          onUpdateAccettazione({
+                                                            ...acc,
+                                                            dichiarazioneConformita: nextText
+                                                          });
+                                                        }}
+                                                        className="px-2 py-1 bg-white hover:bg-emerald-600 text-emerald-900 hover:text-white border border-emerald-200 hover:border-emerald-600 rounded-md text-[9.5px] font-bold transition cursor-pointer shadow-3xs"
+                                                      >
+                                                        + {rule.label}
+                                                      </button>
+                                                    ))}
+                                                  </div>
+                                                </div>
+
                                                 {/* Textarea editor */}
                                                 <textarea
                                                   rows={3}
@@ -7904,6 +8057,47 @@ export function AccettazioneSection({
             return clean;
           };
 
+          // Helper per evidenziare TUTTE le modifiche rispetto alla revisione precedente (anagrafici, campione, date, note, firmatari, risultati)
+          const lastSnapshot = previewReportAcc.storicoRevisioni && previewReportAcc.storicoRevisioni.length > 0
+            ? previewReportAcc.storicoRevisioni[previewReportAcc.storicoRevisioni.length - 1]
+            : null;
+          const isRdpRevised = (previewReportAcc.revisioneCorrente || 0) > 0 && lastSnapshot !== null;
+          const safeRevStr = (v: unknown) => (v === undefined || v === null ? '' : String(v).trim());
+          const isFieldRevised = (...keys: Array<keyof AccettazioneCampione>): boolean => {
+            if (!isRdpRevised || !lastSnapshot) return false;
+            return keys.some((k) => {
+              if (!(k in lastSnapshot) && !safeRevStr((lastSnapshot as any)[k])) return false;
+              return safeRevStr((lastSnapshot as any)[k]) !== safeRevStr((previewReportAcc as any)[k]);
+            });
+          };
+          const revDeltaSup = (revised: boolean) =>
+            revised ? (
+              <sup
+                className="font-mono font-black text-amber-700 ml-0.5 text-[7.5px] leading-none"
+                title="Dato oggetto di rettifica rispetto alla revisione precedente"
+              >
+                [Δ]
+              </sup>
+            ) : null;
+          const revFieldBox = (revised: boolean) =>
+            revised ? 'bg-amber-50/75 ring-1 ring-amber-300/80 rounded px-1.5 py-0.5 -mx-1' : '';
+
+          // Flag per la Legenda Unificata Simboli e Note dell'RdP
+          const hasAnyNonAccredited = resolvedProve.some(p => !p.accreditataAccredia);
+          const hasAnyExternalSubcontract = externalSubcontractEntries.length > 0;
+          const hasAnyUncertaintyNA = resolvedProve.some(p => {
+            const r = previewReportAcc.risultatiAnalisi?.find(x => x.provaId === p.id);
+            if (!r) return false;
+            const u = (r.incertezza || '').trim().toUpperCase();
+            return u === 'N/A' || u.includes('N/A');
+          });
+          const hasAnyUncertaintyND = resolvedProve.some(p => {
+            const r = previewReportAcc.risultatiAnalisi?.find(x => x.provaId === p.id);
+            if (!r) return false;
+            const u = (r.incertezza || 'N/D').trim().toUpperCase();
+            return u === 'N/D';
+          });
+
           // Categoria merceologica corrente del campione per caricare opinioni abbinate
           const currentCategory = (previewReportAcc.categoriaMerceologica || previewReportAcc.matrice || 'Generico').trim();
           
@@ -8106,26 +8300,36 @@ export function AccettazioneSection({
                       const frazioniAG = getAcidiGrassiFrazioniDisplay(p, rData);
 
                       // Controllo se il parametro è stato modificato rispetto alla revisione precedente
-                      const lastSnapshot = previewReportAcc.storicoRevisioni && previewReportAcc.storicoRevisioni.length > 0
-                        ? previewReportAcc.storicoRevisioni[previewReportAcc.storicoRevisioni.length - 1]
-                        : null;
                       const oldRData = lastSnapshot?.risultatiAnalisi?.find(r => r.provaId === p.id || (r as any).nomeProva === p.nome);
-                      const isTestRevised = (previewReportAcc.revisioneCorrente || 0) > 0 && lastSnapshot !== null && (
+                      const isValoreRevised = isRdpRevised && (
                         !oldRData ||
-                        (oldRData.valoreRilevato ?? (oldRData as any).valore) !== (rData?.valoreRilevato ?? (rData as any)?.valore) ||
-                        oldRData.incertezza !== rData?.incertezza ||
-                        oldRData.conforme !== rData?.conforme
+                        (oldRData.valoreRilevato ?? (oldRData as any).valore) !== (rData?.valoreRilevato ?? (rData as any)?.valore)
                       );
+                      const isIncertezzaRevised = isRdpRevised && (
+                        !oldRData ||
+                        safeRevStr(oldRData.incertezza) !== safeRevStr(rData?.incertezza)
+                      );
+                      const isSubcontractRevised = isRdpRevised && Boolean(oldRData) && (
+                        Boolean(oldRData?.eseguitaAllEsterno) !== Boolean(rData?.eseguitaAllEsterno) ||
+                        safeRevStr(oldRData?.laboratorioEsternoNome) !== safeRevStr(rData?.laboratorioEsternoNome) ||
+                        safeRevStr(oldRData?.notaLaboratorioEsterno) !== safeRevStr(rData?.notaLaboratorioEsterno)
+                      );
+                      const formatLimitiSig = (r?: RisultatoProva) =>
+                        (r?.limitiSelezionati || [])
+                          .map(l => `${safeRevStr(l.valore)}|${safeRevStr(l.unitaMisura)}|${safeRevStr(l.norma)}`)
+                          .join(';;');
+                      const isLimitiRevised = isRdpRevised && Boolean(oldRData) && formatLimitiSig(oldRData) !== formatLimitiSig(rData);
+                      const isTestRevised = isValoreRevised || isIncertezzaRevised || isSubcontractRevised || isLimitiRevised || (isRdpRevised && oldRData?.conforme !== rData?.conforme);
 
                       return (
-                        <tr key={p.id} className={`border-b border-slate-150 last:border-none ${isTestRevised ? 'bg-amber-50/30' : idx % 2 === 1 ? 'bg-slate-50/20' : 'bg-white'} hover:bg-slate-50/40 transition-colors`}>
+                        <tr key={p.id} className={`border-b border-slate-150 last:border-none ${isTestRevised ? 'bg-amber-50/40' : idx % 2 === 1 ? 'bg-slate-50/20' : 'bg-white'} hover:bg-slate-50/40 transition-colors`}>
                           {/* 1. Prova e bollini */}
                           <td className="p-2.5 border-r border-slate-150 font-medium align-middle">
                             <div className="text-slate-950 flex flex-wrap items-center gap-1 leading-tight">
                               <span className="font-extrabold text-[10px]">
                                 {p.nome}
                                 {!p.accreditataAccredia && (
-                                  <span className="text-slate-800 font-black ml-0.5" title="Prova NON accreditata da ACCREDIA">*</span>
+                                  <sup className="text-slate-800 font-black ml-0.5 text-[8px] leading-none" title="Prova NON accreditata da ACCREDIA">*</sup>
                                 )}
                                 {(() => {
                                   const extInfo = resolveExternalSubcontract(p, rData);
@@ -8133,20 +8337,16 @@ export function AccettazioneSection({
                                   const extNum = externalSubcontractEntries.findIndex(e => e.key === extInfo.key) + 1;
                                   if (extNum <= 0) return null;
                                   return (
-                                    <span
-                                      className="text-purple-700 font-black ml-0.5"
+                                    <sup
+                                      className="text-purple-700 font-black ml-0.5 text-[7.5px] leading-none"
                                       title={`Prova eseguita in subappalto presso laboratorio esterno: ${extInfo.labNome || 'Esterno'}${extInfo.nota ? ` — ${extInfo.nota}` : ''}`}
                                     >
                                       ({extNum})
-                                    </span>
+                                    </sup>
                                   );
                                 })()}
+                                {revDeltaSup(isTestRevised)}
                               </span>
-                              {isTestRevised && (
-                                <span className="inline-flex items-center gap-0.5 text-[7px] font-black bg-amber-200 text-amber-950 border border-amber-400 px-1 py-0.5 rounded-xs uppercase leading-none shrink-0" title="Parametro analitico oggetto di rettifica in questa revisione">
-                                  [Δ] REVISIONATO
-                                </span>
-                              )}
                               {p.accreditataAccredia && (
                                 <span className="inline-flex items-center gap-0.5 text-[6.5px] font-extrabold bg-emerald-50 text-emerald-800 px-1 py-0.5 rounded-sm border border-emerald-200 uppercase leading-none shrink-0 print:hidden" title="Attività accreditata da ACCREDIA">
                                   🛡️ ACCREDIA
@@ -8194,13 +8394,13 @@ export function AccettazioneSection({
                             ) : rData && rData.valoreRilevato ? (
                               exceeds ? (
                                 <span className="font-extrabold text-red-700 bg-red-100/50 border border-red-200 px-1.5 py-0.5 rounded shadow-3xs inline-block">
-                                  {isTestRevised && <span className="text-[8px] mr-1 text-amber-900 font-bold">[Δ]</span>}
                                   {formatValoreRilevatoDisplay(rData.valoreRilevato)}
+                                  {revDeltaSup(isValoreRevised)}
                                 </span>
                               ) : (
                                 <span className="text-slate-900 font-bold">
-                                  {isTestRevised && <span className="text-[8px] mr-1 text-amber-700 font-bold">[Δ]</span>}
                                   {formatValoreRilevatoDisplay(rData.valoreRilevato)}
+                                  {revDeltaSup(isValoreRevised)}
                                 </span>
                               )
                             ) : (
@@ -8216,11 +8416,15 @@ export function AccettazioneSection({
                                 {frazioniAG.map((f) => (
                                   <div key={f.chiave} className="text-slate-800 font-medium text-[8.5px] leading-tight">
                                     {rData?.incertezza || 'N/D'}
+                                    {revDeltaSup(isIncertezzaRevised)}
                                   </div>
                                 ))}
                               </div>
                             ) : rData ? (
-                              <span className="font-medium text-slate-800">{rData.incertezza || 'N/D'}</span>
+                              <span className="font-medium text-slate-800">
+                                {rData.incertezza || 'N/D'}
+                                {revDeltaSup(isIncertezzaRevised)}
+                              </span>
                             ) : '-'}
                           </td>
 
@@ -8241,7 +8445,7 @@ export function AccettazioneSection({
                           </td>
 
                           {/* 6. Limiti di Legge */}
-                          <td className="p-2.5 text-[8.5px] text-slate-600 leading-tight align-middle">
+                          <td className={`p-2.5 text-[8.5px] text-slate-600 leading-tight align-middle ${isLimitiRevised ? 'bg-amber-50/60' : ''}`}>
                             {rData?.limitiSelezionati && rData.limitiSelezionati.length > 0 ? (
                               <div className="space-y-1">
                                 {rData.limitiSelezionati.map((lim, lIdx) => (
@@ -8250,6 +8454,7 @@ export function AccettazioneSection({
                                       <span className="text-slate-500 text-[8px]">Soglia: </span>
                                       <strong className="text-slate-900 font-bold">{lim.valore}</strong>{' '}
                                       <span className="text-[8px] text-slate-400 font-medium">{lim.unitaMisura || rData.unitaMisura}</span>
+                                      {lIdx === 0 && revDeltaSup(isLimitiRevised)}
                                     </div>
                                     <div className="text-[7.5px] text-slate-400 font-medium overflow-hidden text-ellipsis whitespace-nowrap max-w-[180px]" title={lim.norma}>
                                       {lim.norma}
@@ -8266,53 +8471,79 @@ export function AccettazioneSection({
                     })}
                   </tbody>
                 </table>
-                {proveList.some(p => !p.accreditataAccredia) && (
-                  <div className="px-2.5 py-1 bg-slate-50/80 border-t border-slate-150 text-[8px] font-semibold text-slate-700 flex items-center gap-1.5 font-sans">
-                    <span className="font-black text-slate-800 text-[10px]">*</span>
-                    <span>Le prove contrassegnate con l&apos;asterisco (*) non sono accreditate da ACCREDIA.</span>
-                  </div>
-                )}
-                {(() => {
-                  const pageExtKeys = new Set<string>();
-                  const pageExtEntries: Array<{ num: number; key: string; labNome: string; nota: string }> = [];
-                  proveList.forEach(p => {
-                    const rData = previewReportAcc.risultatiAnalisi?.find(r => r.provaId === p.id);
-                    const info = resolveExternalSubcontract(p, rData);
-                    if (info && !pageExtKeys.has(info.key)) {
-                      pageExtKeys.add(info.key);
-                      const num = externalSubcontractEntries.findIndex(e => e.key === info.key) + 1;
-                      if (num > 0) {
-                        pageExtEntries.push({ num, ...info });
-                      }
-                    }
-                  });
-                  if (pageExtEntries.length === 0) return null;
-                  return (
-                    <div className="px-2.5 py-1.5 bg-slate-50/80 border-t border-slate-150 text-[8px] font-semibold text-slate-700 flex flex-col gap-0.5 font-sans">
-                      {pageExtEntries.map(entry => (
-                        <div key={entry.key} className="flex items-start gap-1.5 leading-snug">
-                          <span className="font-black text-purple-700 text-[9.5px] shrink-0">({entry.num})</span>
-                          <span>
-                            Prova eseguita in subappalto presso laboratorio esterno
-                            {entry.labNome ? (
-                              <>
-                                : <strong className="font-bold text-slate-900">{entry.labNome}</strong>
-                              </>
-                            ) : null}
-                            {entry.nota ? (
-                              <span className="text-slate-700"> — {entry.nota}</span>
-                            ) : null}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })()}
                 {showContinuationBadge && (
                   <div className="p-2 bg-emerald-50/70 border-t border-emerald-100 text-center text-[8.5px] font-bold text-emerald-850 flex items-center justify-center gap-1.5 font-mono">
                     <span>Il Rapporto di Prova prosegue a Pagina 2 con ulteriori prove analitiche e relative convalidazioni / firme</span>
                   </div>
                 )}
+              </div>
+            );
+          };
+
+          // Helper per l'UNICA LEGENDA UNIFICATA (Simboli, Incertezza N/A - N/D, Laboratori Esterni, Revisione [Δ])
+          const renderUnifiedRdpLegend = () => {
+            const hasLegend =
+              hasAnyNonAccredited ||
+              hasAnyExternalSubcontract ||
+              hasAnyUncertaintyNA ||
+              hasAnyUncertaintyND ||
+              hasRevisione;
+            if (!hasLegend) return null;
+
+            return (
+              <div className="mt-2 mb-3 rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2 text-[8px] text-slate-700 font-sans text-left avoid-break">
+                <div className="text-[7.5px] font-extrabold uppercase tracking-wider text-slate-800 border-b border-slate-200 pb-1 mb-1.5 font-mono">
+                  Legenda Simboli e Note del Rapporto di Prova
+                </div>
+                <div className="space-y-1 leading-snug">
+                  {hasAnyNonAccredited && (
+                    <div className="flex items-start gap-1.5">
+                      <sup className="font-black text-slate-900 text-[8.5px] shrink-0 mt-0.5">*</sup>
+                      <span>
+                        Prova <strong>non accreditata</strong> da ACCREDIA.
+                      </span>
+                    </div>
+                  )}
+                  {hasAnyExternalSubcontract &&
+                    externalSubcontractEntries.map((entry, eIdx) => (
+                      <div key={entry.key} className="flex items-start gap-1.5">
+                        <sup className="font-black text-purple-700 text-[8px] shrink-0 mt-0.5">({eIdx + 1})</sup>
+                        <span>
+                          Prova eseguita in subappalto presso laboratorio esterno
+                          {entry.labNome ? (
+                            <>
+                              : <strong className="font-bold text-slate-900">{entry.labNome}</strong>
+                            </>
+                          ) : null}
+                          {entry.nota ? <span className="text-slate-700"> — {entry.nota}</span> : null}
+                        </span>
+                      </div>
+                    ))}
+                  {hasAnyUncertaintyNA && (
+                    <div className="flex items-start gap-1.5">
+                      <span className="font-mono font-black text-slate-900 text-[8px] shrink-0">N/A</span>
+                      <span>
+                        <em>(Colonna Incertezza)</em> <strong>Non Applicabile</strong>: incertezza di misura non applicabile al risultato riportato (es. esito qualitativo, valore inferiore al limite di quantificazione &lt; LOQ o determinazione non soggetta a calcolo di incertezza).
+                      </span>
+                    </div>
+                  )}
+                  {hasAnyUncertaintyND && (
+                    <div className="flex items-start gap-1.5">
+                      <span className="font-mono font-black text-slate-900 text-[8px] shrink-0">N/D</span>
+                      <span>
+                        <em>(Colonna Incertezza)</em> <strong>Non Determinata</strong>: incertezza di misura non determinata o non richiesta dal metodo di prova.
+                      </span>
+                    </div>
+                  )}
+                  {hasRevisione && previewReportAcc.revisioneCorrente !== undefined && previewReportAcc.revisioneCorrente > 0 && (
+                    <div className="flex items-start gap-1.5">
+                      <sup className="font-mono font-black text-amber-700 text-[8px] shrink-0 mt-0.5">[Δ]</sup>
+                      <span>
+                        Dato anagrafico, informazione del campione, nota, firmatario o parametro analitico oggetto di <strong>rettifica</strong> rispetto alla revisione precedente (Rev. {String(previewReportAcc.revisioneCorrente - 1).padStart(2, '0')}). I dati privi del simbolo rimangono invariati.
+                      </span>
+                    </div>
+                  )}
+                </div>
               </div>
             );
           };
@@ -8578,45 +8809,59 @@ export function AccettazioneSection({
                                     <div className="grid grid-cols-1 md:grid-cols-12 text-[9px] leading-tight">
                                       {/* Blocco Destinatario Finale e Cliente (disposti verticalmente: Cliente sotto Destinatario Finale) */}
                                       <div className="col-span-12 px-2.5 py-2 bg-slate-50/50 border-b border-slate-200 flex flex-col divide-y divide-dashed divide-slate-200/90">
-                                        <div className="pb-1.5 text-left">
-                                          <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">Destinatario Finale</span>
-                                          <div className="space-y-0.5 text-slate-800 font-medium">
-                                            <h5 className="font-extrabold text-[10.5px] text-slate-900 uppercase leading-snug">
-                                              {previewReportAcc.destinatarioFinale && previewReportAcc.destinatarioFinale !== 'Stesso Committente'
-                                                ? previewReportAcc.destinatarioFinale
-                                                : (client ? client.denominazione : 'Nessuno')}
-                                            </h5>
-                                            {client && (!previewReportAcc.destinatarioFinale || previewReportAcc.destinatarioFinale === 'Stesso Committente') && (
-                                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                                                {client.indirizzo && <p className="text-slate-600 text-[9px]">{client.indirizzo}</p>}
-                                                {client.email && (
-                                                  <p className="font-mono text-[8px] text-slate-400">
-                                                    Dettaglio: <strong className="text-slate-700 font-medium">{client.email}</strong>
-                                                  </p>
-                                                )}
-                                              </div>
-                                            )}
-                                          </div>
-                                        </div>
-
-                                        <div className="pt-1.5 text-left">
-                                          <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">Cliente</span>
-                                          {payingClient ? (
-                                            <div className="space-y-0.5 text-slate-800 font-medium">
-                                              <h5 className="font-extrabold text-[10.5px] text-slate-900 uppercase leading-snug">{payingClient.denominazione}</h5>
-                                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                                                {payingClient.indirizzo && <p className="text-slate-600 text-[9px]">{payingClient.indirizzo}</p>}
-                                                {payingClient.partitaIva && (
-                                                  <p className="font-mono text-[8px] text-slate-400">
-                                                    P.IVA / C.F.: <strong className="text-slate-700 font-medium">{payingClient.partitaIva}</strong>
-                                                  </p>
+                                        {(() => {
+                                          const revDestFinale = isFieldRevised('destinatarioFinale', 'intestatarioRapportoClienteId');
+                                          return (
+                                            <div className={`pb-1.5 text-left ${revFieldBox(revDestFinale)}`}>
+                                              <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">
+                                                Destinatario Finale{revDeltaSup(revDestFinale)}
+                                              </span>
+                                              <div className="space-y-0.5 text-slate-800 font-medium">
+                                                <h5 className="font-extrabold text-[10.5px] text-slate-900 uppercase leading-snug">
+                                                  {previewReportAcc.destinatarioFinale && previewReportAcc.destinatarioFinale !== 'Stesso Committente'
+                                                    ? previewReportAcc.destinatarioFinale
+                                                    : (client ? client.denominazione : 'Nessuno')}
+                                                </h5>
+                                                {client && (!previewReportAcc.destinatarioFinale || previewReportAcc.destinatarioFinale === 'Stesso Committente') && (
+                                                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                                                    {client.indirizzo && <p className="text-slate-600 text-[9px]">{client.indirizzo}</p>}
+                                                    {client.email && (
+                                                      <p className="font-mono text-[8px] text-slate-400">
+                                                        Dettaglio: <strong className="text-slate-700 font-medium">{client.email}</strong>
+                                                      </p>
+                                                    )}
+                                                  </div>
                                                 )}
                                               </div>
                                             </div>
-                                          ) : (
-                                            <p className="text-slate-400 italic">Cliente n.d.</p>
-                                          )}
-                                        </div>
+                                          );
+                                        })()}
+
+                                        {(() => {
+                                          const revCliente = isFieldRevised('destinatarioFatturaClienteId', 'intestatarioRapportoClienteId');
+                                          return (
+                                            <div className={`pt-1.5 text-left ${revFieldBox(revCliente)}`}>
+                                              <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">
+                                                Cliente{revDeltaSup(revCliente)}
+                                              </span>
+                                              {payingClient ? (
+                                                <div className="space-y-0.5 text-slate-800 font-medium">
+                                                  <h5 className="font-extrabold text-[10.5px] text-slate-900 uppercase leading-snug">{payingClient.denominazione}</h5>
+                                                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                                                    {payingClient.indirizzo && <p className="text-slate-600 text-[9px]">{payingClient.indirizzo}</p>}
+                                                    {payingClient.partitaIva && (
+                                                      <p className="font-mono text-[8px] text-slate-400">
+                                                        P.IVA / C.F.: <strong className="text-slate-700 font-medium">{payingClient.partitaIva}</strong>
+                                                      </p>
+                                                    )}
+                                                  </div>
+                                                </div>
+                                              ) : (
+                                                <p className="text-slate-400 italic">Cliente n.d.</p>
+                                              )}
+                                            </div>
+                                          );
+                                        })()}
                                       </div>
 
                                       {/* Dati Campione Organizzati in 3 Fasce Logiche (Riferimenti/Date, Identificazione, Campionamento) */}
@@ -8627,104 +8872,201 @@ export function AccettazioneSection({
                                             <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Numero Campione</span>
                                             <span className="font-mono font-extrabold text-slate-900 block">{previewReportAcc.codiceAccettazione}</span>
                                           </div>
-                                          <div>
-                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Data Ricevimento</span>
-                                            <span className="font-mono text-slate-800 font-semibold block">
-                                              {formatRdpDateIt(previewReportAcc.dataAccettazione)}
-                                              {previewReportAcc.oraRicevimento ? ` ore ${previewReportAcc.oraRicevimento}` : ''}
-                                            </span>
-                                          </div>
-                                          <div>
-                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Inizio Prove</span>
-                                            <span className="font-mono text-slate-800 font-semibold block">
-                                              {formatRdpDateIt(previewReportAcc.dataInizioProva || previewReportAcc.dataAccettazione)}
-                                            </span>
-                                          </div>
-                                          <div>
-                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Termine Prove</span>
-                                            <span className="font-mono text-slate-800 font-semibold block">
-                                              {formatRdpDateIt(previewReportAcc.dataTermineProva || previewReportAcc.consegnaPrevista) || todayStr}
-                                            </span>
-                                          </div>
+                                          {(() => {
+                                            const rev = isFieldRevised('dataAccettazione', 'oraRicevimento');
+                                            return (
+                                              <div className={revFieldBox(rev)}>
+                                                <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">
+                                                  Data Ricevimento{revDeltaSup(rev)}
+                                                </span>
+                                                <span className="font-mono text-slate-800 font-semibold block">
+                                                  {formatRdpDateIt(previewReportAcc.dataAccettazione)}
+                                                  {previewReportAcc.oraRicevimento ? ` ore ${previewReportAcc.oraRicevimento}` : ''}
+                                                </span>
+                                              </div>
+                                            );
+                                          })()}
+                                          {(() => {
+                                            const rev = isFieldRevised('dataInizioProva');
+                                            return (
+                                              <div className={revFieldBox(rev)}>
+                                                <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">
+                                                  Inizio Prove{revDeltaSup(rev)}
+                                                </span>
+                                                <span className="font-mono text-slate-800 font-semibold block">
+                                                  {formatRdpDateIt(previewReportAcc.dataInizioProva || previewReportAcc.dataAccettazione)}
+                                                </span>
+                                              </div>
+                                            );
+                                          })()}
+                                          {(() => {
+                                            const rev = isFieldRevised('dataTermineProva', 'consegnaPrevista');
+                                            return (
+                                              <div className={revFieldBox(rev)}>
+                                                <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">
+                                                  Termine Prove{revDeltaSup(rev)}
+                                                </span>
+                                                <span className="font-mono text-slate-800 font-semibold block">
+                                                  {formatRdpDateIt(previewReportAcc.dataTermineProva || previewReportAcc.consegnaPrevista) || todayStr}
+                                                </span>
+                                              </div>
+                                            );
+                                          })()}
                                         </div>
 
                                         {/* Fascia 2: Identificazione del Campione */}
                                         <div className="px-2.5 py-2 grid grid-cols-2 sm:grid-cols-12 gap-2.5">
-                                          <div className="sm:col-span-3">
-                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Categoria Merceologica</span>
-                                            <span className="text-slate-800 font-semibold block leading-tight">{currentCategory}</span>
-                                          </div>
-                                          <div className="sm:col-span-4">
-                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Descrizione Campione</span>
-                                            <span className="text-slate-900 font-bold block leading-tight">{previewReportAcc.descrizioneCampione}</span>
-                                          </div>
-                                          <div className="sm:col-span-5">
-                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Etichetta Campione</span>
-                                            <span className="text-slate-700 font-medium italic block leading-tight whitespace-normal break-words">
-                                              {previewReportAcc.etichettaCampione || 'Nessuna etichetta allegata'}
-                                            </span>
-                                          </div>
-                                          <div className="sm:col-span-3">
-                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Quantità</span>
-                                            <span className="text-slate-800 font-medium block">{previewReportAcc.quantitaCampione || 'N/D'}</span>
-                                          </div>
-                                          <div className="sm:col-span-9">
-                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Imballaggio</span>
-                                            <span className="text-slate-800 font-medium block">{previewReportAcc.imballaggio || 'Contenitore idoneo'}</span>
-                                          </div>
+                                          {(() => {
+                                            const rev = isFieldRevised('categoriaMerceologica', 'matrice');
+                                            return (
+                                              <div className={`sm:col-span-3 ${revFieldBox(rev)}`}>
+                                                <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">
+                                                  Categoria Merceologica{revDeltaSup(rev)}
+                                                </span>
+                                                <span className="text-slate-800 font-semibold block leading-tight">{currentCategory}</span>
+                                              </div>
+                                            );
+                                          })()}
+                                          {(() => {
+                                            const rev = isFieldRevised('descrizioneCampione');
+                                            return (
+                                              <div className={`sm:col-span-4 ${revFieldBox(rev)}`}>
+                                                <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">
+                                                  Descrizione Campione{revDeltaSup(rev)}
+                                                </span>
+                                                <span className="text-slate-900 font-bold block leading-tight">{previewReportAcc.descrizioneCampione}</span>
+                                              </div>
+                                            );
+                                          })()}
+                                          {(() => {
+                                            const rev = isFieldRevised('etichettaCampione');
+                                            return (
+                                              <div className={`sm:col-span-5 ${revFieldBox(rev)}`}>
+                                                <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">
+                                                  Etichetta Campione{revDeltaSup(rev)}
+                                                </span>
+                                                <span className="text-slate-700 font-medium italic block leading-tight whitespace-normal break-words">
+                                                  {previewReportAcc.etichettaCampione || 'Nessuna etichetta allegata'}
+                                                </span>
+                                              </div>
+                                            );
+                                          })()}
+                                          {(() => {
+                                            const rev = isFieldRevised('quantitaCampione');
+                                            return (
+                                              <div className={`sm:col-span-3 ${revFieldBox(rev)}`}>
+                                                <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">
+                                                  Quantità{revDeltaSup(rev)}
+                                                </span>
+                                                <span className="text-slate-800 font-medium block">{previewReportAcc.quantitaCampione || 'N/D'}</span>
+                                              </div>
+                                            );
+                                          })()}
+                                          {(() => {
+                                            const rev = isFieldRevised('imballaggio');
+                                            return (
+                                              <div className={`sm:col-span-9 ${revFieldBox(rev)}`}>
+                                                <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">
+                                                  Imballaggio{revDeltaSup(rev)}
+                                                </span>
+                                                <span className="text-slate-800 font-medium block">{previewReportAcc.imballaggio || 'Contenitore idoneo'}</span>
+                                              </div>
+                                            );
+                                          })()}
                                         </div>
 
                                         {/* Fascia 3: Campionamento, Dati Prelievo (se compilati) e Informazioni dal Cliente */}
                                         <div className="px-2.5 py-2 space-y-2">
                                           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                                            <div className="sm:col-span-5">
-                                              <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Campionamento a cura di</span>
-                                              <span className="text-slate-800 font-medium block">{previewReportAcc.campionatoDa || 'A cura del Cliente'}</span>
-                                            </div>
-                                            <div className="sm:col-span-7">
-                                              <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Procedura di Campionamento</span>
-                                              <span className="text-slate-600 italic block leading-tight">{previewReportAcc.proceduraCampionamento || 'Non dichiarata'}</span>
-                                            </div>
+                                            {(() => {
+                                              const rev = isFieldRevised('campionatoDa');
+                                              return (
+                                                <div className={`sm:col-span-5 ${revFieldBox(rev)}`}>
+                                                  <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">
+                                                    Campionamento a cura di{revDeltaSup(rev)}
+                                                  </span>
+                                                  <span className="text-slate-800 font-medium block">{previewReportAcc.campionatoDa || 'A cura del Cliente'}</span>
+                                                </div>
+                                              );
+                                            })()}
+                                            {(() => {
+                                              const rev = isFieldRevised('proceduraCampionamento');
+                                              return (
+                                                <div className={`sm:col-span-7 ${revFieldBox(rev)}`}>
+                                                  <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">
+                                                    Procedura di Campionamento{revDeltaSup(rev)}
+                                                  </span>
+                                                  <span className="text-slate-600 italic block leading-tight">{previewReportAcc.proceduraCampionamento || 'Non dichiarata'}</span>
+                                                </div>
+                                              );
+                                            })()}
                                           </div>
 
                                           {(previewReportAcc.dataPrelievo || previewReportAcc.puntoPrelievo || previewReportAcc.comunePrelievo || previewReportAcc.temperaturaArrivo) && (
                                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1.5 border-t border-dashed border-slate-150">
-                                              {previewReportAcc.dataPrelievo && (
-                                                <div>
-                                                  <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Data / Ora Prelievo</span>
-                                                  <span className="font-mono text-slate-800 font-medium block">
-                                                    {formatRdpDateIt(previewReportAcc.dataPrelievo)}
-                                                    {previewReportAcc.oraPrelievo ? ` ore ${previewReportAcc.oraPrelievo}` : ''}
-                                                  </span>
-                                                </div>
-                                              )}
-                                              {previewReportAcc.comunePrelievo && (
-                                                <div>
-                                                  <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Comune Prelievo</span>
-                                                  <span className="text-slate-800 font-medium block">{previewReportAcc.comunePrelievo}</span>
-                                                </div>
-                                              )}
-                                              {previewReportAcc.puntoPrelievo && (
-                                                <div>
-                                                  <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Punto di Prelievo</span>
-                                                  <span className="text-slate-800 font-medium block">{previewReportAcc.puntoPrelievo}</span>
-                                                </div>
-                                              )}
-                                              {previewReportAcc.temperaturaArrivo && (
-                                                <div>
-                                                  <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Temp. all&apos;Arrivo</span>
-                                                  <span className="font-mono text-slate-800 font-medium block">{previewReportAcc.temperaturaArrivo}</span>
-                                                </div>
-                                              )}
+                                              {previewReportAcc.dataPrelievo && (() => {
+                                                const rev = isFieldRevised('dataPrelievo', 'oraPrelievo');
+                                                return (
+                                                  <div className={revFieldBox(rev)}>
+                                                    <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">
+                                                      Data / Ora Prelievo{revDeltaSup(rev)}
+                                                    </span>
+                                                    <span className="font-mono text-slate-800 font-medium block">
+                                                      {formatRdpDateIt(previewReportAcc.dataPrelievo)}
+                                                      {previewReportAcc.oraPrelievo ? ` ore ${previewReportAcc.oraPrelievo}` : ''}
+                                                    </span>
+                                                  </div>
+                                                );
+                                              })()}
+                                              {previewReportAcc.comunePrelievo && (() => {
+                                                const rev = isFieldRevised('comunePrelievo');
+                                                return (
+                                                  <div className={revFieldBox(rev)}>
+                                                    <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">
+                                                      Comune Prelievo{revDeltaSup(rev)}
+                                                    </span>
+                                                    <span className="text-slate-800 font-medium block">{previewReportAcc.comunePrelievo}</span>
+                                                  </div>
+                                                );
+                                              })()}
+                                              {previewReportAcc.puntoPrelievo && (() => {
+                                                const rev = isFieldRevised('puntoPrelievo');
+                                                return (
+                                                  <div className={revFieldBox(rev)}>
+                                                    <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">
+                                                      Punto di Prelievo{revDeltaSup(rev)}
+                                                    </span>
+                                                    <span className="text-slate-800 font-medium block">{previewReportAcc.puntoPrelievo}</span>
+                                                  </div>
+                                                );
+                                              })()}
+                                              {previewReportAcc.temperaturaArrivo && (() => {
+                                                const rev = isFieldRevised('temperaturaArrivo');
+                                                return (
+                                                  <div className={revFieldBox(rev)}>
+                                                    <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">
+                                                      Temp. all&apos;Arrivo{revDeltaSup(rev)}
+                                                    </span>
+                                                    <span className="font-mono text-slate-800 font-medium block">{previewReportAcc.temperaturaArrivo}</span>
+                                                  </div>
+                                                );
+                                              })()}
                                             </div>
                                           )}
 
-                                          <div className="pt-1.5 border-t border-slate-100">
-                                            <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">Informazioni dal Cliente</span>
-                                            <span className="text-slate-600 italic font-medium block leading-normal whitespace-normal break-words">
-                                              {previewReportAcc.informazioniCliente || 'Nessuna riserva / Informazione idonea.'}
-                                            </span>
-                                          </div>
+                                          {(() => {
+                                            const rev = isFieldRevised('informazioniCliente');
+                                            return (
+                                              <div className={`pt-1.5 border-t border-slate-100 ${revFieldBox(rev)}`}>
+                                                <span className="text-[7px] font-bold text-slate-400 uppercase tracking-wider block">
+                                                  Informazioni dal Cliente{revDeltaSup(rev)}
+                                                </span>
+                                                <span className="text-slate-600 italic font-medium block leading-normal whitespace-normal break-words">
+                                                  {previewReportAcc.informazioniCliente || 'Nessuna riserva / Informazione idonea.'}
+                                                </span>
+                                              </div>
+                                            );
+                                          })()}
                                         </div>
                                       </div>
                                     </div>
@@ -8780,6 +9122,9 @@ export function AccettazioneSection({
                               {/* TABELLA PROVE ASSEGNATE A QUESTO FOGLIO */}
                               {renderProveTableSection(pageSpec.proveList, pageSpec.showContinuationNotice)}
 
+                              {/* UNICA LEGENDA UNIFICATA DI TUTTI I SIMBOLI E NOTE PRESENTI NEL RAPPORTO DI PROVA */}
+                              {pageSpec.isLastPage && renderUnifiedRdpLegend()}
+
                               {/* SEZIONE DETTAGLIO RIPETIBILITÀ (se assegnata a questa pagina) */}
                               {pageSpec.hasRepeatabilityDetail && previewReportAcc.risultatiAnalisi?.some(r => r.determinazioniRipetibilita && r.determinazioniRipetibilita.length > 0) && (
                                 <div className="mt-3 border border-orange-200 p-3 rounded-lg bg-orange-50/5 text-[9.5px] mb-3 avoid-break text-left">
@@ -8820,7 +9165,7 @@ export function AccettazioneSection({
                                           <div key={rIdx} className="bg-white p-2 rounded border border-orange-150/80">
                                             <div className="flex justify-between items-center pb-1 border-b border-slate-100 mb-1.5">
                                               <span className="font-bold text-slate-800 text-[9.5px]">
-                                                Prova Analitica: <strong className="text-orange-900 font-extrabold">{matchedProva?.nome || 'Determinazione'}{matchedProva && !matchedProva.accreditataAccredia ? ' *' : ''}</strong>
+                                                Prova Analitica: <strong className="text-orange-900 font-extrabold">{matchedProva?.nome || 'Determinazione'}{matchedProva && !matchedProva.accreditataAccredia ? <sup className="ml-0.5 text-[7.5px]">*</sup> : null}</strong>
                                               </span>
                                               {statStr && (
                                                 <span className="text-[8px] bg-orange-50 text-orange-800 border border-orange-150 px-2 py-0.5 rounded-full font-bold">
@@ -8874,7 +9219,7 @@ export function AccettazioneSection({
                                         return (
                                           <div key={rIdx} className="bg-slate-50/30 p-2 rounded border border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-2">
                                             <div className="col-span-1 border-b md:border-b-0 md:border-r border-slate-200 pr-2">
-                                              <span className="font-bold text-slate-800 text-[9.5px]">Analisi: <strong className="text-indigo-900">{matchedProva?.nome || 'Determinazione'}{matchedProva && !matchedProva.accreditataAccredia ? ' *' : ''}</strong></span>
+                                              <span className="font-bold text-slate-800 text-[9.5px]">Analisi: <strong className="text-indigo-900">{matchedProva?.nome || 'Determinazione'}{matchedProva && !matchedProva.accreditataAccredia ? <sup className="ml-0.5 text-[7.5px]">*</sup> : null}</strong></span>
                                               <div className="font-mono text-indigo-950 text-[9.5px] font-bold mt-0.5">Valore: {formatValoreRilevatoDisplay(r.valoreRilevato)} {r.unitaMisura}</div>
                                               {qc.noteStrumento && (
                                                 <div className="text-[8px] text-slate-500 font-sans mt-1 flex items-center gap-1">
@@ -8912,6 +9257,12 @@ export function AccettazioneSection({
                                 const canSideBySideSignatures =
                                   pageSpec.hasFirmeReparto && pageSpec.hasFirmaTecnico && !hasConformitaText && !hasOpinioniText;
 
+                                const revReparto1 = isFieldRevised('firmatarioReparto1');
+                                const revReparto2 = isFieldRevised('firmatarioReparto2');
+                                const revTecnico = isFieldRevised('firmatarioTecnico', 'ruoloFirmatarioTecnico');
+                                const revConformita = isFieldRevised('dichiarazioneConformita');
+                                const revOpinioni = isFieldRevised('opinioniInterpretazioni');
+
                                 const repartoBlock = (
                                   <div className="w-full max-w-[280px] space-y-2 text-left">
                                     <div className="border-b border-dashed border-slate-300 pb-1">
@@ -8919,16 +9270,18 @@ export function AccettazioneSection({
                                         I Responsabili di Reparto
                                       </span>
                                     </div>
-                                    <div className="space-y-0.5 pt-1">
+                                    <div className={`space-y-0.5 pt-1 ${revFieldBox(revReparto1)}`}>
                                       <div className="font-mono text-[8.5px] font-bold text-slate-850 leading-tight">
                                         {formatFirmatarioName(previewReportAcc.firmatarioReparto1 || (operators || []).find(o => o.attivo !== false && o.autorizzatoFirma !== false && ((o.ruoloFirma || '').toLowerCase() === 'responsabile di reparto' || (o.ruolo || '').toLowerCase() === 'responsabile di reparto'))?.nome || 'Dott.ssa S. Bianchi')}
+                                        {revDeltaSup(revReparto1)}
                                       </div>
                                       <div className="text-[6.5px] text-slate-500 font-semibold tracking-tight uppercase leading-normal font-sans">Responsabile di Reparto</div>
                                     </div>
                                     {previewReportAcc.firmatarioReparto2 && (
-                                      <div className="space-y-0.5 pt-1.5 border-t border-slate-100">
+                                      <div className={`space-y-0.5 pt-1.5 border-t border-slate-100 ${revFieldBox(revReparto2)}`}>
                                         <div className="font-mono text-[8.5px] font-bold text-slate-850 leading-tight">
                                           {formatFirmatarioName(previewReportAcc.firmatarioReparto2)}
+                                          {revDeltaSup(revReparto2)}
                                         </div>
                                         <div className="text-[6.5px] text-slate-500 font-semibold tracking-tight uppercase leading-normal font-sans">Responsabile di Reparto</div>
                                       </div>
@@ -8937,10 +9290,11 @@ export function AccettazioneSection({
                                 );
 
                                 const tecnicoBlock = (
-                                  <div className="w-full max-w-[280px] space-y-2 text-right">
+                                  <div className={`w-full max-w-[280px] space-y-2 text-right ${revFieldBox(revTecnico)}`}>
                                     <div className="border-b border-dashed border-slate-300 pb-1 text-right">
                                       <span className="text-[7px] text-slate-500 font-bold uppercase tracking-widest leading-none font-mono block">
                                         {previewReportAcc.ruoloFirmatarioTecnico ? (previewReportAcc.ruoloFirmatarioTecnico.toLowerCase().startsWith('il ') ? previewReportAcc.ruoloFirmatarioTecnico : `Il ${previewReportAcc.ruoloFirmatarioTecnico}`) : 'Il Responsabile Tecnico'}
+                                        {revDeltaSup(revTecnico)}
                                       </span>
                                     </div>
                                     <div className="space-y-1 pt-1">
@@ -8974,18 +9328,18 @@ export function AccettazioneSection({
                                     )}
 
                                     {hasConformitaText && (
-                                      <div className="mt-4 mb-3 p-3 rounded-lg border border-emerald-200 bg-emerald-55/20 text-[9.5px] leading-relaxed text-slate-700 font-medium relative text-left avoid-break">
+                                      <div className={`mt-4 mb-3 p-3 rounded-lg border ${revConformita ? 'border-amber-400 bg-amber-50/40' : 'border-emerald-200 bg-emerald-55/20'} text-[9.5px] leading-relaxed text-slate-700 font-medium relative text-left avoid-break`}>
                                         <span className="absolute -top-2 left-4 bg-white border border-emerald-200 px-2 rounded-full text-[7.5px] font-black text-emerald-800 uppercase tracking-widest block shadow-3xs">
-                                          Dichiarazione di Conformità / Giudizio di Conformità
+                                          Dichiarazione di Conformità / Giudizio di Conformità{revDeltaSup(revConformita)}
                                         </span>
                                         <p className="whitespace-pre-line font-medium leading-relaxed">{previewReportAcc.dichiarazioneConformita}</p>
                                       </div>
                                     )}
 
                                     {hasOpinioniText && (
-                                      <div className="mt-4 mb-3 p-3 rounded-lg border border-indigo-200 bg-indigo-50/10 text-[9.5px] leading-relaxed text-slate-700 font-medium relative text-left avoid-break">
+                                      <div className={`mt-4 mb-3 p-3 rounded-lg border ${revOpinioni ? 'border-amber-400 bg-amber-50/40' : 'border-indigo-200 bg-indigo-50/10'} text-[9.5px] leading-relaxed text-slate-700 font-medium relative text-left avoid-break`}>
                                         <span className="absolute -top-2 left-4 bg-white border border-indigo-150 px-2 rounded-full text-[7.5px] font-black text-indigo-900 uppercase tracking-widest block shadow-3xs">
-                                          Opinioni ed Interpretazioni
+                                          Opinioni ed Interpretazioni{revDeltaSup(revOpinioni)}
                                         </span>
                                         <p className="whitespace-pre-line font-medium leading-relaxed">{previewReportAcc.opinioniInterpretazioni}</p>
                                       </div>
@@ -9003,14 +9357,17 @@ export function AccettazioneSection({
                               })()}
 
                               {/* 4. NOTA 1 COLLOCATA IN CALCE AL RAPPORTO DI PROVA */}
-                              {pageSpec.hasNota1 && ((previewReportAcc.nota1 !== undefined ? previewReportAcc.nota1 : customNota1) || '').trim() && (
-                                <div className="mt-4 border-t border-dashed border-slate-300 pt-2 text-[8.5px] text-slate-600 leading-relaxed normal-case font-sans avoid-break">
-                                  <span className="not-italic font-bold text-slate-800 uppercase tracking-wider text-[7.5px] block font-mono mb-0.5">
-                                    Note e Avvertenze
-                                  </span>
-                                  <p className="whitespace-pre-line leading-relaxed">{previewReportAcc.nota1 !== undefined ? previewReportAcc.nota1 : customNota1}</p>
-                                </div>
-                              )}
+                              {pageSpec.hasNota1 && ((previewReportAcc.nota1 !== undefined ? previewReportAcc.nota1 : customNota1) || '').trim() && (() => {
+                                const revNota1 = isFieldRevised('nota1');
+                                return (
+                                  <div className={`mt-4 border-t border-dashed border-slate-300 pt-2 text-[8.5px] text-slate-600 leading-relaxed normal-case font-sans avoid-break ${revFieldBox(revNota1)}`}>
+                                    <span className="not-italic font-bold text-slate-800 uppercase tracking-wider text-[7.5px] block font-mono mb-0.5">
+                                      Note e Avvertenze{revDeltaSup(revNota1)}
+                                    </span>
+                                    <p className="whitespace-pre-line leading-relaxed">{previewReportAcc.nota1 !== undefined ? previewReportAcc.nota1 : customNota1}</p>
+                                  </div>
+                                );
+                              })()}
 
                               {/* NOTA DI RETTIFICA & REVISIONE */}
                               {pageSpec.hasRevisione && previewReportAcc.revisioneCorrente !== undefined && previewReportAcc.revisioneCorrente > 0 && (
@@ -9033,15 +9390,6 @@ export function AccettazioneSection({
                                       <strong>Motivazione della rettifica:</strong> &ldquo;<span className="italic font-normal">{previewReportAcc.revisioneMotivo}</span>&rdquo;
                                     </p>
                                   )}
-                                  {/* LEGENDA SIMBOLO [Δ] */}
-                                  <div className="mt-1.5 bg-amber-50/60 border border-amber-200/70 rounded px-2 py-1 text-left">
-                                    <p className="text-[7px] font-extrabold text-amber-800 uppercase tracking-wider mb-0.5 font-mono">
-                                      Legenda Segni di Revisione:
-                                    </p>
-                                    <p className="text-[7px] text-slate-700 leading-snug">
-                                      <span className="font-mono font-bold text-amber-700">[Δ]</span> — Il simbolo <span className="font-mono font-bold">[Δ]</span> posto accanto a un parametro analitico indica che quel dato è stato oggetto di <strong>rettifica</strong> rispetto alla revisione precedente (Rev. {String(previewReportAcc.revisioneCorrente - 1).padStart(2, '0')}). I parametri privi del simbolo <span className="font-mono font-bold">[Δ]</span> rimangono invariati rispetto alla versione precedente.
-                                    </p>
-                                  </div>
 
                                   {/* SEZIONE APPROVAZIONE FORMALE O AVVISO BOZZA */}
                                   {previewReportAcc.statoRevisione === 'In Bozza' ? (
@@ -9230,6 +9578,23 @@ export function AccettazioneSection({
                                 <body>
                                   <div class="printable-sheet">${printContent}</div>
                                   <script>
+                                    var hasClosed = false;
+                                    function closePrintWin() {
+                                      if (hasClosed) return;
+                                      hasClosed = true;
+                                      try { window.close(); } catch (e) {}
+                                    }
+                                    window.addEventListener('afterprint', function() {
+                                      setTimeout(closePrintWin, 100);
+                                    });
+                                    if (window.matchMedia) {
+                                      var mql = window.matchMedia('print');
+                                      if (mql && typeof mql.addEventListener === 'function') {
+                                        mql.addEventListener('change', function(e) {
+                                          if (!e.matches) setTimeout(closePrintWin, 150);
+                                        });
+                                      }
+                                    }
                                     function doPrint() {
                                       const images = Array.from(document.images);
                                       const imgPromises = images.map(img => {
@@ -9243,6 +9608,7 @@ export function AccettazioneSection({
                                         setTimeout(() => {
                                           window.focus();
                                           window.print();
+                                          setTimeout(closePrintWin, 400);
                                         }, 300);
                                       });
                                     }
@@ -9256,6 +9622,7 @@ export function AccettazioneSection({
                               </html>
                             `);
                             win.document.close();
+                            setTimeout(() => setPreviewReportAcc(null), 250);
                           }
                         }
                       }}
@@ -9732,7 +10099,17 @@ export function AccettazioneSection({
                     </div>
                     <button
                       type="button"
-                      onClick={() => window.print()}
+                      onClick={() => {
+                        const closeAfter = () => {
+                          setTimeout(() => setPreviewVerbaleAcc(null), 150);
+                        };
+                        window.addEventListener('afterprint', closeAfter, { once: true });
+                        window.print();
+                        setTimeout(() => {
+                          window.removeEventListener('afterprint', closeAfter);
+                          setPreviewVerbaleAcc(null);
+                        }, 500);
+                      }}
                       className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase tracking-wide flex items-center gap-1.5 transition cursor-pointer shadow-sm"
                     >
                       <Printer className="h-4 w-4" /> Stampa Verbale + Etichetta
@@ -10000,6 +10377,16 @@ export function AccettazioneSection({
             initialTo={targetClient?.email || targetClient?.pec || ''}
             initialSubject={`Trasmissione Rapporto di Prova N. ${emailRdpAcc.codiceAccettazione}${revLabel} — ${emailRdpAcc.descrizioneCampione || emailRdpAcc.matrice}`}
             initialBody={`Gentile ${targetClient?.denominazione || 'Cliente'},\n\nsi trasmette in allegato il Rapporto di Prova N. ${emailRdpAcc.codiceAccettazione}${revLabel} relativo al campione "${emailRdpAcc.descrizioneCampione || emailRdpAcc.matrice}" (matrice: ${emailRdpAcc.matrice || 'N/D'}), accettato in data ${cleanAccDate || 'N/D'}.\n\nRestiamo a disposizione per qualsiasi chiarimento tecnico o amministrativo.\n\nCordiali saluti,\nLaboratorio Chimico Merceologico\nAgenzia per lo Sviluppo — Azienda Speciale CCIAA Gran Sasso d'Italia\nVia degli Opifici n°1 - Z.I. di Bazzano - 67100 L'Aquila`}
+            alreadySentLabel={emailRdpAcc.rdpInviatoIl ? `${emailRdpAcc.rdpInviatoIl.split('-').reverse().join('/')}${emailRdpAcc.rdpInviatoCanale ? ` (${emailRdpAcc.rdpInviatoCanale})` : ''}` : null}
+            onMarkSent={({ to, channel }) => {
+              const todayIso = new Date().toISOString().split('T')[0];
+              onUpdateAccettazione({
+                ...emailRdpAcc,
+                rdpInviatoIl: todayIso,
+                rdpInviatoCanale: channel,
+                rdpInviatoDestinatario: to || targetClient?.email || targetClient?.pec || ''
+              });
+            }}
           />
         );
       })()}

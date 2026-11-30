@@ -389,9 +389,19 @@ export interface RevisioneRDP {
   approvatore?: string;
   
   // Istantanea (snapshot) dei dati nel rapporto al momento della revisione precedente
+  intestatarioRapportoClienteId?: string;
+  destinatarioFatturaClienteId?: string;
+  destinatarioFinale?: string;
+  dataAccettazione?: string;
+  oraRicevimento?: string;
+  consegnaPrevista?: string;
+  categoriaMerceologica?: string;
   descrizioneCampione: string;
+  etichettaCampione?: string;
   matrice: string;
   quantitaCampione: string;
+  imballaggio?: string;
+  informazioniCliente?: string;
   temperaturaArrivo?: string;
   statoInArrivo: 'Idoneo' | 'Non Idoneo' | 'Accettato con Riserva';
   dataPrelievo?: string;
@@ -523,6 +533,10 @@ export interface AccettazioneCampione {
   temperaturaTrasporto?: string;          // Temperatura durante il trasporto
   temperaturaConservazioneLab?: string;   // Temperatura di conservazione in laboratorio
   comunePrelievo?: string;                // Comune di prelievo del campione
+  // ── Tracciamento Trasmissione RdP al Cliente ──
+  rdpInviatoIl?: string;
+  rdpInviatoCanale?: 'Email' | 'PEC' | 'Portale' | 'Cartaceo';
+  rdpInviatoDestinatario?: string;
   qualitaConsegnante?: string;            // Qualità del consegnante (Titolare / Delegato, Corriere, Personalizzata, ecc.)
   autorizzazioneCliente?: 'si' | 'no';    // Autorizzazione esecuzione prova
   riferimentoAutorizzazioneEmail?: string;// Riferimento email autorizzazione

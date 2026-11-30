@@ -13,7 +13,10 @@ import {
   AlertTriangle,
   Building2,
   ShieldCheck,
-  Filter
+  Filter,
+  ArrowRight,
+  ChevronDown,
+  Pencil
 } from 'lucide-react';
 import { AccettazioneCampione, Client, Operator, RevisioneRDP } from '../types';
 import { getTechnicalSigners } from '../utils/limsHelpers';
@@ -224,6 +227,96 @@ export const RevisioniRdpSection: React.FC<RevisioniRdpSectionProps> = ({
               <p className="text-lg font-extrabold leading-none mt-0.5">{vigentiCount}</p>
             </div>
           </button>
+        </div>
+      </div>
+
+      {/* Diagramma di Flusso Operativo per la Revisione del RdP (ISO/IEC 17025 §7.8.8) */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div className="flex items-center gap-2">
+            <span className="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-black uppercase tracking-wider">
+              Guida Operativa
+            </span>
+            <h3 className="text-xs font-extrabold text-slate-800 uppercase tracking-wide">
+              Flusso di Procedura per la Revisione di un Rapporto di Prova
+            </h3>
+          </div>
+          <span className="text-[10px] font-semibold text-slate-400">
+            Segui le 4 fasi nell&apos;ordine indicato
+          </span>
+        </div>
+
+        <div className="flex flex-col md:flex-row items-stretch gap-2">
+          {/* Fase 1 */}
+          <div className="flex-1 bg-amber-50/70 border border-amber-200 rounded-xl p-3 flex flex-col justify-between">
+            <div className="flex items-center gap-2 mb-1.5">
+              <span className="w-5 h-5 rounded-full bg-amber-500 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                1
+              </span>
+              <FilePlus className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+              <span className="text-[11px] font-black text-amber-950 leading-tight">Avvia Bozza</span>
+            </div>
+            <p className="text-[10.5px] text-amber-900/85 leading-snug">
+              Scegli l&apos;RdP nel riquadro <strong>Avvia Nuova Revisione</strong>, indica tipologia e motivazione e apri la bozza (stato sbloccato).
+            </p>
+          </div>
+
+          <div className="shrink-0 flex items-center justify-center text-slate-400">
+            <ArrowRight className="w-4 h-4 hidden md:block" />
+            <ChevronDown className="w-4 h-4 md:hidden" />
+          </div>
+
+          {/* Fase 2 */}
+          <div className="flex-1 bg-blue-50/70 border border-blue-200 rounded-xl p-3 flex flex-col justify-between">
+            <div className="flex items-center gap-2 mb-1.5">
+              <span className="w-5 h-5 rounded-full bg-blue-600 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                2
+              </span>
+              <Pencil className="w-3.5 h-3.5 text-blue-700 shrink-0" />
+              <span className="text-[11px] font-black text-blue-950 leading-tight">Modifica Dati / Esiti</span>
+            </div>
+            <p className="text-[10.5px] text-blue-900/85 leading-snug">
+              Apri il campione in <strong>Accettazione</strong> e aggiorna dati anagrafici, date, note o risultati analitici, poi salva.
+            </p>
+          </div>
+
+          <div className="shrink-0 flex items-center justify-center text-slate-400">
+            <ArrowRight className="w-4 h-4 hidden md:block" />
+            <ChevronDown className="w-4 h-4 md:hidden" />
+          </div>
+
+          {/* Fase 3 */}
+          <div className="flex-1 bg-purple-50/70 border border-purple-200 rounded-xl p-3 flex flex-col justify-between">
+            <div className="flex items-center gap-2 mb-1.5">
+              <span className="w-5 h-5 rounded-full bg-purple-600 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                3
+              </span>
+              <GitCompare className="w-3.5 h-3.5 text-purple-700 shrink-0" />
+              <span className="text-[11px] font-black text-purple-950 leading-tight">Confronto &amp; Diff</span>
+            </div>
+            <p className="text-[10.5px] text-purple-900/85 leading-snug">
+              Clicca <strong>Confronta &amp; Approva</strong> per verificare ogni campo variato (contrassegnato con <sup className="font-mono font-bold text-amber-700">[Δ]</sup> sul RdP).
+            </p>
+          </div>
+
+          <div className="shrink-0 flex items-center justify-center text-slate-400">
+            <ArrowRight className="w-4 h-4 hidden md:block" />
+            <ChevronDown className="w-4 h-4 md:hidden" />
+          </div>
+
+          {/* Fase 4 */}
+          <div className="flex-1 bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 flex flex-col justify-between">
+            <div className="flex items-center gap-2 mb-1.5">
+              <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                4
+              </span>
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+              <span className="text-[11px] font-black text-emerald-950 leading-tight">Firma &amp; Stampa</span>
+            </div>
+            <p className="text-[10.5px] text-emerald-900/85 leading-snug">
+              Inserisci il <strong>PIN del Responsabile Tecnico</strong> e clicca <strong>Approva e Firma</strong>: l&apos;RdP diventa <em>Vigente</em> e stampabile.
+            </p>
+          </div>
         </div>
       </div>
 

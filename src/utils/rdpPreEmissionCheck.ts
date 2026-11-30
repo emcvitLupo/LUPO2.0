@@ -141,36 +141,90 @@ export function evaluateRdpPreEmissionChecklist(
     });
   }
 
-  // 4. Tracciabilità Strumentazione & Reagenti / CRM nel Quaderno di Laboratorio
+  // 4. Tracciabilità Strumentazione & Reagenti / CRM nel Quaderno di Laboratorio + Controllo Incrociato Taratura alla Data Prova
   const expiredInstruments: string[] = [];
   const expiredMaterials: string[] = [];
+  const registryExpiredInstruments: string[] = [];
   let totalInstrumentsLinked = 0;
+
+  const formatItDate = (iso?: string) => {
+    const c = cleanDateOnly(iso);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(c)) {
+      const [y, m, d] = c.split('-');
+      return `${d}/${m}/${y}`;
+    }
+    return c;
+  };
+
+  const sampleTestRefDate = cleanDateOnly(acc.dataTermineProva) || cleanDateOnly(acc.dataInizioProva);
 
   risultati.forEach(r => {
     const q = r.quadernoCalcolo;
     if (!q) return;
+    const rowTestDate = cleanDateOnly(r.dataAnalisi) || sampleTestRefDate;
     (q.strumentazioneUsata || []).forEach(su => {
       totalInstrumentsLinked++;
       const liveStr = su.strumentoId ? strumentiMap.get(su.strumentoId) : undefined;
-      const effScad = liveStr?.prossimaTaratura || su.prossimaTaratura;
+      const effScad = cleanDateOnly(liveStr?.prossimaTaratura || su.prossimaTaratura);
       const status = getTaraturaStatus(effScad);
-      if (status.stato === 'scaduta' || liveStr?.attivo === false) {
+      const expiredAtTestDate = Boolean(effScad && rowTestDate && effScad < rowTestDate);
+      if (status.stato === 'scaduta' || expiredAtTestDate || liveStr?.attivo === false) {
+        const reason =
+          liveStr?.attivo === false
+            ? 'Fuori servizio'
+            : expiredAtTestDate
+              ? `Scaduto alla data prova ${formatItDate(rowTestDate)} (Scad: ${formatItDate(effScad)})`
+              : `Scad: ${formatItDate(effScad)}`;
         expiredInstruments.push(
-          `${su.strumentoCodice ? su.strumentoCodice + ' ' : ''}${su.strumentoNome} (${liveStr?.attivo === false ? 'Fuori servizio' : `Scad: ${effScad}`})`
+          `${su.strumentoCodice ? su.strumentoCodice + ' ' : ''}${su.strumentoNome} (${reason})`
         );
       }
     });
+
+    // Cross-check su eventuale strumento citato testualmente in noteStrumento (es. codice o nome)
+    if (q.noteStrumento && strumentiCatalogo.length > 0) {
+      const noteLower = q.noteStrumento.toLowerCase();
+      strumentiCatalogo.forEach(str => {
+        const matchCode = str.codice && noteLower.includes(str.codice.toLowerCase());
+        const matchName = str.nome && str.nome.length >= 4 && noteLower.includes(str.nome.toLowerCase());
+        if (!matchCode && !matchName) return;
+        totalInstrumentsLinked++;
+        const effScad = cleanDateOnly(str.prossimaTaratura);
+        const status = getTaraturaStatus(effScad);
+        const expiredAtTestDate = Boolean(effScad && rowTestDate && effScad < rowTestDate);
+        if (status.stato === 'scaduta' || expiredAtTestDate || str.attivo === false) {
+          expiredInstruments.push(
+            `${str.codice ? str.codice + ' ' : ''}${str.nome} (${str.attivo === false ? 'Fuori servizio' : `Scad: ${formatItDate(effScad)}`})`
+          );
+        }
+      });
+    }
+
     (q.materialiRiferimento || []).forEach(m => {
       if (m.scadenza && getTaraturaStatus(m.scadenza).stato === 'scaduta') {
-        expiredMaterials.push(`${m.nome || 'Reagente'} (Scad: ${m.scadenza})`);
+        expiredMaterials.push(`${m.nome || 'Reagente'} (Scad: ${formatItDate(m.scadenza)})`);
       }
     });
     (q.materialiCertificati || []).forEach(c => {
       if (c.scadenza && getTaraturaStatus(c.scadenza).stato === 'scaduta') {
-        expiredMaterials.push(`${c.nome || 'CRM'} (Scad: ${c.scadenza})`);
+        expiredMaterials.push(`${c.nome || 'CRM'} (Scad: ${formatItDate(c.scadenza)})`);
       }
     });
   });
+
+  // Controllo trasversale sul registro Strumentazione attivo (se presenti strumenti con taratura scaduta)
+  if (strumentiCatalogo.length > 0) {
+    strumentiCatalogo
+      .filter(s => s.attivo !== false && s.prossimaTaratura)
+      .forEach(s => {
+        const effScad = cleanDateOnly(s.prossimaTaratura);
+        const status = getTaraturaStatus(effScad);
+        const expiredAtTestDate = Boolean(effScad && sampleTestRefDate && effScad < sampleTestRefDate);
+        if (status.stato === 'scaduta' || expiredAtTestDate) {
+          registryExpiredInstruments.push(`${s.codice ? s.codice + ' ' : ''}${s.nome} (Scad: ${formatItDate(effScad)})`);
+        }
+      });
+  }
 
   if (expiredInstruments.length > 0 || expiredMaterials.length > 0) {
     const uniqueErrs = Array.from(new Set([...expiredInstruments, ...expiredMaterials]));
@@ -178,8 +232,17 @@ export function evaluateRdpPreEmissionChecklist(
       id: 'strumenti_reagenti',
       label: 'Taratura Strumenti & Scadenze QC',
       severity: 'error',
-      detail: `Rilevati elementi scaduti/fuori servizio nel Quaderno: ${uniqueErrs.slice(0, 3).join(', ')}${uniqueErrs.length > 3 ? '…' : ''}`,
+      detail: `Rilevati elementi scaduti/fuori servizio collegati alle prove: ${uniqueErrs.slice(0, 3).join(', ')}${uniqueErrs.length > 3 ? '…' : ''}`,
       isoRef: 'ISO 17025 §6.4.4 / §6.6'
+    });
+  } else if (registryExpiredInstruments.length > 0) {
+    const uniqueWarn = Array.from(new Set(registryExpiredInstruments));
+    items.push({
+      id: 'strumenti_reagenti',
+      label: 'Taratura Strumenti & Scadenze QC',
+      severity: 'warning',
+      detail: `Attenzione: ${uniqueWarn.length} ${uniqueWarn.length === 1 ? 'strumento attivo ha taratura scaduta' : 'strumenti attivi hanno taratura scaduta'} in Strumentazione (${uniqueWarn.slice(0, 3).join(', ')}${uniqueWarn.length > 3 ? '…' : ''}). Verificare che non sia stato usato per questo campione.`,
+      isoRef: 'ISO 17025 §6.4.4'
     });
   } else {
     items.push({
@@ -188,8 +251,8 @@ export function evaluateRdpPreEmissionChecklist(
       severity: 'ok',
       detail:
         totalInstrumentsLinked > 0
-          ? `Tutti i ${totalInstrumentsLinked} strumenti collegati nel Quaderno risultano conformi.`
-          : 'Nessuno strumento o materiale scaduto rilevato nel Quaderno.',
+          ? `Tutti i ${totalInstrumentsLinked} strumenti collegati risultano in corso di validità di taratura.`
+          : 'Nessuno strumento o materiale con taratura/scadenza superata rilevato.',
       isoRef: 'ISO 17025 §6.4.4 / §6.6'
     });
   }

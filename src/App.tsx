@@ -206,6 +206,7 @@ export default function App() {
   } = useAppData();
 
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
+  const [pendingPrintRdpAccId, setPendingPrintRdpAccId] = useState<string | null>(null);
 
   // Scorciatoie da tastiera: Alt + Freccia Sinistra (Indietro) e Ctrl/Cmd + K (Ricerca Globale)
   useEffect(() => {
@@ -2037,6 +2038,8 @@ export default function App() {
               onGoToAreeSpecialistiche={handleGoToAreeSpecialistiche}
               onGoToFatturazione={handleGoToFatturazione}
               onStartRevisionBozza={handleStartRevisionBozza}
+              pendingPrintRdpAccId={pendingPrintRdpAccId}
+              onClearPendingPrintRdpAccId={() => setPendingPrintRdpAccId(null)}
               onOpenDiffModal={(accId) => {
                 setDiffAccId(accId);
                 setDiffSnapshot(null);
@@ -2192,8 +2195,13 @@ export default function App() {
             operators={activeOperators}
             currentUser={userProfileName}
             prove={prove}
+            clients={clients}
             onApproveRevision={handleApproveAndEmitRevision}
             onCancelRevisionBozza={handleCancelRevisionBozza}
+            onOpenPrintRdp={(accId) => {
+              setActiveTab('accettazione');
+              setPendingPrintRdpAccId(accId);
+            }}
           />
         )}
         {showBackupModal && hasAccessTo('backupDrive') && (

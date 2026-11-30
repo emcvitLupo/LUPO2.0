@@ -36,7 +36,10 @@ import {
   ShieldCheck,
   FileText,
   Building2,
-  Briefcase
+  Briefcase,
+  Download,
+  Printer,
+  Award
 } from 'lucide-react';
 
 interface StatisticheSectionProps {
@@ -77,7 +80,10 @@ export function StatisticheSection({
   praticheFatturazione = []
 }: StatisticheSectionProps) {
   // Stati di controllo navigazione interna alla scheda Statistiche
-  const [activeSubTab, setActiveSubTab] = useState<'fatturato' | 'tempi' | 'suggerite' | 'magazzino' | 'subappalti'>('fatturato');
+  const [activeSubTab, setActiveSubTab] = useState<'fatturato' | 'tempi' | 'suggerite' | 'magazzino' | 'subappalti' | 'riesame'>('fatturato');
+
+  // Filtro anno per il Report KPI Riesame della Direzione (ISO/IEC 17025 §8.9)
+  const [filterAnnoRiesame, setFilterAnnoRiesame] = useState<string>('Tutti');
 
   // Filtri per la sottoscheda "Fatturato"
   const [filterAnno, setFilterAnno] = useState<string>('Tutti');
@@ -813,6 +819,316 @@ export function StatisticheSection({
     };
   }, [preventivi, proveMap, pacchettiMap]);
 
+  // =============== REPORT KPI RIESAME DELLA DIREZIONE (ISO/IEC 17025 §8.9) ===============
+  const anniRiesameDisponibili = useMemo(() => {
+    const s = new Set<string>();
+    accettazioni.forEach(a => {
+      const yr = (a.dataAccettazione || '').split('-')[0];
+      if (/^\d{4}$/.test(yr)) s.add(yr);
+    });
+    preventivi.forEach(p => {
+      const yr = (p.dataCreazione || '').split('-')[0];
+      if (/^\d{4}$/.test(yr)) s.add(yr);
+    });
+    return Array.from(s).sort((a, b) => b.localeCompare(a));
+  }, [accettazioni, preventivi]);
+
+  const riesameStats = useMemo(() => {
+    const accList = accettazioni.filter(a => {
+      if (filterAnnoRiesame === 'Tutti') return true;
+      return (a.dataAccettazione || '').startsWith(filterAnnoRiesame);
+    });
+    const prevList = preventivi.filter(p => {
+      if (filterAnnoRiesame === 'Tutti') return true;
+      return (p.dataCreazione || '').startsWith(filterAnnoRiesame);
+    });
+
+    const totCampioni = accList.length;
+    const campCompletati = accList.filter(a => a.analisiStato === 'Completato').length;
+    const campInCorso = accList.filter(a => a.analisiStato === 'In Corso' || a.analisiStato === 'In Attesa').length;
+    const campAnnullati = accList.filter(a => a.analisiStato === 'Annullato').length;
+    const campIdonei = accList.filter(a => a.statoInArrivo === 'Idoneo').length;
+    const campRiserva = accList.filter(a => a.statoInArrivo === 'Accettato con Riserva').length;
+    const campNonIdonei = accList.filter(a => a.statoInArrivo === 'Non Idoneo').length;
+    const campInviati = accList.filter(a => Boolean(a.rdpInviatoIl)).length;
+
+    // TAT medio (giorni tra dataAccettazione e dataTermineProva) e % puntualità rispetto a consegnaPrevista
+    let tatSumDays = 0;
+    let tatCount = 0;
+    let onTimeCount = 0;
+    let delayedCount = 0;
+    let evaluatedDeadlines = 0;
+
+    accList.forEach(a => {
+      const dAcc = (a.dataAccettazione || '').split('T')[0];
+      const dTerm = (a.dataTermineProva || '').split('T')[0];
+      const dCons = (a.consegnaPrevista || '').split('T')[0];
+      if (dAcc && dTerm) {
+        const ms = new Date(dTerm).getTime() - new Date(dAcc).getTime();
+        if (!isNaN(ms) && ms >= 0) {
+          tatSumDays += ms / (1000 * 60 * 60 * 24);
+          tatCount++;
+        }
+      }
+      if (dCons && dTerm) {
+        evaluatedDeadlines++;
+        if (dTerm <= dCons) onTimeCount++;
+        else delayedCount++;
+      }
+    });
+
+    const tatMedioGiorni = tatCount > 0 ? tatSumDays / tatCount : 0;
+    const puntualitaPct = evaluatedDeadlines > 0 ? (onTimeCount / evaluatedDeadlines) * 100 : 100;
+
+    // Revisioni RdP (§7.8.8)
+    const campRevisionati = accList.filter(a => (a.revisioneCorrente || 0) > 0);
+    const totaleRiemissioni = campRevisionati.reduce((sum, a) => sum + (a.revisioneCorrente || 0), 0);
+    const tassoRevisionePct = campCompletati > 0 ? (campRevisionati.length / campCompletati) * 100 : 0;
+    const revisioniPerTipologiaMap: Record<string, number> = {};
+    campRevisionati.forEach(a => {
+      const tip = a.tipologiaRevisione || 'Non specificata';
+      revisioniPerTipologiaMap[tip] = (revisioniPerTipologiaMap[tip] || 0) + 1;
+    });
+    const revisioniPerTipologia = Object.entries(revisioniPerTipologiaMap)
+      .map(([tipologia, count]) => ({ tipologia, count }))
+      .sort((a, b) => b.count - a.count);
+
+    // Determinazioni analitiche: Accreditate ACCREDIA vs Non Accreditate vs Subappaltate
+    let totDeterminazioni = 0;
+    let detAccreditate = 0;
+    let detNonAccreditate = 0;
+    let detSubappaltate = 0;
+
+    accList.forEach(a => {
+      (a.risultatiAnalisi || []).forEach(r => {
+        const pr = proveMap.get(r.provaId);
+        totDeterminazioni++;
+        if (pr?.accreditataAccredia) detAccreditate++;
+        else detNonAccreditate++;
+        const isExt = r.eseguitaAllEsterno !== undefined ? r.eseguitaAllEsterno : Boolean(pr?.eseguitaAllEsterno);
+        if (isExt) detSubappaltate++;
+      });
+    });
+
+    const pctAccreditate = totDeterminazioni > 0 ? (detAccreditate / totDeterminazioni) * 100 : 0;
+    const pctNonAccreditate = totDeterminazioni > 0 ? (detNonAccreditate / totDeterminazioni) * 100 : 0;
+    const pctSubappaltate = totDeterminazioni > 0 ? (detSubappaltate / totDeterminazioni) * 100 : 0;
+
+    // Preventivi e conversione
+    const prevTot = prevList.length;
+    const prevApprovati = prevList.filter(p => p.stato === 'Approvato');
+    const prevConversionePct = prevTot > 0 ? (prevApprovati.length / prevTot) * 100 : 0;
+    const volumeApprovato = prevApprovati.reduce((s, p) => s + (p.totale || 0), 0);
+
+    return {
+      accList,
+      totCampioni,
+      campCompletati,
+      campInCorso,
+      campAnnullati,
+      campIdonei,
+      campRiserva,
+      campNonIdonei,
+      campInviati,
+      tatMedioGiorni,
+      tatCount,
+      puntualitaPct,
+      onTimeCount,
+      delayedCount,
+      evaluatedDeadlines,
+      campRevisionati,
+      totaleRiemissioni,
+      tassoRevisionePct,
+      revisioniPerTipologia,
+      totDeterminazioni,
+      detAccreditate,
+      detNonAccreditate,
+      detSubappaltate,
+      pctAccreditate,
+      pctNonAccreditate,
+      pctSubappaltate,
+      prevTot,
+      prevApprovatiCount: prevApprovati.length,
+      prevConversionePct,
+      volumeApprovato
+    };
+  }, [accettazioni, preventivi, proveMap, filterAnnoRiesame]);
+
+  const handleExportRiesameExcel = async () => {
+    const XLSX = await import('xlsx');
+    const periodoLabel = filterAnnoRiesame === 'Tutti' ? 'Storico Completo' : `Anno ${filterAnnoRiesame}`;
+    const kpiRows = [
+      { Indicatore: 'Periodo di Riferimento', Valore: periodoLabel, RiferimentoISO: 'ISO/IEC 17025 §8.9' },
+      { Indicatore: 'Data Generazione Report', Valore: new Date().toLocaleString('it-IT'), RiferimentoISO: 'ISO/IEC 17025 §8.9' },
+      { Indicatore: 'Campioni Accettati Totali', Valore: riesameStats.totCampioni, RiferimentoISO: '§7.4' },
+      { Indicatore: 'RdP Completati', Valore: riesameStats.campCompletati, RiferimentoISO: '§7.8' },
+      { Indicatore: 'RdP Trasmessi al Cliente (Email/PEC)', Valore: riesameStats.campInviati, RiferimentoISO: '§7.8.1' },
+      { Indicatore: 'Campioni Idonei all\'Arrivo', Valore: riesameStats.campIdonei, RiferimentoISO: '§7.4.3' },
+      { Indicatore: 'Campioni Accettati con Riserva', Valore: riesameStats.campRiserva, RiferimentoISO: '§7.4.3' },
+      { Indicatore: 'Campioni Non Idonei', Valore: riesameStats.campNonIdonei, RiferimentoISO: '§7.4.3' },
+      { Indicatore: 'Tempo Medio Risposta (TAT - giorni)', Valore: Number(riesameStats.tatMedioGiorni.toFixed(2)), RiferimentoISO: '§8.9.2(g)' },
+      { Indicatore: 'Puntualità Consegne (% entro scadenza)', Valore: `${riesameStats.puntualitaPct.toFixed(1)}%`, RiferimentoISO: '§8.9.2(g)' },
+      { Indicatore: 'Consegne in Ritardo (n.)', Valore: riesameStats.delayedCount, RiferimentoISO: '§8.9.2(g)' },
+      { Indicatore: 'RdP Revisionati / Riemessi (n. campioni)', Valore: riesameStats.campRevisionati.length, RiferimentoISO: '§7.8.8' },
+      { Indicatore: 'Totale Revisioni Emesse', Valore: riesameStats.totaleRiemissioni, RiferimentoISO: '§7.8.8' },
+      { Indicatore: 'Tasso di Revisione su RdP Completati (%)', Valore: `${riesameStats.tassoRevisionePct.toFixed(2)}%`, RiferimentoISO: '§7.8.8 / §8.9.2(j)' },
+      { Indicatore: 'Totale Determinazioni Analitiche', Valore: riesameStats.totDeterminazioni, RiferimentoISO: '§7.2' },
+      { Indicatore: 'Determinazioni Accreditate ACCREDIA', Valore: `${riesameStats.detAccreditate} (${riesameStats.pctAccreditate.toFixed(1)}%)`, RiferimentoISO: 'ACCREDIA' },
+      { Indicatore: 'Determinazioni Non Accreditate', Valore: `${riesameStats.detNonAccreditate} (${riesameStats.pctNonAccreditate.toFixed(1)}%)`, RiferimentoISO: '§7.8.2' },
+      { Indicatore: 'Determinazioni Subappaltate (Lab. Esterni)', Valore: `${riesameStats.detSubappaltate} (${riesameStats.pctSubappaltate.toFixed(1)}%)`, RiferimentoISO: '§6.6' },
+      { Indicatore: 'Preventivi Emessi', Valore: riesameStats.prevTot, RiferimentoISO: '§7.1' },
+      { Indicatore: 'Preventivi Approvati (%)', Valore: `${riesameStats.prevApprovatiCount} (${riesameStats.prevConversionePct.toFixed(1)}%)`, RiferimentoISO: '§7.1' },
+      { Indicatore: 'Volume Offerte Approvate (€)', Valore: Number(riesameStats.volumeApprovato.toFixed(2)), RiferimentoISO: '§8.9.2(m)' }
+    ];
+
+    const revRows = riesameStats.campRevisionati.map(a => ({
+      CodiceCampione: a.codiceAccettazione,
+      DataAccettazione: a.dataAccettazione,
+      Campione: a.descrizioneCampione,
+      RevisioneCorrente: `Rev. ${String(a.revisioneCorrente || 0).padStart(2, '0')}`,
+      StatoRevisione: a.statoRevisione || 'Vigente',
+      Tipologia: a.tipologiaRevisione || 'Non specificata',
+      Motivazione: a.revisioneMotivo || '',
+      DataRevisione: a.dataRevisione || '',
+      Firmatario: a.firmatarioTecnico || ''
+    }));
+
+    const campRows = riesameStats.accList.map(a => {
+      const cli = clients.find(c => c.id === a.intestatarioRapportoClienteId);
+      return {
+        Codice: a.codiceAccettazione,
+        DataAccettazione: a.dataAccettazione,
+        DataTermine: a.dataTermineProva || '',
+        ConsegnaPrevista: a.consegnaPrevista || '',
+        Cliente: cli?.denominazione || '',
+        Matrice: a.matrice,
+        Descrizione: a.descrizioneCampione,
+        IdoneitaArrivo: a.statoInArrivo,
+        StatoAnalisi: a.analisiStato,
+        Revisione: a.revisioneCorrente ? `Rev. ${String(a.revisioneCorrente).padStart(2, '0')}` : 'Rev. 00',
+        RdPInviatoIl: a.rdpInviatoIl || '',
+        CanaleInvio: a.rdpInviatoCanale || '',
+        NumProve: (a.risultatiAnalisi || []).length
+      };
+    });
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(kpiRows), '1_KPI_Riesame_ISO17025');
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(revRows.length > 0 ? revRows : [{ Info: 'Nessuna revisione RdP registrata nel periodo selezionato' }]),
+      '2_Revisioni_RdP'
+    );
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(campRows.length > 0 ? campRows : [{ Info: 'Nessun campione registrato nel periodo selezionato' }]),
+      '3_Registro_Campioni'
+    );
+
+    const fileSuffix = filterAnnoRiesame === 'Tutti' ? 'Storico' : filterAnnoRiesame;
+    XLSX.writeFile(wb, `Riesame_Direzione_ISO17025_${fileSuffix}.xlsx`);
+  };
+
+  const handlePrintRiesamePdf = () => {
+    const periodoLabel = filterAnnoRiesame === 'Tutti' ? 'Storico Completo' : `Anno ${filterAnnoRiesame}`;
+    const tipRows = riesameStats.revisioniPerTipologia.length > 0
+      ? riesameStats.revisioniPerTipologia
+          .map(r => `<tr><td style="padding:6px 8px;border:1px solid #cbd5e1;">${r.tipologia}</td><td style="padding:6px 8px;border:1px solid #cbd5e1;text-align:center;font-weight:700;">${r.count}</td></tr>`)
+          .join('')
+      : `<tr><td colspan="2" style="padding:8px;border:1px solid #cbd5e1;text-align:center;color:#64748b;">Nessuna revisione RdP registrata nel periodo.</td></tr>`;
+
+    const win = window.open('', '_blank', 'width=980,height=920,scrollbars=yes');
+    if (!win) return;
+    win.document.open();
+    win.document.write(`<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <title>Riesame_Direzione_ISO17025_${periodoLabel.replace(/\s+/g, '_')}</title>
+  <style>
+    @page { size: A4 portrait; margin: 14mm; }
+    body { font-family: Inter, system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; font-size: 11px; line-height: 1.45; }
+    .hdr { border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: flex-end; }
+    .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
+    .card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; background: #f8fafc; }
+    .card .lbl { font-size: 9px; text-transform: uppercase; font-weight: 800; color: #475569; letter-spacing: 0.04em; }
+    .card .val { font-size: 18px; font-weight: 900; color: #0f172a; margin-top: 3px; }
+    .card .sub { font-size: 9px; color: #64748b; margin-top: 2px; }
+    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; margin: 16px 0 8px; color: #1e293b; }
+    table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+    th { background: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 8px; text-align: left; font-size: 9.5px; text-transform: uppercase; }
+    td { padding: 6px 8px; border: 1px solid #cbd5e1; }
+    .foot { margin-top: 20px; border-top: 1px dashed #cbd5e1; padding-top: 8px; font-size: 9.5px; color: #475569; display: flex; justify-content: space-between; }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <div>
+      <div style="font-size:9px;font-weight:800;color:#4338ca;text-transform:uppercase;letter-spacing:0.06em;">ISO/IEC 17025 §8.9 · Dati di Ingresso al Riesame della Direzione</div>
+      <h1 style="margin:4px 0 0;font-size:17px;">Scheda Indicatori di Qualità &amp; Performance Laboratorio</h1>
+    </div>
+    <div style="text-align:right;font-family:monospace;">
+      <div style="font-weight:800;font-size:12px;">Periodo: ${periodoLabel}</div>
+      <div style="font-size:9.5px;color:#475569;">Generato il ${new Date().toLocaleString('it-IT')}</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="lbl">Campioni Accettati</div>
+      <div class="val">${riesameStats.totCampioni}</div>
+      <div class="sub">Completati: ${riesameStats.campCompletati} · Inviati: ${riesameStats.campInviati}</div>
+    </div>
+    <div class="card">
+      <div class="lbl">TAT Medio Risposta</div>
+      <div class="val">${riesameStats.tatMedioGiorni.toFixed(1)} gg</div>
+      <div class="sub">Puntualità scadenze: ${riesameStats.puntualitaPct.toFixed(1)}%</div>
+    </div>
+    <div class="card">
+      <div class="lbl">Revisioni RdP (§7.8.8)</div>
+      <div class="val">${riesameStats.campRevisionati.length}</div>
+      <div class="sub">Tasso rev.: ${riesameStats.tassoRevisionePct.toFixed(1)}% (${riesameStats.totaleRiemissioni} em.)</div>
+    </div>
+    <div class="card">
+      <div class="lbl">Prove Accreditate</div>
+      <div class="val">${riesameStats.pctAccreditate.toFixed(1)}%</div>
+      <div class="sub">${riesameStats.detAccreditate} / ${riesameStats.totDeterminazioni} det. (Subapp.: ${riesameStats.pctSubappaltate.toFixed(1)}%)</div>
+    </div>
+  </div>
+
+  <h2>1. Riepilogo Indicatori Operativi e Qualità</h2>
+  <table>
+    <thead><tr><th>Area / Indicatore</th><th style="width:28%;text-align:right;">Risultato</th><th style="width:20%;">Rif. Norma</th></tr></thead>
+    <tbody>
+      <tr><td>Campioni Idonei / Con Riserva / Non Idonei</td><td style="text-align:right;font-weight:700;">${riesameStats.campIdonei} / ${riesameStats.campRiserva} / ${riesameStats.campNonIdonei}</td><td>§7.4.3</td></tr>
+      <tr><td>Consegne in Tempo / Consegne in Ritardo</td><td style="text-align:right;font-weight:700;">${riesameStats.onTimeCount} / ${riesameStats.delayedCount}</td><td>§8.9.2(g)</td></tr>
+      <tr><td>Determinazioni Accreditate / Non Accreditate / Subappaltate</td><td style="text-align:right;font-weight:700;">${riesameStats.detAccreditate} / ${riesameStats.detNonAccreditate} / ${riesameStats.detSubappaltate}</td><td>§6.6 / §7.8.2</td></tr>
+      <tr><td>Preventivi Emessi / Approvati (Conversione)</td><td style="text-align:right;font-weight:700;">${riesameStats.prevTot} / ${riesameStats.prevApprovatiCount} (${riesameStats.prevConversionePct.toFixed(1)}%)</td><td>§7.1</td></tr>
+      <tr><td>Volume Economico Offerte Approvate</td><td style="text-align:right;font-weight:700;">€ ${riesameStats.volumeApprovato.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td><td>§8.9.2(m)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>2. Ripartizione Revisioni RdP per Causa / Tipologia (§7.8.8)</h2>
+  <table>
+    <thead><tr><th>Tipologia Revisione</th><th style="width:22%;text-align:center;">N° RdP</th></tr></thead>
+    <tbody>${tipRows}</tbody>
+  </table>
+
+  <div class="foot">
+    <span>Laboratorio Chimico Merceologico — Agenzia per lo Sviluppo (CCIAA Gran Sasso d'Italia)</span>
+    <span>Allegato Riesame della Direzione</span>
+  </div>
+  <script>
+    var done = false;
+    function closeMe() { if (done) return; done = true; try { window.close(); } catch (e) {} }
+    window.addEventListener('afterprint', function() { setTimeout(closeMe, 120); });
+    window.onload = function() { setTimeout(function() { window.focus(); window.print(); setTimeout(closeMe, 400); }, 200); };
+  </script>
+</body>
+</html>`);
+    win.document.close();
+  };
+
   return (
     <div className="space-y-6">
       
@@ -888,6 +1204,18 @@ export function StatisticheSection({
           >
             <Building2 className="h-3.5 w-3.5" />
             Subappalti & Professionisti
+          </button>
+
+          <button
+            onClick={() => setActiveSubTab('riesame')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+              activeSubTab === 'riesame'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-emerald-800 bg-emerald-50/70 hover:bg-emerald-100/80'
+            }`}
+          >
+            <Award className="h-3.5 w-3.5" />
+            Riesame ISO 17025
           </button>
         </div>
       </div>
@@ -2283,6 +2611,166 @@ export function StatisticheSection({
 
           </div>
 
+        </div>
+      )}
+
+      {/* ==================== SOTTOSCHEDA 6: REPORT KPI RIESAME DELLA DIREZIONE (ISO/IEC 17025 §8.9) ==================== */}
+      {activeSubTab === 'riesame' && (
+        <div className="space-y-6 animate-fadeIn">
+          {/* Header & Controlli Export */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-md text-[10px] font-black uppercase tracking-wider">
+                  ISO/IEC 17025 §8.9
+                </span>
+                <span className="text-xs font-bold text-slate-400">Dati di Ingresso per Riesame della Direzione</span>
+              </div>
+              <h2 className="text-xl font-black text-slate-900 flex items-center gap-2">
+                <Award className="h-5 w-5 text-emerald-600" />
+                Report KPI Qualità, TAT, Revisioni &amp; Accreditamento
+              </h2>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto justify-end">
+              <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
+                <Calendar className="h-3.5 w-3.5 text-slate-500" />
+                <span className="text-[11px] font-bold text-slate-500 uppercase">Periodo:</span>
+                <select
+                  value={filterAnnoRiesame}
+                  onChange={(e) => setFilterAnnoRiesame(e.target.value)}
+                  className="bg-transparent text-xs font-extrabold text-slate-800 outline-none cursor-pointer"
+                >
+                  <option value="Tutti">Storico Completo</option>
+                  {anniRiesameDisponibili.map(yr => (
+                    <option key={yr} value={yr}>Anno {yr}</option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleExportRiesameExcel}
+                className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Esporta Excel (.xlsx)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePrintRiesamePdf}
+                className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>Stampa Scheda PDF</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Griglia KPI Principali */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-3xs space-y-1">
+              <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">Campioni Accettati</div>
+              <div className="text-2xl font-black text-slate-900">{riesameStats.totCampioni}</div>
+              <div className="text-[11px] text-slate-500 font-semibold">
+                Completati: <strong className="text-emerald-700">{riesameStats.campCompletati}</strong> · Inviati:{' '}
+                <strong className="text-indigo-700">{riesameStats.campInviati}</strong>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-3xs space-y-1">
+              <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">TAT Medio &amp; Puntualità</div>
+              <div className="text-2xl font-black text-indigo-700">
+                {riesameStats.tatMedioGiorni.toFixed(1)} <span className="text-sm font-bold text-slate-500">gg</span>
+              </div>
+              <div className="text-[11px] text-slate-500 font-semibold">
+                Entro scadenza: <strong className="text-emerald-700">{riesameStats.puntualitaPct.toFixed(1)}%</strong> ({riesameStats.onTimeCount}/{riesameStats.evaluatedDeadlines})
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-3xs space-y-1">
+              <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">Revisioni RdP (§7.8.8)</div>
+              <div className="text-2xl font-black text-amber-600">{riesameStats.campRevisionati.length}</div>
+              <div className="text-[11px] text-slate-500 font-semibold">
+                Tasso rev.: <strong className="text-amber-700">{riesameStats.tassoRevisionePct.toFixed(1)}%</strong> · Tot. riemissioni: <strong>{riesameStats.totaleRiemissioni}</strong>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-3xs space-y-1">
+              <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">Quota Prove Accreditate</div>
+              <div className="text-2xl font-black text-emerald-700">{riesameStats.pctAccreditate.toFixed(1)}%</div>
+              <div className="text-[11px] text-slate-500 font-semibold">
+                {riesameStats.detAccreditate}/{riesameStats.totDeterminazioni} det. · Subappalti: <strong className="text-purple-700">{riesameStats.pctSubappaltate.toFixed(1)}%</strong>
+              </div>
+            </div>
+          </div>
+
+          {/* Dettagli Tabellari: Distribuzione Prove & Cause Revisioni */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-3xs space-y-3">
+              <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-wide border-b border-slate-100 pb-2">
+                Composizione Determinazioni &amp; Idoneità Campioni
+              </h3>
+              <div className="space-y-2.5 text-xs">
+                <div className="flex justify-between items-center p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
+                  <span className="font-bold text-emerald-950">🛡️ Prove Accreditate ACCREDIA</span>
+                  <span className="font-mono font-black text-emerald-800">{riesameStats.detAccreditate} ({riesameStats.pctAccreditate.toFixed(1)}%)</span>
+                </div>
+                <div className="flex justify-between items-center p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <span className="font-bold text-slate-800">Prove Non Accreditate (*)</span>
+                  <span className="font-mono font-black text-slate-700">{riesameStats.detNonAccreditate} ({riesameStats.pctNonAccreditate.toFixed(1)}%)</span>
+                </div>
+                <div className="flex justify-between items-center p-2.5 rounded-xl bg-purple-50/70 border border-purple-200">
+                  <span className="font-bold text-purple-950">Prove Subappaltate a Laboratori Esterni</span>
+                  <span className="font-mono font-black text-purple-800">{riesameStats.detSubappaltate} ({riesameStats.pctSubappaltate.toFixed(1)}%)</span>
+                </div>
+                <div className="flex justify-between items-center p-2.5 rounded-xl bg-indigo-50/60 border border-indigo-200">
+                  <span className="font-bold text-indigo-950">Idoneità Campioni (Idonei / Riserva / Non Idonei)</span>
+                  <span className="font-mono font-black text-indigo-800">{riesameStats.campIdonei} / {riesameStats.campRiserva} / {riesameStats.campNonIdonei}</span>
+                </div>
+                <div className="flex justify-between items-center p-2.5 rounded-xl bg-amber-50/60 border border-amber-200">
+                  <span className="font-bold text-amber-950">Preventivi Approvati / Emessi</span>
+                  <span className="font-mono font-black text-amber-800">
+                    {riesameStats.prevApprovatiCount} / {riesameStats.prevTot} ({riesameStats.prevConversionePct.toFixed(1)}%)
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-3xs space-y-3">
+              <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-wide border-b border-slate-100 pb-2">
+                Analisi Cause Revisioni RdP (ISO/IEC 17025 §7.8.8)
+              </h3>
+              {riesameStats.revisioniPerTipologia.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400 font-semibold">
+                  Nessuna revisione RdP registrata nel periodo selezionato.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {riesameStats.revisioniPerTipologia.map((row) => {
+                    const pct = riesameStats.campRevisionati.length > 0
+                      ? (row.count / riesameStats.campRevisionati.length) * 100
+                      : 0;
+                    return (
+                      <div key={row.tipologia} className="space-y-1">
+                        <div className="flex justify-between text-xs font-bold text-slate-700">
+                          <span>{row.tipologia}</span>
+                          <span className="font-mono text-amber-700">{row.count} ({pct.toFixed(0)}%)</span>
+                        </div>
+                        <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-amber-500 rounded-full"
+                            style={{ width: `${Math.max(6, pct)}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
 

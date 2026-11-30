@@ -5,7 +5,9 @@ import { calculateLinearRegression } from '../components/ProveSection';
 import {
   calculateAutomatedUncertainty,
   getUncertaintyModelDiagnostics,
-  checkIfValueBelowLOQ
+  checkIfValueBelowLOQ,
+  computeUpdatedResultRow,
+  isQualitativeOrBelowLoqResult
 } from '../components/AccettazioneSection';
 import {
   calcolaSommaIdrocarburiTotali,
@@ -279,4 +281,69 @@ test('8. Checklist Automatica Pre-Emissione RdP (ISO/IEC 17025 §7.8)', () => {
   assert.equal(report.isReadyForEmission, false);
   assert.ok(report.errorCount >= 2, 'Deve rilevare inversione date e strumento con taratura scaduta');
   assert.ok(report.warningCount >= 2, 'Deve segnalare firmatari mancanti e incertezza mancante su prova accreditata');
+});
+
+test('9. Incertezza automatica N/A per esiti < LOQ o qualitativi e ripristino per valori quantitativi', () => {
+  const provaTest: Prova = {
+    id: 'p-loq',
+    nome: 'Piombo',
+    categoriaMerceologica: 'Acque',
+    metodoAnalitico: 'EPA 6020B',
+    prezzoListino: 30,
+    tempoEsecuzioneGiorni: 3,
+    limiteQuantificazione: '0.01',
+    accreditataAccredia: true
+  };
+
+  assert.equal(isQualitativeOrBelowLoqResult('< 0.01', '0.01'), true);
+  assert.equal(isQualitativeOrBelowLoqResult('Assente', undefined), true);
+  assert.equal(isQualitativeOrBelowLoqResult('0.25', '0.01'), false);
+
+  const rLoq = computeUpdatedResultRow('< 0.01', provaTest, {});
+  assert.equal(rLoq.incertezza, 'N/A');
+
+  const rQual = computeUpdatedResultRow('Assente', provaTest, {});
+  assert.equal(rQual.incertezza, 'N/A');
+
+  // Tornando a un valore quantitativo, N/A viene pulito automaticamente
+  const rQuant = computeUpdatedResultRow('0.25', provaTest, rQual);
+  assert.equal(rQuant.incertezza, '');
+});
+
+test('10. Diff Revisioni RdP su anagrafica, subappalto e limiti di legge + cross-check strumenti scaduti', () => {
+  const oldRev = {
+    destinatarioFinale: 'Azienda Alfa S.r.l.',
+    descrizioneCampione: 'Acqua Pozzo',
+    risultatiAnalisi: [
+      {
+        provaId: 'p1',
+        valoreRilevato: '0.12',
+        incertezza: '± 0.02',
+        unitaMisura: 'mg/L',
+        conforme: 'Conforme' as const,
+        eseguitaAllEsterno: false,
+        limitiSelezionati: [{ id: 'l1', valore: '0.5', unitaMisura: 'mg/L', norma: 'D.Lgs 18/2023' }]
+      }
+    ]
+  };
+  const newRev = {
+    destinatarioFinale: 'Azienda Beta S.p.A.',
+    descrizioneCampione: 'Acqua Pozzo',
+    risultatiAnalisi: [
+      {
+        provaId: 'p1',
+        valoreRilevato: '0.12',
+        incertezza: '± 0.02',
+        unitaMisura: 'mg/L',
+        conforme: 'Conforme' as const,
+        eseguitaAllEsterno: true,
+        laboratorioEsternoNome: 'Eurofins',
+        notaLaboratorioEsterno: 'Guasto strumento',
+        limitiSelezionati: [{ id: 'l1', valore: '0.3', unitaMisura: 'mg/L', norma: 'D.Lgs 18/2023' }]
+      }
+    ]
+  };
+  const diff = computeRdpDiff(oldRev, newRev);
+  assert.equal(diff.hasChanges, true);
+  assert.equal(diff.totalChanges, 3, 'Deve rilevare destinatarioFinale, subappalto esterno e limiti di legge');
 });

@@ -1,8 +1,8 @@
-import { AccettazioneCampione, RevisioneRDP, RisultatoProva, Prova } from '../types';
+import { AccettazioneCampione, RevisioneRDP, RisultatoProva, Prova, Client } from '../types';
 
 export interface RdpDiffItem {
   campo: string;
-  sezione: 'Dati Campione' | 'Parametri Analitici' | 'Note e Conformità' | 'Firmatari e Date';
+  sezione: 'Dati Anagrafici' | 'Dati Campione' | 'Parametri Analitici' | 'Note e Conformità' | 'Firmatari e Date';
   vecchioValore: string;
   nuovoValore: string;
   tipoModifica: 'modificato' | 'aggiunto' | 'rimosso';
@@ -18,23 +18,59 @@ export interface RdpDiffResult {
 export function computeRdpDiff(
   oldData: Partial<AccettazioneCampione> | RevisioneRDP,
   newData: Partial<AccettazioneCampione>,
-  proveCatalogo: Prova[] = []
+  proveCatalogo: Prova[] = [],
+  clientsList: Client[] = []
 ): RdpDiffResult {
   const items: RdpDiffItem[] = [];
 
   const safeStr = (v: any) => (v === undefined || v === null ? '' : String(v).trim());
+  const resolveClientLabel = (idVal: string) => {
+    if (!idVal) return '';
+    if (idVal === '__LAB_INTERNO__') return 'Laboratorio Chimico Merceologico (Uso Interno)';
+    const found = clientsList.find(c => c.id === idVal);
+    return found ? found.denominazione : idVal;
+  };
+
+  // 0. Dati Anagrafici (Destinatario Finale / Cliente)
+  const campiAnagrafici: Array<{ key: keyof AccettazioneCampione; label: string; isClientId?: boolean }> = [
+    { key: 'destinatarioFinale', label: 'Destinatario Finale' },
+    { key: 'intestatarioRapportoClienteId', label: 'Intestatario Rapporto di Prova', isClientId: true },
+    { key: 'destinatarioFatturaClienteId', label: 'Cliente / Intestatario Fattura', isClientId: true },
+  ];
+
+  campiAnagrafici.forEach(({ key, label, isClientId }) => {
+    const oldRaw = safeStr((oldData as any)[key]);
+    const newRaw = safeStr((newData as any)[key]);
+    if (!(key in oldData) && !oldRaw) return;
+    if (oldRaw !== newRaw) {
+      const oldVal = isClientId ? resolveClientLabel(oldRaw) : oldRaw;
+      const newVal = isClientId ? resolveClientLabel(newRaw) : newRaw;
+      items.push({
+        campo: label,
+        sezione: 'Dati Anagrafici',
+        vecchioValore: oldVal || '(vuoto)',
+        nuovoValore: newVal || '(vuoto)',
+        tipoModifica: !oldVal ? 'aggiunto' : !newVal ? 'rimosso' : 'modificato',
+      });
+    }
+  });
 
   // 1. Dati Campione
   const campiCampione: Array<{ key: keyof AccettazioneCampione; label: string }> = [
+    { key: 'categoriaMerceologica', label: 'Categoria Merceologica' },
     { key: 'descrizioneCampione', label: 'Descrizione Campione' },
+    { key: 'etichettaCampione', label: 'Etichetta Campione' },
     { key: 'matrice', label: 'Matrice' },
     { key: 'quantitaCampione', label: 'Quantità Campione' },
+    { key: 'imballaggio', label: 'Imballaggio' },
+    { key: 'temperaturaArrivo', label: "Temperatura all'Arrivo" },
     { key: 'puntoPrelievo', label: 'Punto di Prelievo' },
     { key: 'comunePrelievo', label: 'Comune di Prelievo' },
     { key: 'dataPrelievo', label: 'Data Prelievo' },
     { key: 'oraPrelievo', label: 'Ora Prelievo' },
     { key: 'campionatoDa', label: 'Campionato Da' },
     { key: 'proceduraCampionamento', label: 'Procedura Campionamento' },
+    { key: 'informazioniCliente', label: 'Informazioni dal Cliente' },
   ];
 
   campiCampione.forEach(({ key, label }) => {
@@ -55,8 +91,11 @@ export function computeRdpDiff(
 
   // 2. Firmatari e Date
   const campiDate: Array<{ key: keyof AccettazioneCampione; label: string }> = [
+    { key: 'dataAccettazione', label: 'Data Ricevimento' },
+    { key: 'oraRicevimento', label: 'Ora Ricevimento' },
     { key: 'dataInizioProva', label: 'Data Inizio Prova' },
     { key: 'dataTermineProva', label: 'Data Termine Prova' },
+    { key: 'consegnaPrevista', label: 'Data Consegna Prevista' },
     { key: 'firmatarioTecnico', label: 'Firmatario Tecnico' },
     { key: 'ruoloFirmatarioTecnico', label: 'Ruolo Firmatario Tecnico' },
     { key: 'firmatarioReparto1', label: 'Firmatario Reparto 1' },
@@ -145,6 +184,40 @@ export function computeRdpDiff(
           tipoModifica: 'modificato',
         });
       }
+      // Check difference in subappalto / laboratorio esterno
+      const formatSubappalto = (r: RisultatoProva) => {
+        if (!r.eseguitaAllEsterno) return 'Laboratorio interno';
+        const lab = safeStr(r.laboratorioEsternoNome) || 'Laboratorio esterno';
+        const nota = safeStr(r.notaLaboratorioEsterno);
+        return nota ? `Esterno: ${lab} (${nota})` : `Esterno: ${lab}`;
+      };
+      const oldSub = formatSubappalto(oldR);
+      const newSub = formatSubappalto(newR);
+      if (oldSub !== newSub) {
+        items.push({
+          campo: `${name} - Subappalto / Laboratorio Esterno`,
+          sezione: 'Parametri Analitici',
+          vecchioValore: oldSub,
+          nuovoValore: newSub,
+          tipoModifica: !oldR.eseguitaAllEsterno ? 'aggiunto' : !newR.eseguitaAllEsterno ? 'rimosso' : 'modificato',
+        });
+      }
+      // Check difference in limiti di legge selezionati
+      const formatLimiti = (r: RisultatoProva) =>
+        (r.limitiSelezionati || [])
+          .map(l => `${safeStr(l.valore)} ${safeStr(l.unitaMisura)} [${safeStr(l.norma)}]`.trim())
+          .join('; ');
+      const oldLimiti = formatLimiti(oldR);
+      const newLimiti = formatLimiti(newR);
+      if (oldLimiti !== newLimiti) {
+        items.push({
+          campo: `${name} - Limiti di Legge`,
+          sezione: 'Parametri Analitici',
+          vecchioValore: oldLimiti || '(nessun limite)',
+          nuovoValore: newLimiti || '(nessun limite)',
+          tipoModifica: !oldLimiti ? 'aggiunto' : !newLimiti ? 'rimosso' : 'modificato',
+        });
+      }
     }
   });
 
@@ -192,7 +265,7 @@ export function computeRdpDiff(
     riepilogoTestuale = 'Nessuna variazione rilevata rispetto alla versione precedente.';
   } else {
     const paramModificati = items.filter(i => i.sezione === 'Parametri Analitici').length;
-    const datiModificati = items.filter(i => i.sezione === 'Dati Campione' || i.sezione === 'Firmatari e Date').length;
+    const datiModificati = items.filter(i => i.sezione === 'Dati Anagrafici' || i.sezione === 'Dati Campione' || i.sezione === 'Firmatari e Date').length;
     const noteModificate = items.filter(i => i.sezione === 'Note e Conformità').length;
     const parts: string[] = [];
     if (paramModificati > 0) parts.push(`${paramModificati} parametro/i analitico/i`);

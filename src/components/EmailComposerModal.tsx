@@ -10,6 +10,8 @@ interface EmailComposerModalProps {
   initialSubject: string;
   initialBody: string;
   accentColor?: 'indigo' | 'amber' | 'emerald';
+  onMarkSent?: (info: { to: string; channel: 'Email' | 'PEC' }) => void;
+  alreadySentLabel?: string | null;
 }
 
 export function EmailComposerModal({
@@ -20,7 +22,9 @@ export function EmailComposerModal({
   initialTo,
   initialSubject,
   initialBody,
-  accentColor = 'indigo'
+  accentColor = 'indigo',
+  onMarkSent,
+  alreadySentLabel
 }: EmailComposerModalProps) {
   const [to, setTo] = useState(initialTo);
   const [subject, setSubject] = useState(initialSubject);
@@ -59,9 +63,17 @@ export function EmailComposerModal({
     }
   };
 
+  const detectChannel = (addr: string): 'Email' | 'PEC' =>
+    addr.toLowerCase().includes('pec') || addr.toLowerCase().includes('legalmail') || addr.toLowerCase().includes('cert.')
+      ? 'PEC'
+      : 'Email';
+
   const handleOpenMailClient = () => {
     const mailtoUrl = `mailto:${encodeURIComponent(to.trim())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
     window.open(mailtoUrl, '_blank', 'noopener,noreferrer');
+    if (onMarkSent) {
+      onMarkSent({ to: to.trim(), channel: detectChannel(to.trim()) });
+    }
   };
 
   const badgeBg =
@@ -158,7 +170,21 @@ export function EmailComposerModal({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {onMarkSent && (
+              <button
+                type="button"
+                onClick={() => {
+                  onMarkSent({ to: to.trim(), channel: detectChannel(to.trim()) });
+                  onClose();
+                }}
+                className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer"
+                title={alreadySentLabel ? `Già segnato: ${alreadySentLabel}. Clicca per aggiornare la data di invio ad oggi.` : 'Registra nel Registro Accettazione che il documento è stato trasmesso oggi'}
+              >
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                <span>{alreadySentLabel ? 'Aggiorna Data Invio' : 'Segna come Inviato'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleOpenMailClient}

@@ -31,6 +31,12 @@ import {
 } from '../utils/operatorSanitizer';
 import { computeRdpDiff } from '../utils/rdpDiff';
 import { evaluateRdpPreEmissionChecklist } from '../utils/rdpPreEmissionCheck';
+import {
+  calculateMicrobiologiaDiluizioni,
+  roundIso7218TwoSigFigs,
+  formatIso7218Scientific,
+  parseScientificOrNumericValue
+} from '../utils/microbiologiaDiluizioni';
 import { Operator, AccettazioneCampione, Prova } from '../types';
 
 test('1. Modello EURACHEM QUAM App. E.5: regressione lineare sui quadrati xi^2 vs u^2(xi) e incertezza RdP', () => {
@@ -346,4 +352,138 @@ test('10. Diff Revisioni RdP su anagrafica, subappalto e limiti di legge + cross
   const diff = computeRdpDiff(oldRev, newRev);
   assert.equal(diff.hasChanges, true);
   assert.equal(diff.totalChanges, 3, 'Deve rilevare destinatarioFinale, subappalto esterno e limiti di legge');
+});
+
+test('11. Microbiologia Diluizioni Decimali (UNI EN ISO 7218): media ponderata, 2 cifre significative e casi speciali', () => {
+  assert.equal(roundIso7218TwoSigFigs(16909.09), 17000);
+  assert.equal(roundIso7218TwoSigFigs(19420), 19000);
+  assert.equal(roundIso7218TwoSigFigs(19500), 20000);
+  assert.equal(formatIso7218Scientific(16909.09), '1,7 × 10⁴');
+
+  // Caso standard ISO 7218: due diluizioni consecutive 10^-2 (168) e 10^-3 (18) con V = 1 mL
+  // N = (168 + 18) / (1 * (1 + 0.1 * 1) * 0.01) = 186 / 0.011 = 16909.09 -> 17000 (1,7 × 10⁴)
+  const stdRes = calculateMicrobiologiaDiluizioni([
+    { esponente: -1, piastra1: 'IN' },
+    { esponente: -2, piastra1: '168' },
+    { esponente: -3, piastra1: '18' },
+    { esponente: -4, piastra1: '2' }
+  ]);
+  assert.equal(stdRes.casoISO, 'normale_media_ponderata');
+  assert.equal(stdRes.sommaColonie, 186);
+  assert.equal(stdRes.valoreArrotondato, 17000);
+  assert.equal(stdRes.risultatoFormattato, '1,7 × 10⁴');
+  assert.deepEqual(stdRes.diluizioniRitenute, [-2, -3]);
+
+  // Caso tutte 0 colonie alla 10^-1 -> < 10
+  const zeroRes = calculateMicrobiologiaDiluizioni(
+    [{ esponente: -1, piastra1: '0' }, { esponente: -2, piastra1: '0' }],
+    { formatoNotazione: 'intero' }
+  );
+  assert.equal(zeroRes.casoISO, 'zero_colonie');
+  assert.equal(zeroRes.risultatoFormattato, '< 10');
+  assert.equal(zeroRes.incertezzaNonApplicabile, true);
+
+  // Caso conteggio molto basso (< 4 colonie alla 10^-1) -> < 40
+  const low4Res = calculateMicrobiologiaDiluizioni(
+    [{ esponente: -1, piastra1: '2' }],
+    { formatoNotazione: 'intero' }
+  );
+  assert.equal(low4Res.casoISO, 'presenza_minore_4');
+  assert.equal(low4Res.risultatoFormattato, '< 40');
+  assert.equal(low4Res.incertezzaNonApplicabile, true);
+
+  // Caso tutte incontabili (> 300 fino a 10^-2) -> > 3,0 × 10⁴
+  const tntcRes = calculateMicrobiologiaDiluizioni([
+    { esponente: -1, piastra1: 'IN' },
+    { esponente: -2, piastra1: '350' }
+  ]);
+  assert.equal(tntcRes.casoISO, 'incontabile_sopra_max');
+  assert.equal(tntcRes.risultatoFormattato, '> 3,0 × 10⁴');
+});
+
+test('12. Microbiologia Funzione G² (test di proporzionalità tra diluizioni decimali)', () => {
+  // Diluizioni proporzionali: 168 (10^-2) e 18 (10^-3) -> attesi ~169.09 e ~16.91 -> G² ≈ 0.075 <= 3.841
+  const propRes = calculateMicrobiologiaDiluizioni([
+    { esponente: -2, piastra1: '168' },
+    { esponente: -3, piastra1: '18' }
+  ]);
+  assert.equal(propRes.testGDiluizioni.applicabile, true);
+  assert.equal(propRes.testGDiluizioni.gradiLiberta, 1);
+  assert.equal(propRes.testGDiluizioni.chiQuadroCritico, 3.841);
+  assert.equal(propRes.testGDiluizioni.proporzionale, true);
+  assert.ok(propRes.testGDiluizioni.g2 < 0.2, `G² atteso ~0.075, ottenuto ${propRes.testGDiluizioni.g2}`);
+
+  // Diluizioni NON proporzionali: 200 (10^-2) e 50 (10^-3) -> rapporto 4x anziché 10x -> G² > 3.841 (e > 6.635)
+  const nonPropRes = calculateMicrobiologiaDiluizioni([
+    { esponente: -2, piastra1: '200' },
+    { esponente: -3, piastra1: '50' }
+  ]);
+  assert.equal(nonPropRes.testGDiluizioni.applicabile, true);
+  assert.equal(nonPropRes.testGDiluizioni.proporzionale, false);
+  assert.ok(nonPropRes.testGDiluizioni.g2 > 20, `G² atteso > 20, ottenuto ${nonPropRes.testGDiluizioni.g2}`);
+  assert.equal(nonPropRes.testGDiluizioni.rapportoDiluizioni, 4);
+
+  // Verifica parsing notazione scientifica per confronto limiti RdP e checklist pre-emissione G²
+  assert.equal(parseScientificOrNumericValue('1,7 × 10⁴'), 17000);
+  assert.equal(parseScientificOrNumericValue('> 3,0 × 10⁴'), 30000);
+  assert.equal(parseScientificOrNumericValue('1.5e3'), 1500);
+
+  const microAcc: AccettazioneCampione = {
+    id: 'a-micro',
+    codiceAccettazione: 'ACC-2026-0999',
+    dataAccettazione: '2026-12-01',
+    dataInizioProva: '2026-12-01',
+    dataTermineProva: '2026-12-03',
+    descrizioneCampione: 'Latte Crudo',
+    matrice: 'Latte',
+    quantitaCampione: '250 mL',
+    statoInArrivo: 'Idoneo',
+    intestatarioRapportoClienteId: 'c1',
+    destinatarioFatturaClienteId: 'c1',
+    analisiStato: 'Completato',
+    firmatarioReparto1: 'Dott.ssa Bianchi',
+    firmatarioTecnico: 'Dott. Lupo',
+    risultatiAnalisi: [
+      {
+        provaId: 'p-cbt',
+        valoreRilevato: nonPropRes.risultatoFormattato,
+        incertezza: 'N/A',
+        unitaMisura: 'UFC/mL',
+        quadernoCalcolo: {
+          formula: nonPropRes.formulaEsplicita,
+          tipoCalcolo: 'microbiologia_diluizioni',
+          variabili: [],
+          microbiologiaData: {
+            config: {
+              volumeInoculoMl: 1,
+              limiteMinColonie: 10,
+              limiteMaxColonie: 300,
+              livelloConfidenzaG: '95%',
+              formatoNotazione: 'scientifica'
+            },
+            righe: [
+              { esponente: -2, piastra1: '200' },
+              { esponente: -3, piastra1: '50' }
+            ],
+            risultatoCalcolato: nonPropRes
+          }
+        }
+      }
+    ]
+  };
+  const microChecklist = evaluateRdpPreEmissionChecklist(microAcc, [
+    {
+      id: 'p-cbt',
+      nome: 'Carica Batterica Totale',
+      categoriaMerceologica: 'Latte',
+      metodoAnalitico: 'ISO 4833-1',
+      prezzoListino: 20,
+      tempoEsecuzioneGiorni: 3,
+      accreditataAccredia: true,
+      tipoMetodoCalcolo: 'microbiologia_diluizioni'
+    }
+  ]);
+  const g2Item = microChecklist.items.find(i => i.id === 'microbiologia_g2');
+  assert.ok(g2Item, 'La checklist pre-emissione deve includere il controllo Funzione G²');
+  assert.equal(g2Item?.severity, 'warning');
 });

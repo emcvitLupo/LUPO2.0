@@ -37,7 +37,7 @@ export interface LimiteRiferimento {
   note?: string;
 }
 
-export type TipoMetodoCalcolo = 'standard' | 'kjeldahl' | 'idrocarburi_totali' | 'acidi_grassi' | 'personalizzato' | 'nessuno';
+export type TipoMetodoCalcolo = 'standard' | 'kjeldahl' | 'idrocarburi_totali' | 'acidi_grassi' | 'microbiologia_diluizioni' | 'personalizzato' | 'nessuno';
 
 export interface Prova {
   id: string;
@@ -63,6 +63,13 @@ export interface Prova {
     reportSaturi?: boolean;
     reportMonoinsaturi?: boolean;
     reportPolinsaturi?: boolean;
+  };
+  opzioniMicrobiologia?: {
+    volumeInoculoMl?: number;              // es. 1 mL (inclusione) o 0.1 mL (spatolamento)
+    limiteMinColonie?: number;             // es. 10 (ISO 7218) o 15
+    limiteMaxColonie?: number;             // es. 300 (CBT) o 150 (Enterobatteri/Lieviti)
+    livelloConfidenzaG?: '95%' | '99%';    // Soglia chi-quadro funzione G² (95% = 3.841, 99% = 6.635 per 1 g.l.)
+    formatoNotazione?: 'scientifica' | 'intero'; // es. "1,9 × 10⁴" oppure "19000"
   };
   // ── Subappalto / Laboratorio Esterno ──
   eseguitaAllEsterno?: boolean;
@@ -328,9 +335,10 @@ export interface QuadernoCalcolo {
   formula: string; // es: "((B - A) / C) * 100" o "A * B * C"
   risultatoCalcolato?: number;
   noteStrumento?: string; // Strumento o taratura ISO 17025 (es. ID bilancia/buretta)
-  tipoCalcolo?: 'generico' | 'kjeldahl' | 'idrocarburi_somma' | 'idrocarburi_totali' | 'acidi_grassi';
+  tipoCalcolo?: 'generico' | 'kjeldahl' | 'idrocarburi_somma' | 'idrocarburi_totali' | 'acidi_grassi' | 'microbiologia_diluizioni';
   kjeldahlData?: KjeldahlWizardData;
   acidiGrassiDettaglio?: any;
+  microbiologiaData?: any;
   // ── Nuovi campi tracciabilità avanzata (ISO/IEC 17025 §6.4, §6.6) ──
   strumentazioneUsata?: QuadernoStrumentoUsato[];      // Strumenti utilizzati nell'analisi
   materialiRiferimento?: QuadernoMaterialeRiferimento[]; // Materiali di riferimento

@@ -154,6 +154,133 @@ export async function deleteClientFromSupabase(id: string): Promise<void> {
 // ==========================================
 // 2. PROVE MAPPING & ACTIONS (Tabella: 'prove')
 // ==========================================
+const PROVE_EXT_META_KEY = 'lims_prove_ext_meta';
+const ACCETTAZIONI_INVIO_META_KEY = 'lims_accettazioni_rdp_invio_meta';
+
+interface ProvaExtMeta {
+  tipoMetodoCalcolo?: Prova['tipoMetodoCalcolo'];
+  opzioniMicrobiologia?: Prova['opzioniMicrobiologia'];
+  standardAcidiGrassi?: Prova['standardAcidiGrassi'];
+  opzioniReportAcidiGrassi?: Prova['opzioniReportAcidiGrassi'];
+  eseguitaAllEsterno?: boolean;
+  laboratorioEsternoNome?: string;
+  costoEsterno?: number;
+}
+
+interface AccettazioneInvioMeta {
+  rdpInviatoIl?: string;
+  rdpInviatoCanale?: AccettazioneCampione['rdpInviatoCanale'];
+  rdpInviatoDestinatario?: string;
+}
+
+function extractProvaExtMeta(p: Prova): ProvaExtMeta | null {
+  const meta: ProvaExtMeta = {};
+  if (p.tipoMetodoCalcolo) meta.tipoMetodoCalcolo = p.tipoMetodoCalcolo;
+  if (p.opzioniMicrobiologia) meta.opzioniMicrobiologia = p.opzioniMicrobiologia;
+  if (p.standardAcidiGrassi && p.standardAcidiGrassi.length > 0) meta.standardAcidiGrassi = p.standardAcidiGrassi;
+  if (p.opzioniReportAcidiGrassi) meta.opzioniReportAcidiGrassi = p.opzioniReportAcidiGrassi;
+  if (p.eseguitaAllEsterno) meta.eseguitaAllEsterno = p.eseguitaAllEsterno;
+  if (p.laboratorioEsternoNome) meta.laboratorioEsternoNome = p.laboratorioEsternoNome;
+  if (p.costoEsterno !== undefined) meta.costoEsterno = p.costoEsterno;
+  return Object.keys(meta).length > 0 ? meta : null;
+}
+
+async function fetchJsonMetaFromImpostazioni<T>(chiave: string): Promise<Record<string, T>> {
+  if (!supabase) return {};
+  try {
+    const { data, error } = await supabase
+      .from('impostazioni_lims')
+      .select('valore')
+      .eq('chiave', chiave)
+      .maybeSingle();
+    if (error || !data?.valore) return {};
+    const v = data.valore;
+    if (v && typeof v === 'object' && v.parsed && typeof v.parsed === 'object') {
+      return v.parsed as Record<string, T>;
+    }
+    if (v && typeof v === 'object' && typeof v.raw === 'string') {
+      return JSON.parse(v.raw) as Record<string, T>;
+    }
+    return (typeof v === 'object' ? v : {}) as Record<string, T>;
+  } catch {
+    return {};
+  }
+}
+
+async function saveJsonMetaToImpostazioni<T>(chiave: string, mapObj: Record<string, T>): Promise<void> {
+  if (!supabase) return;
+  try {
+    const raw = JSON.stringify(mapObj);
+    await supabase.from('impostazioni_lims').upsert([
+      {
+        chiave,
+        valore: { raw, parsed: mapObj },
+        updated_at: new Date().toISOString()
+      }
+    ]);
+  } catch {
+    // Non bloccare il salvataggio principale se impostazioni_lims non è ancora disponibile
+  }
+}
+
+async function syncSingleProvaExtMeta(p: Prova): Promise<void> {
+  if (!supabase) return;
+  const metaMap = await fetchJsonMetaFromImpostazioni<ProvaExtMeta>(PROVE_EXT_META_KEY);
+  const extracted = extractProvaExtMeta(p);
+  if (extracted) {
+    metaMap[p.id] = extracted;
+  } else {
+    delete metaMap[p.id];
+  }
+  await saveJsonMetaToImpostazioni(PROVE_EXT_META_KEY, metaMap);
+}
+
+async function syncAllProveExtMeta(proveList: Prova[]): Promise<void> {
+  if (!supabase) return;
+  const metaMap = await fetchJsonMetaFromImpostazioni<ProvaExtMeta>(PROVE_EXT_META_KEY);
+  for (const p of proveList) {
+    const extracted = extractProvaExtMeta(p);
+    if (extracted) {
+      metaMap[p.id] = extracted;
+    } else {
+      delete metaMap[p.id];
+    }
+  }
+  await saveJsonMetaToImpostazioni(PROVE_EXT_META_KEY, metaMap);
+}
+
+async function syncSingleAccettazioneInvioMeta(a: AccettazioneCampione): Promise<void> {
+  if (!supabase) return;
+  const metaMap = await fetchJsonMetaFromImpostazioni<AccettazioneInvioMeta>(ACCETTAZIONI_INVIO_META_KEY);
+  if (a.rdpInviatoIl || a.rdpInviatoCanale || a.rdpInviatoDestinatario) {
+    metaMap[a.id] = {
+      rdpInviatoIl: a.rdpInviatoIl,
+      rdpInviatoCanale: a.rdpInviatoCanale,
+      rdpInviatoDestinatario: a.rdpInviatoDestinatario
+    };
+  } else {
+    delete metaMap[a.id];
+  }
+  await saveJsonMetaToImpostazioni(ACCETTAZIONI_INVIO_META_KEY, metaMap);
+}
+
+async function syncAllAccettazioniInvioMeta(accList: AccettazioneCampione[]): Promise<void> {
+  if (!supabase) return;
+  const metaMap = await fetchJsonMetaFromImpostazioni<AccettazioneInvioMeta>(ACCETTAZIONI_INVIO_META_KEY);
+  for (const a of accList) {
+    if (a.rdpInviatoIl || a.rdpInviatoCanale || a.rdpInviatoDestinatario) {
+      metaMap[a.id] = {
+        rdpInviatoIl: a.rdpInviatoIl,
+        rdpInviatoCanale: a.rdpInviatoCanale,
+        rdpInviatoDestinatario: a.rdpInviatoDestinatario
+      };
+    } else {
+      delete metaMap[a.id];
+    }
+  }
+  await saveJsonMetaToImpostazioni(ACCETTAZIONI_INVIO_META_KEY, metaMap);
+}
+
 export function mapProvaToDb(prova: Prova) {
   return {
     id: prova.id,
@@ -175,7 +302,7 @@ export function mapProvaToDb(prova: Prova) {
   };
 }
 
-export function mapDbToProva(db: any): Prova {
+export function mapDbToProva(db: any, extMeta?: ProvaExtMeta): Prova {
   return {
     id: db.id,
     nome: db.nome || '',
@@ -192,33 +319,50 @@ export function mapDbToProva(db: any): Prova {
     limitiRiferimento: Array.isArray(db.limiti_riferimento) ? db.limiti_riferimento : [],
     formulaCalcolo: db.formula_calcolo || undefined,
     variabiliCalcolo: Array.isArray(db.variabili_calcolo) ? db.variabili_calcolo : undefined,
-    tecnicoEsecutore: db.tecnico_esecutore || undefined
+    tecnicoEsecutore: db.tecnico_esecutore || undefined,
+    tipoMetodoCalcolo: db.tipo_metodo_calcolo || extMeta?.tipoMetodoCalcolo || undefined,
+    opzioniMicrobiologia: db.opzioni_microbiologia || extMeta?.opzioniMicrobiologia || undefined,
+    standardAcidiGrassi: Array.isArray(db.standard_acidi_grassi) ? db.standard_acidi_grassi : (extMeta?.standardAcidiGrassi || undefined),
+    opzioniReportAcidiGrassi: db.opzioni_report_acidi_grassi || extMeta?.opzioniReportAcidiGrassi || undefined,
+    eseguitaAllEsterno: db.eseguita_all_esterno !== undefined ? !!db.eseguita_all_esterno : (extMeta?.eseguitaAllEsterno || undefined),
+    laboratorioEsternoNome: db.laboratorio_esterno_nome || extMeta?.laboratorioEsternoNome || undefined,
+    costoEsterno: db.costo_esterno !== undefined && db.costo_esterno !== null ? Number(db.costo_esterno) : extMeta?.costoEsterno
   };
 }
 
 export async function fetchProveFromSupabase(): Promise<Prova[]> {
   if (!supabase) return [];
-  const { data, error } = await supabase.from('prove').select('*').order('nome', { ascending: true });
+  const [{ data, error }, extMetaMap] = await Promise.all([
+    supabase.from('prove').select('*').order('nome', { ascending: true }),
+    fetchJsonMetaFromImpostazioni<ProvaExtMeta>(PROVE_EXT_META_KEY)
+  ]);
   if (error) throw error;
-  return (data || []).map(mapDbToProva);
+  return (data || []).map(row => mapDbToProva(row, extMetaMap[row.id]));
 }
 
 export async function insertProvaToSupabase(p: Prova): Promise<void> {
   if (!supabase) return;
   const { error } = await supabase.from('prove').insert([mapProvaToDb(p)]);
   if (error) throw error;
+  await syncSingleProvaExtMeta(p);
 }
 
 export async function updateProvaInSupabase(p: Prova): Promise<void> {
   if (!supabase) return;
   const { error } = await supabase.from('prove').upsert([mapProvaToDb(p)]);
   if (error) throw error;
+  await syncSingleProvaExtMeta(p);
 }
 
 export async function deleteProvaFromSupabase(id: string): Promise<void> {
   if (!supabase) return;
   const { error } = await supabase.from('prove').delete().eq('id', id);
   if (error) throw error;
+  const metaMap = await fetchJsonMetaFromImpostazioni<ProvaExtMeta>(PROVE_EXT_META_KEY);
+  if (id in metaMap) {
+    delete metaMap[id];
+    await saveJsonMetaToImpostazioni(PROVE_EXT_META_KEY, metaMap);
+  }
 }
 
 // ==========================================
@@ -800,27 +944,46 @@ export function mapDbToAccettazione(db: any): AccettazioneCampione {
 
 export async function fetchAccettazioniFromSupabase(): Promise<AccettazioneCampione[]> {
   if (!supabase) return [];
-  const { data, error } = await supabase.from('accettazioni').select('*').order('data_accettazione', { ascending: false });
+  const [{ data, error }, invioMetaMap] = await Promise.all([
+    supabase.from('accettazioni').select('*').order('data_accettazione', { ascending: false }),
+    fetchJsonMetaFromImpostazioni<AccettazioneInvioMeta>(ACCETTAZIONI_INVIO_META_KEY)
+  ]);
   if (error) throw error;
-  return (data || []).map(mapDbToAccettazione);
+  return (data || []).map(row => {
+    const mapped = mapDbToAccettazione(row);
+    const meta = invioMetaMap[mapped.id];
+    if (meta) {
+      mapped.rdpInviatoIl = row.rdp_inviato_il || meta.rdpInviatoIl || mapped.rdpInviatoIl;
+      mapped.rdpInviatoCanale = row.rdp_inviato_canale || meta.rdpInviatoCanale || mapped.rdpInviatoCanale;
+      mapped.rdpInviatoDestinatario = row.rdp_inviato_destinatario || meta.rdpInviatoDestinatario || mapped.rdpInviatoDestinatario;
+    }
+    return mapped;
+  });
 }
 
 export async function insertAccettazioneToSupabase(a: AccettazioneCampione): Promise<void> {
   if (!supabase) return;
   const { error } = await supabase.from('accettazioni').insert([mapAccettazioneToDb(a)]);
   if (error) throw error;
+  await syncSingleAccettazioneInvioMeta(a);
 }
 
 export async function updateAccettazioneInSupabase(a: AccettazioneCampione): Promise<void> {
   if (!supabase) return;
   const { error } = await supabase.from('accettazioni').upsert([mapAccettazioneToDb(a)]);
   if (error) throw error;
+  await syncSingleAccettazioneInvioMeta(a);
 }
 
 export async function deleteAccettazioneFromSupabase(id: string): Promise<void> {
   if (!supabase) return;
   const { error } = await supabase.from('accettazioni').delete().eq('id', id);
   if (error) throw error;
+  const metaMap = await fetchJsonMetaFromImpostazioni<AccettazioneInvioMeta>(ACCETTAZIONI_INVIO_META_KEY);
+  if (id in metaMap) {
+    delete metaMap[id];
+    await saveJsonMetaToImpostazioni(ACCETTAZIONI_INVIO_META_KEY, metaMap);
+  }
 }
 
 // ==========================================
@@ -1087,10 +1250,15 @@ export async function deleteStrumentoFromSupabase(id: string): Promise<void> {
 export const SYNCED_LIMS_SETTINGS_KEYS: string[] = [
   'applicazioni_reagenti',
   'archivio_campionato_da',
+  'archivio_comuni_prelievo',
+  'archivio_consegnanti_campione',
   'archivio_etichette_campione',
   'archivio_imballaggi',
+  'archivio_informazioni_cliente',
   'archivio_procedure_campionamento',
+  'archivio_punti_prelievo',
   'archivio_qualita_consegnante',
+  'archivio_quantita_campione',
   'certificati_reagenti',
   'condizioni_conservazione_reagenti',
   'fornitori_reagenti',
@@ -1265,6 +1433,7 @@ export async function syncAllLocalDataToSupabase(
   if (prove.length > 0) {
     const { error } = await supabase.from('prove').upsert(prove.map(mapProvaToDb));
     if (error) throw new Error("Errore durante il caricamento delle Prove: " + error.message);
+    await syncAllProveExtMeta(prove);
   }
 
   // Sync pacchetti
@@ -1295,6 +1464,7 @@ export async function syncAllLocalDataToSupabase(
   if (accettazioni.length > 0) {
     const { error } = await supabase.from('accettazioni').upsert(accettazioni.map(mapAccettazioneToDb));
     if (error) throw new Error("Errore durante il caricamento delle Accettazioni: " + error.message);
+    await syncAllAccettazioniInvioMeta(accettazioni);
   }
 
   // Sync operatori

@@ -1206,9 +1206,30 @@ export function ProveSection({
   const [reportMonoinsaturi, setReportMonoinsaturi] = useState<boolean>(true);
   const [reportPolinsaturi, setReportPolinsaturi] = useState<boolean>(true);
 
+  // Opzioni configurabili per Metodo Microbiologia - Diluizioni Decimali (ISO 7218 + Funzione G²)
+  const [microVolumeInoculoMl, setMicroVolumeInoculoMl] = useState<string>('1');
+  const [microLimiteMinColonie, setMicroLimiteMinColonie] = useState<string>('10');
+  const [microLimiteMaxColonie, setMicroLimiteMaxColonie] = useState<string>('300');
+  const [microLivelloConfidenzaG, setMicroLivelloConfidenzaG] = useState<'95%' | '99%'>('95%');
+  const [microFormatoNotazione, setMicroFormatoNotazione] = useState<'scientifica' | 'intero'>('scientifica');
+
   const handleSelectTipoMetodo = (tipo: TipoMetodoCalcolo) => {
     setTipoMetodoCalcolo(tipo);
-    if (tipo === 'idrocarburi_totali') {
+    if (tipo === 'microbiologia_diluizioni') {
+      setFormulaCalcolo('N = ΣC / [V · (n1 + 0,1 · n2) · d1] (ISO 7218 + Test G²)');
+      setVariabiliCalcolo([
+        { simbolo: 'ΣC', descrizione: 'Somma colonie contate sulle piastre ritenute' },
+        { simbolo: 'V', descrizione: 'Volume inoculo per piastra (mL)' },
+        { simbolo: 'n1', descrizione: 'Numero piastre ritenute alla 1ª diluizione' },
+        { simbolo: 'n2', descrizione: 'Numero piastre ritenute alla 2ª diluizione' },
+        { simbolo: 'd1', descrizione: 'Fattore della 1ª diluizione ritenuta (es. 10⁻¹)' },
+        { simbolo: 'G²', descrizione: 'Funzione G² di proporzionalità tra diluizioni (2·Σ Oᵢ·ln(Oᵢ/Eᵢ))' }
+      ]);
+      if (!unitaMisura) {
+        setUnitaMisura('UFC/g');
+      }
+      setFormulaExpanded(true);
+    } else if (tipo === 'idrocarburi_totali') {
       setFormulaCalcolo('BF + CF + BDCM + DBCM (LOQ/2)');
       setVariabiliCalcolo([
         { simbolo: 'BF', descrizione: 'Bromoformio (µg/L)' },
@@ -1543,6 +1564,11 @@ export function ProveSection({
     setReportSaturi(p.opzioniReportAcidiGrassi?.reportSaturi ?? true);
     setReportMonoinsaturi(p.opzioniReportAcidiGrassi?.reportMonoinsaturi ?? true);
     setReportPolinsaturi(p.opzioniReportAcidiGrassi?.reportPolinsaturi ?? true);
+    setMicroVolumeInoculoMl(String(p.opzioniMicrobiologia?.volumeInoculoMl ?? 1));
+    setMicroLimiteMinColonie(String(p.opzioniMicrobiologia?.limiteMinColonie ?? 10));
+    setMicroLimiteMaxColonie(String(p.opzioniMicrobiologia?.limiteMaxColonie ?? 300));
+    setMicroLivelloConfidenzaG(p.opzioniMicrobiologia?.livelloConfidenzaG ?? '95%');
+    setMicroFormatoNotazione(p.opzioniMicrobiologia?.formatoNotazione ?? 'scientifica');
     setFormulaExpanded(guessedTipo !== 'nessuno');
 
     setInputVarSimbolo('');
@@ -1595,6 +1621,11 @@ export function ProveSection({
     setFormulaCalcolo('');
     setVariabiliCalcolo([]);
     setStandardAcidiGrassi([]);
+    setMicroVolumeInoculoMl('1');
+    setMicroLimiteMinColonie('10');
+    setMicroLimiteMaxColonie('300');
+    setMicroLivelloConfidenzaG('95%');
+    setMicroFormatoNotazione('scientifica');
     setInputVarSimbolo('');
     setInputVarDescrizione('');
     setInputConc('');
@@ -1738,6 +1769,13 @@ export function ProveSection({
           reportSaturi,
           reportMonoinsaturi,
           reportPolinsaturi
+        } : undefined,
+        opzioniMicrobiologia: finalTipoMetodo === 'microbiologia_diluizioni' ? {
+          volumeInoculoMl: parseFloat(microVolumeInoculoMl.replace(',', '.')) || 1,
+          limiteMinColonie: parseInt(microLimiteMinColonie, 10) || 10,
+          limiteMaxColonie: parseInt(microLimiteMaxColonie, 10) || 300,
+          livelloConfidenzaG: microLivelloConfidenzaG,
+          formatoNotazione: microFormatoNotazione
         } : undefined
       };
       onUpdateProva(updatedProva);
@@ -1767,6 +1805,13 @@ export function ProveSection({
           reportSaturi,
           reportMonoinsaturi,
           reportPolinsaturi
+        } : undefined,
+        opzioniMicrobiologia: finalTipoMetodo === 'microbiologia_diluizioni' ? {
+          volumeInoculoMl: parseFloat(microVolumeInoculoMl.replace(',', '.')) || 1,
+          limiteMinColonie: parseInt(microLimiteMinColonie, 10) || 10,
+          limiteMaxColonie: parseInt(microLimiteMaxColonie, 10) || 300,
+          livelloConfidenzaG: microLivelloConfidenzaG,
+          formatoNotazione: microFormatoNotazione
         } : undefined
       };
       onAddProva(newProva);
@@ -2973,6 +3018,11 @@ export function ProveSection({
                             🧮 FAME 37 (Acidi Grassi)
                           </span>
                         )}
+                        {tipoMetodoCalcolo === 'microbiologia_diluizioni' && (
+                          <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-900 text-[10px] font-bold border border-purple-300">
+                            🧫 Microbiologia Diluizioni (ISO 7218 + G²)
+                          </span>
+                        )}
                         {tipoMetodoCalcolo === 'personalizzato' && (
                           <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold border border-emerald-200">
                             📐 Formula Aritmetica
@@ -3053,6 +3103,24 @@ export function ProveSection({
                           </div>
                           <p className="text-[10px] text-slate-500 leading-tight">
                             Somma composti alogenati con regola normata ≤ LOQ → LOQ/2 e propagazione differenziata incertezze.
+                          </p>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleSelectTipoMetodo('microbiologia_diluizioni')}
+                          className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-1 ${
+                            tipoMetodoCalcolo === 'microbiologia_diluizioni'
+                              ? 'bg-purple-50 border-purple-500 ring-2 ring-purple-200 shadow-3xs'
+                              : 'bg-white border-slate-200 hover:border-purple-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <FlaskConical className={`h-4 w-4 ${tipoMetodoCalcolo === 'microbiologia_diluizioni' ? 'text-purple-700' : 'text-slate-500'}`} />
+                            <span className="font-bold text-xs text-slate-850">🧫 Microbiologia (Diluizioni + G²)</span>
+                          </div>
+                          <p className="text-[10px] text-slate-500 leading-tight">
+                            Conta colonie su diluizioni decimali seriali (ISO 7218): media ponderata, arrotondamento a 2 cifre significative e funzione G² di proporzionalità.
                           </p>
                         </button>
 
@@ -3216,6 +3284,121 @@ export function ProveSection({
                         <div className="flex flex-wrap gap-1.5 pt-1 text-[10px]">
                           {variabiliCalcolo.map((v, idx) => (
                             <span key={idx} className="bg-white px-2 py-1 rounded border border-teal-200 text-teal-900">
+                              <strong className="font-mono font-bold">{v.simbolo}</strong>: {v.descrizione}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* DETTAGLIO SE MICROBIOLOGIA DILUIZIONI DECIMALI (ISO 7218 + FUNZIONE G²) */}
+                    {tipoMetodoCalcolo === 'microbiologia_diluizioni' && (
+                      <div className="p-3.5 bg-purple-50/70 border border-purple-200 rounded-xl space-y-3">
+                        <div className="flex items-center justify-between flex-wrap gap-2">
+                          <span className="font-bold text-xs text-purple-950 flex items-center gap-1.5">
+                            🧫 Conta Microbica su Diluizioni Decimali (UNI EN ISO 7218 + Funzione G²)
+                          </span>
+                          <code className="bg-white border border-purple-200 px-2 py-0.5 rounded font-mono text-[11px] text-purple-900 font-bold">
+                            N = ΣC / [V · (n₁ + 0,1·n₂) · d₁]
+                          </code>
+                        </div>
+                        <p className="text-[11px] text-purple-900/90 leading-relaxed">
+                          Nel <strong>Quaderno di Laboratorio (Accettazione)</strong> verrà aperta automaticamente la scheda per l&apos;inserimento dei conteggi su piastra per diluizioni decimali (10⁰, 10⁻¹, 10⁻², 10⁻³, 10⁻⁴, 10⁻⁵…), con calcolo della <strong>media ponderata ISO 7218</strong>, gestione casi speciali (&lt; 1, &lt; 4, stime 4–9, &gt; max), arrotondamento a <strong>2 cifre significative</strong> e <strong>Funzione G²</strong> (<code>G² = 2·Σ Oᵢ·ln(Oᵢ/Eᵢ)</code>) per verificare la proporzionalità tra diluizioni consecutive.
+                        </p>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 bg-white p-3 rounded-xl border border-purple-200/80">
+                          <div>
+                            <label className="block text-[9.5px] font-bold text-slate-600 uppercase mb-1">
+                              Volume Inoculo V (mL)
+                            </label>
+                            <div className="flex gap-1">
+                              <input
+                                type="number"
+                                step="any"
+                                min="0.01"
+                                value={microVolumeInoculoMl}
+                                onChange={(e) => setMicroVolumeInoculoMl(e.target.value)}
+                                className="w-full px-2 py-1 text-xs font-mono font-bold border border-slate-300 rounded-lg bg-slate-50 focus:bg-white focus:border-purple-500 outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setMicroVolumeInoculoMl(microVolumeInoculoMl === '1' ? '0.1' : '1')}
+                                className="px-1.5 py-1 text-[9.5px] font-bold bg-purple-100 hover:bg-purple-200 text-purple-900 rounded-lg border border-purple-200 shrink-0 cursor-pointer"
+                                title="Alterna tra 1 mL (inclusione) e 0,1 mL (spatolamento)"
+                              >
+                                {microVolumeInoculoMl === '1' ? '0,1' : '1'}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-[9.5px] font-bold text-slate-600 uppercase mb-1">
+                              Colonie Min (Range)
+                            </label>
+                            <input
+                              type="number"
+                              min="1"
+                              value={microLimiteMinColonie}
+                              onChange={(e) => setMicroLimiteMinColonie(e.target.value)}
+                              className="w-full px-2 py-1 text-xs font-mono font-bold border border-slate-300 rounded-lg bg-slate-50 focus:bg-white focus:border-purple-500 outline-none"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[9.5px] font-bold text-slate-600 uppercase mb-1">
+                              Colonie Max (Piastra)
+                            </label>
+                            <div className="flex gap-1">
+                              <input
+                                type="number"
+                                min="10"
+                                value={microLimiteMaxColonie}
+                                onChange={(e) => setMicroLimiteMaxColonie(e.target.value)}
+                                className="w-full px-2 py-1 text-xs font-mono font-bold border border-slate-300 rounded-lg bg-slate-50 focus:bg-white focus:border-purple-500 outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setMicroLimiteMaxColonie(microLimiteMaxColonie === '300' ? '150' : '300')}
+                                className="px-1.5 py-1 text-[9.5px] font-bold bg-purple-100 hover:bg-purple-200 text-purple-900 rounded-lg border border-purple-200 shrink-0 cursor-pointer"
+                                title="Alterna tra 300 (CBT) e 150 (Enterobatteri / Lieviti / Muffe)"
+                              >
+                                {microLimiteMaxColonie === '300' ? '150' : '300'}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-[9.5px] font-bold text-slate-600 uppercase mb-1">
+                              Soglia Funzione G²
+                            </label>
+                            <select
+                              value={microLivelloConfidenzaG}
+                              onChange={(e) => setMicroLivelloConfidenzaG(e.target.value as '95%' | '99%')}
+                              className="w-full px-2 py-1 text-xs font-bold border border-slate-300 rounded-lg bg-slate-50 focus:bg-white focus:border-purple-500 outline-none cursor-pointer"
+                            >
+                              <option value="95%">95% (χ² = 3,841)</option>
+                              <option value="99%">99% (χ² = 6,635)</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[9.5px] font-bold text-slate-600 uppercase mb-1">
+                              Notazione Output
+                            </label>
+                            <select
+                              value={microFormatoNotazione}
+                              onChange={(e) => setMicroFormatoNotazione(e.target.value as 'scientifica' | 'intero')}
+                              className="w-full px-2 py-1 text-xs font-bold border border-slate-300 rounded-lg bg-slate-50 focus:bg-white focus:border-purple-500 outline-none cursor-pointer"
+                            >
+                              <option value="scientifica">Scientifica (1,9 × 10⁴)</option>
+                              <option value="intero">Intero (19000)</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5 pt-0.5 text-[10px]">
+                          {variabiliCalcolo.map((v, idx) => (
+                            <span key={idx} className="bg-white px-2 py-1 rounded border border-purple-200 text-purple-950">
                               <strong className="font-mono font-bold">{v.simbolo}</strong>: {v.descrizione}
                             </span>
                           ))}
@@ -3588,6 +3771,11 @@ export function ProveSection({
                                 {prova.tipoMetodoCalcolo === 'acidi_grassi' && (
                                   <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-850 font-bold border border-amber-300 text-[10px]">
                                     🧮 FAME 37 (Acidi Grassi)
+                                  </span>
+                                )}
+                                {prova.tipoMetodoCalcolo === 'microbiologia_diluizioni' && (
+                                  <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-900 font-bold border border-purple-300 text-[10px]">
+                                    🧫 Microbiologia (ISO 7218 + G²)
                                   </span>
                                 )}
                                 {(!prova.tipoMetodoCalcolo || prova.tipoMetodoCalcolo === 'personalizzato') && prova.formulaCalcolo && (

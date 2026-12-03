@@ -10,6 +10,11 @@ import { EmailComposerModal } from './EmailComposerModal';
 import { evaluateRdpPreEmissionChecklist } from '../utils/rdpPreEmissionCheck';
 import { identificaTipoCompostoIdrocarburi, calcolaSommaIdrocarburiTotali, isValueLowerThanLoq, isIdrocarburiSingoloComposto, isIdrocarburiSommaTotale, syncIdrocarburiTotaliResults } from '../utils/idrocarburiTotali';
 import { isAcidiGrassiProva, getAcidiGrassiFrazioniDisplay } from '../utils/acidiGrassi';
+import {
+  isMicrobiologiaDiluizioniProva,
+  parseScientificOrNumericValue,
+  formatDilutionLabel
+} from '../utils/microbiologiaDiluizioni';
 import { 
   Building,
   Layers, 
@@ -307,10 +312,15 @@ export function checkIfValueBelowLOQ(valStr: string, loqStr?: string): string {
   return valStr;
 }
 
-// Helper per garantire che all'anteprima/stampa RdP i valori sotto LOQ siano presentati come "≤ [LOQ]" senza mai mostrare "< ≤"
-export function formatValoreRilevatoDisplay(val?: string): string {
+// Helper per garantire che all'anteprima/stampa RdP i valori sotto LOQ siano presentati come "≤ [LOQ]"
+// (per microbiologia ISO 7218 preserva invece "< 10" / "< 40" rigoroso come da norma)
+export function formatValoreRilevatoDisplay(val?: string, preserveStrictLessThan = false): string {
   if (!val) return '';
   const trimmed = val.trim();
+  if (preserveStrictLessThan && trimmed.startsWith('<')) {
+    const cleanNum = trimmed.replace(/^<\s*/, '');
+    return cleanNum ? `< ${cleanNum}` : trimmed;
+  }
   if (/^[<≤=]+/.test(trimmed)) {
     const cleanNum = trimmed.replace(/^[<≤=\s]+/, '');
     return cleanNum ? `≤ ${cleanNum}` : trimmed;
@@ -564,6 +574,7 @@ interface ArchivioComboboxProps {
   onDelete: (val: string) => void;
   placeholder?: string;
   quickAddPlaceholder?: string;
+  required?: boolean;
 }
 
 function ArchivioCombobox({
@@ -576,8 +587,10 @@ function ArchivioCombobox({
   onDelete,
   placeholder = "Seleziona o digita...",
   quickAddPlaceholder = "+ Inserisci nuova voce nell'archivio...",
+  required = false,
 }: ArchivioComboboxProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [isTypingFilter, setIsTypingFilter] = useState(false);
   const [editingItem, setEditingItem] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState('');
   const [deletingItem, setDeletingItem] = useState<string | null>(null);
@@ -588,6 +601,7 @@ function ArchivioCombobox({
     function handleClickOutside(event: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setIsOpen(false);
+        setIsTypingFilter(false);
         setEditingItem(null);
         setDeletingItem(null);
       }
@@ -605,13 +619,18 @@ function ArchivioCombobox({
     ? 'Altro soggetto' 
     : value;
 
-  const filteredOptions = options.filter(opt =>
-    opt.toLowerCase().includes((displayValue || '').toLowerCase())
-  );
-
   const isExactMatch = options.some(
     opt => opt.toLowerCase() === (displayValue || '').trim().toLowerCase()
   );
+
+  // Mostra TUTTE le voci salvate all'apertura o quando il campo coincide già con una voce salvata;
+  // filtra solo mentre l'operatore sta digitando un testo parziale di ricerca.
+  const filteredOptions =
+    !isTypingFilter || isExactMatch || !(displayValue || '').trim()
+      ? options
+      : options.filter(opt =>
+          opt.toLowerCase().includes((displayValue || '').toLowerCase())
+        );
 
   const handleStartEdit = (opt: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -661,6 +680,7 @@ function ArchivioCombobox({
       onSaveNew(clean);
       onChange(clean);
       setNewItemInput('');
+      setIsTypingFilter(false);
       setIsOpen(false);
     }
   };
@@ -674,6 +694,7 @@ function ArchivioCombobox({
       const clean = displayValue.trim();
       onSaveNew(clean);
       onChange(clean);
+      setIsTypingFilter(false);
     }
   };
 
@@ -683,12 +704,17 @@ function ArchivioCombobox({
       <div className="relative flex items-center">
         <input
           type="text"
+          required={required}
           value={displayValue}
           onChange={(e) => {
             onChange(e.target.value);
+            setIsTypingFilter(true);
             if (!isOpen) setIsOpen(true);
           }}
-          onFocus={() => setIsOpen(true)}
+          onFocus={() => {
+            setIsTypingFilter(false);
+            setIsOpen(true);
+          }}
           placeholder={placeholder}
           className="w-full px-3 py-2 pr-14 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-semibold text-slate-800 transition shadow-2xs"
         />
@@ -700,6 +726,7 @@ function ArchivioCombobox({
               onClick={(e) => {
                 e.stopPropagation();
                 onChange('');
+                setIsTypingFilter(false);
               }}
               className="p-1 text-slate-400 hover:text-slate-600 rounded hover:bg-slate-100 transition cursor-pointer"
               title="Cancella campo"
@@ -709,7 +736,10 @@ function ArchivioCombobox({
           )}
           <button
             type="button"
-            onClick={() => setIsOpen(!isOpen)}
+            onClick={() => {
+              setIsTypingFilter(false);
+              setIsOpen(!isOpen);
+            }}
             className="p-1 text-slate-500 hover:text-indigo-700 rounded hover:bg-slate-100 transition cursor-pointer"
             title={`Apri elenco ${title}`}
           >
@@ -826,6 +856,7 @@ function ArchivioCombobox({
                     key={opt}
                     onClick={() => {
                       onChange(opt);
+                      setIsTypingFilter(false);
                       setIsOpen(false);
                     }}
                     className={`group px-2.5 py-1.5 flex items-center justify-between text-xs cursor-pointer transition-colors ${
@@ -1450,6 +1481,59 @@ export function AccettazioneSection({
   }, [modalitaAccettazione, preventivoId, proveSelezionateDaPreventivo, dataAccettazione, preventivi, prove, pacchetti]);
 
   // Archivi dropdown persistenti in localStorage
+  const [archivioQuantitaCampione, setArchivioQuantitaCampione] = useState<string[]>(() => {
+    const defaults = [
+      '1 flacone da 500 mL',
+      '1 bottiglia da 500 mL',
+      '1 bottiglia da 1 L',
+      '2 bottiglie da 500 mL',
+      '1 contenitore sterile da 500 mL',
+      '1 barattolo da 250 g',
+      '1 barattolo da 500 g',
+      '1 sacchetto da 500 g',
+      '1 sacchetto da 1 kg',
+      '2 sacchetti da 1 kg',
+      '1 confezione sigillata'
+    ];
+    try {
+      const saved = localStorage.getItem('archivio_quantita_campione');
+      return saved ? JSON.parse(saved) : defaults;
+    } catch {
+      return defaults;
+    }
+  });
+
+  const saveQuantitaArchivio = (list: string[]) => {
+    setArchivioQuantitaCampione(list);
+    localStorage.setItem('archivio_quantita_campione', JSON.stringify(list));
+  };
+
+  const handleSaveNewQuantita = (newVal: string) => {
+    const val = newVal.trim();
+    if (!val) return;
+    if (!archivioQuantitaCampione.includes(val)) {
+      saveQuantitaArchivio([...archivioQuantitaCampione, val]);
+    }
+  };
+
+  const handleUpdateQuantita = (oldVal: string, newVal: string) => {
+    const cleanNew = newVal.trim();
+    if (!cleanNew) return;
+    const updated = archivioQuantitaCampione.map(q => q === oldVal ? cleanNew : q);
+    saveQuantitaArchivio(updated);
+    if (quantita === oldVal) {
+      setQuantita(cleanNew);
+    }
+  };
+
+  const handleDeleteQuantita = (valToDelete: string) => {
+    const updated = archivioQuantitaCampione.filter(q => q !== valToDelete);
+    saveQuantitaArchivio(updated);
+    if (quantita === valToDelete) {
+      setQuantita(updated[0] || '');
+    }
+  };
+
   const [archivioImballaggi, setArchivioImballaggi] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('archivio_imballaggi');
@@ -1551,6 +1635,53 @@ export function AccettazioneSection({
     saveEtichetteArchivio(updated);
     if (etichettaCampione === valToDelete) {
       setEtichettaCampione(updated[0] || '');
+    }
+  };
+
+  const [archivioInformazioniCliente, setArchivioInformazioniCliente] = useState<string[]>(() => {
+    const defaults = [
+      'Nessuna riserva / Informazione idonea.',
+      'Campione consegnato integro dal cliente',
+      'Lotto e data di scadenza dichiarati dal cliente',
+      'Campione prelevato e consegnato a cura del committente',
+      'Nessuna informazione aggiuntiva fornita dal cliente'
+    ];
+    try {
+      const saved = localStorage.getItem('archivio_informazioni_cliente');
+      return saved ? JSON.parse(saved) : defaults;
+    } catch {
+      return defaults;
+    }
+  });
+
+  const saveInformazioniClienteArchivio = (list: string[]) => {
+    setArchivioInformazioniCliente(list);
+    localStorage.setItem('archivio_informazioni_cliente', JSON.stringify(list));
+  };
+
+  const handleSaveNewInformazioniCliente = (newVal: string) => {
+    const val = newVal.trim();
+    if (!val) return;
+    if (!archivioInformazioniCliente.some(x => x.toLowerCase() === val.toLowerCase())) {
+      saveInformazioniClienteArchivio([...archivioInformazioniCliente, val]);
+    }
+  };
+
+  const handleUpdateInformazioniCliente = (oldVal: string, newVal: string) => {
+    const cleanNew = newVal.trim();
+    if (!cleanNew) return;
+    const updated = archivioInformazioniCliente.map(q => q === oldVal ? cleanNew : q);
+    saveInformazioniClienteArchivio(updated);
+    if (informazioniCliente === oldVal) {
+      setInformazioniCliente(cleanNew);
+    }
+  };
+
+  const handleDeleteInformazioniCliente = (valToDelete: string) => {
+    const updated = archivioInformazioniCliente.filter(q => q !== valToDelete);
+    saveInformazioniClienteArchivio(updated);
+    if (informazioniCliente === valToDelete) {
+      setInformazioniCliente('');
     }
   };
 
@@ -1671,6 +1802,153 @@ export function AccettazioneSection({
   const saveQualitaConsegnanteArchivio = (list: string[]) => {
     setArchivioQualitaConsegnante(list);
     localStorage.setItem('archivio_qualita_consegnante', JSON.stringify(list));
+  };
+
+  // Archivi persistenti per Punto di Prelievo, Comune di Prelievo e Chi consegna il campione
+  const [archivioPuntiPrelievo, setArchivioPuntiPrelievo] = useState<string[]>(() => {
+    const defaults = [
+      "Presa d'acqua principale",
+      "Rubinetto utenza",
+      "Pozzo",
+      "Serbatoio di accumulo",
+      "Cisterna",
+      "Linea di produzione",
+      "Punto di scarico",
+      "Silos / Magazzino"
+    ];
+    try {
+      const saved = localStorage.getItem('archivio_punti_prelievo');
+      return saved ? JSON.parse(saved) : defaults;
+    } catch {
+      return defaults;
+    }
+  });
+
+  const savePuntiPrelievoArchivio = (list: string[]) => {
+    setArchivioPuntiPrelievo(list);
+    localStorage.setItem('archivio_punti_prelievo', JSON.stringify(list));
+  };
+
+  const handleSaveNewPuntoPrelievo = (newVal: string) => {
+    const val = newVal.trim();
+    if (!val) return;
+    if (!archivioPuntiPrelievo.some(x => x.toLowerCase() === val.toLowerCase())) {
+      savePuntiPrelievoArchivio([...archivioPuntiPrelievo, val]);
+    }
+  };
+
+  const handleUpdatePuntoPrelievo = (oldVal: string, newVal: string) => {
+    const cleanNew = newVal.trim();
+    if (!cleanNew) return;
+    const updated = archivioPuntiPrelievo.map(q => q === oldVal ? cleanNew : q);
+    savePuntiPrelievoArchivio(updated);
+    if (puntoPrelievo === oldVal) {
+      setPuntoPrelievo(cleanNew);
+    }
+  };
+
+  const handleDeletePuntoPrelievo = (valToDelete: string) => {
+    const updated = archivioPuntiPrelievo.filter(q => q !== valToDelete);
+    savePuntiPrelievoArchivio(updated);
+    if (puntoPrelievo === valToDelete) {
+      setPuntoPrelievo('');
+    }
+  };
+
+  const [archivioComuniPrelievo, setArchivioComuniPrelievo] = useState<string[]>(() => {
+    const defaults = [
+      "L'Aquila",
+      "Avezzano",
+      "Sulmona",
+      "Pescara",
+      "Chieti",
+      "Teramo",
+      "Celano",
+      "Tagliacozzo"
+    ];
+    try {
+      const saved = localStorage.getItem('archivio_comuni_prelievo');
+      return saved ? JSON.parse(saved) : defaults;
+    } catch {
+      return defaults;
+    }
+  });
+
+  const saveComuniPrelievoArchivio = (list: string[]) => {
+    setArchivioComuniPrelievo(list);
+    localStorage.setItem('archivio_comuni_prelievo', JSON.stringify(list));
+  };
+
+  const handleSaveNewComunePrelievo = (newVal: string) => {
+    const val = newVal.trim();
+    if (!val) return;
+    if (!archivioComuniPrelievo.some(x => x.toLowerCase() === val.toLowerCase())) {
+      saveComuniPrelievoArchivio([...archivioComuniPrelievo, val]);
+    }
+  };
+
+  const handleUpdateComunePrelievo = (oldVal: string, newVal: string) => {
+    const cleanNew = newVal.trim();
+    if (!cleanNew) return;
+    const updated = archivioComuniPrelievo.map(q => q === oldVal ? cleanNew : q);
+    saveComuniPrelievoArchivio(updated);
+    if (comunePrelievo === oldVal) {
+      setComunePrelievo(cleanNew);
+    }
+  };
+
+  const handleDeleteComunePrelievo = (valToDelete: string) => {
+    const updated = archivioComuniPrelievo.filter(q => q !== valToDelete);
+    saveComuniPrelievoArchivio(updated);
+    if (comunePrelievo === valToDelete) {
+      setComunePrelievo('');
+    }
+  };
+
+  const [archivioConsegnanti, setArchivioConsegnanti] = useState<string[]>(() => {
+    const defaults = [
+      "Titolare Azienda",
+      "Delegato del Committente",
+      "Corriere Espresso",
+      "Tecnico del Laboratorio"
+    ];
+    try {
+      const saved = localStorage.getItem('archivio_consegnanti_campione');
+      return saved ? JSON.parse(saved) : defaults;
+    } catch {
+      return defaults;
+    }
+  });
+
+  const saveConsegnantiArchivio = (list: string[]) => {
+    setArchivioConsegnanti(list);
+    localStorage.setItem('archivio_consegnanti_campione', JSON.stringify(list));
+  };
+
+  const handleSaveNewConsegnante = (newVal: string) => {
+    const val = newVal.trim();
+    if (!val) return;
+    if (!archivioConsegnanti.some(x => x.toLowerCase() === val.toLowerCase())) {
+      saveConsegnantiArchivio([...archivioConsegnanti, val]);
+    }
+  };
+
+  const handleUpdateConsegnante = (oldVal: string, newVal: string) => {
+    const cleanNew = newVal.trim();
+    if (!cleanNew) return;
+    const updated = archivioConsegnanti.map(q => q === oldVal ? cleanNew : q);
+    saveConsegnantiArchivio(updated);
+    if (consegnanteRelazione === oldVal) {
+      setConsegnanteRelazione(cleanNew);
+    }
+  };
+
+  const handleDeleteConsegnante = (valToDelete: string) => {
+    const updated = archivioConsegnanti.filter(q => q !== valToDelete);
+    saveConsegnantiArchivio(updated);
+    if (consegnanteRelazione === valToDelete) {
+      setConsegnanteRelazione('');
+    }
   };
 
   const handleSaveNewQualita = (newVal: string) => {
@@ -3536,13 +3814,17 @@ export function AccettazioneSection({
                   <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
                     Quantità / Confezioni Ricevute *
                   </label>
-                  <input
-                    type="text"
+                  <ArchivioCombobox
                     required
-                    placeholder="es: 1 flacone da 500ml, 2 sacchetti da 1kg"
+                    title="Archivio Quantità / Confezioni Ricevute"
                     value={quantita}
-                    onChange={(e) => setQuantita(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-semibold bg-white focus:ring-1 focus:ring-slate-900 focus:outline-none"
+                    onChange={setQuantita}
+                    options={archivioQuantitaCampione}
+                    onSaveNew={handleSaveNewQuantita}
+                    onUpdate={handleUpdateQuantita}
+                    onDelete={handleDeleteQuantita}
+                    placeholder="es: 1 flacone da 500 mL, 2 sacchetti da 1 kg"
+                    quickAddPlaceholder="+ Inserisci nuova quantità / confezione..."
                   />
                 </div>
               </div>
@@ -4505,12 +4787,16 @@ export function AccettazioneSection({
                       <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
                         Punto di Prelievo
                       </label>
-                      <input
-                        type="text"
-                        placeholder="es: Presa d'acqua principale, Pozzo, Serbatoio"
+                      <ArchivioCombobox
+                        title="Archivio Punti di Prelievo"
                         value={puntoPrelievo}
-                        onChange={(e) => setPuntoPrelievo(e.target.value)}
-                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500 font-medium text-slate-800"
+                        onChange={setPuntoPrelievo}
+                        options={archivioPuntiPrelievo}
+                        onSaveNew={handleSaveNewPuntoPrelievo}
+                        onUpdate={handleUpdatePuntoPrelievo}
+                        onDelete={handleDeletePuntoPrelievo}
+                        placeholder="es: Presa d'acqua principale, Pozzo, Serbatoio"
+                        quickAddPlaceholder="+ Inserisci nuovo punto di prelievo..."
                       />
                     </div>
 
@@ -4519,12 +4805,16 @@ export function AccettazioneSection({
                       <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
                         Comune di Prelievo
                       </label>
-                      <input
-                        type="text"
-                        placeholder="es: L'Aquila, Sulmona, ecc."
+                      <ArchivioCombobox
+                        title="Archivio Comuni di Prelievo"
                         value={comunePrelievo}
-                        onChange={(e) => setComunePrelievo(e.target.value)}
-                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500 font-medium text-slate-800"
+                        onChange={setComunePrelievo}
+                        options={archivioComuniPrelievo}
+                        onSaveNew={handleSaveNewComunePrelievo}
+                        onUpdate={handleUpdateComunePrelievo}
+                        onDelete={handleDeleteComunePrelievo}
+                        placeholder="es: L'Aquila, Sulmona, ecc."
+                        quickAddPlaceholder="+ Inserisci nuovo comune..."
                       />
                     </div>
                   </div>
@@ -4562,12 +4852,16 @@ export function AccettazioneSection({
                       <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1" title="Nome di chi consegna il campione">
                         Chi consegna il campione
                       </label>
-                      <input
-                        type="text"
-                        placeholder="es: Sig. Mario Rossi (Delegato)"
+                      <ArchivioCombobox
+                        title="Archivio Consegnanti"
                         value={consegnanteRelazione}
-                        onChange={(e) => setConsegnanteRelazione(e.target.value)}
-                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500 font-medium"
+                        onChange={setConsegnanteRelazione}
+                        options={archivioConsegnanti}
+                        onSaveNew={handleSaveNewConsegnante}
+                        onUpdate={handleUpdateConsegnante}
+                        onDelete={handleDeleteConsegnante}
+                        placeholder="es: Sig. Mario Rossi (Delegato)"
+                        quickAddPlaceholder="+ Inserisci nuovo nominativo consegnante..."
                       />
                     </div>
 
@@ -4577,6 +4871,7 @@ export function AccettazioneSection({
                         Consegnato in qualità di
                       </label>
                       <QualitaConsegnanteCombobox
+                        title="Archivio Qualità Consegnante"
                         value={qualitaConsegnante}
                         onChange={setQualitaConsegnante}
                         options={archivioQualitaConsegnante}
@@ -4584,6 +4879,7 @@ export function AccettazioneSection({
                         onUpdate={handleUpdateQualita}
                         onDelete={handleDeleteQualita}
                         placeholder="es. Titolare / Delegato"
+                        quickAddPlaceholder="+ Inserisci nuova qualifica..."
                       />
                     </div>
                   </div>
@@ -4785,12 +5081,16 @@ export function AccettazioneSection({
                       <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
                         Descrizione fornita dal cliente
                       </label>
-                      <input
-                        type="text"
-                        placeholder="Informazioni o descrizioni del cliente"
+                      <ArchivioCombobox
+                        title="Archivio Descrizioni Cliente"
                         value={informazioniCliente}
-                        onChange={(e) => setInformazioniCliente(e.target.value)}
-                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500 font-medium"
+                        onChange={setInformazioniCliente}
+                        options={archivioInformazioniCliente}
+                        onSaveNew={handleSaveNewInformazioniCliente}
+                        onUpdate={handleUpdateInformazioniCliente}
+                        onDelete={handleDeleteInformazioniCliente}
+                        placeholder="Informazioni o descrizioni del cliente"
+                        quickAddPlaceholder="+ Inserisci nuova descrizione cliente..."
                       />
                     </div>
                   </div>
@@ -5884,7 +6184,7 @@ export function AccettazioneSection({
                                                        <span>Assistente</span>
                                                      </button>
                                                    )}
-                                                  {!isIdrocarburiSingoloComposto(p) && (p.formulaCalcolo || p.tipoMetodoCalcolo === 'idrocarburi_totali' || isIdrocarburiSommaTotale(p) || p.tipoMetodoCalcolo === 'kjeldahl' || (p.nome || '').toLowerCase().includes('protein') || (p.nome || '').toLowerCase().includes('azoto') || (p.nome || '').toLowerCase().includes('kjeldahl') || (p.metodoAnalitico || '').toLowerCase().includes('kjeldahl') || (p.metodoAnalitico || '').toLowerCase().includes('1871') || isAcidiGrassiProva(p)) && (
+                                                  {!isIdrocarburiSingoloComposto(p) && (p.formulaCalcolo || p.tipoMetodoCalcolo === 'microbiologia_diluizioni' || p.tipoMetodoCalcolo === 'idrocarburi_totali' || isIdrocarburiSommaTotale(p) || p.tipoMetodoCalcolo === 'kjeldahl' || (p.nome || '').toLowerCase().includes('protein') || (p.nome || '').toLowerCase().includes('azoto') || (p.nome || '').toLowerCase().includes('kjeldahl') || (p.metodoAnalitico || '').toLowerCase().includes('kjeldahl') || (p.metodoAnalitico || '').toLowerCase().includes('1871') || isAcidiGrassiProva(p)) && (
                                                     <button
                                                       type="button"
                                                       onClick={() => setOpenQuadernoRowId(openQuadernoRowId === p.id ? null : p.id)}
@@ -6297,6 +6597,11 @@ export function AccettazioneSection({
                                                       const updatedRow: RisultatoProva = {
                                                         ...row,
                                                         valoreRilevato: formattedVal,
+                                                        unitaMisura:
+                                                          row.unitaMisura ||
+                                                          finalQuad.microbiologiaData?.config?.unitaMisura ||
+                                                          p.unitaMisura ||
+                                                          '',
                                                         quadernoCalcolo: finalQuad
                                                       };
 
@@ -8097,6 +8402,11 @@ export function AccettazioneSection({
             const u = (r.incertezza || 'N/D').trim().toUpperCase();
             return u === 'N/D';
           });
+          const hasAnyMicroEstimated = resolvedProve.some(p => {
+            const r = previewReportAcc.risultatiAnalisi?.find(x => x.provaId === p.id);
+            const caso = r?.quadernoCalcolo?.microbiologiaData?.risultatoCalcolato?.casoISO;
+            return caso === 'stima_bassa_4_9' || caso === 'presenza_minore_4';
+          });
 
           // Categoria merceologica corrente del campione per caricare opinioni abbinate
           const currentCategory = (previewReportAcc.categoriaMerceologica || previewReportAcc.matrice || 'Generico').trim();
@@ -8113,33 +8423,35 @@ export function AccettazioneSection({
           // Lista effettiva dei testi selezionati da inserire nel rapporto
           const activeOpinioniList = availableOpinioniList.filter(o => selectedOpinioniIds.includes(o.id));
 
-          // Helper robusto per verificare se il valore rilevato supera il limite di legge
+          // Helper robusto per verificare se il valore rilevato supera il limite di legge (supporta anche notazione scientifica 1,7 × 10⁴ e > soglia)
           const isValueExceedingLimit = (resultVal?: string, limitVal?: string): boolean => {
             if (!resultVal || !limitVal) return false;
-            
-            // Pulisce la stringa rimuovendo prefissi/suffissi non numerici per estrarre il numero reale
-            const cleanResult = resultVal.replace(/[^\d.,-]/g, '').replace(',', '.');
-            const cleanLimit = limitVal.replace(/[^\d.,-]/g, '').replace(',', '.');
-            
-            const resNum = parseFloat(cleanResult);
-            const limNum = parseFloat(cleanLimit);
-            
-            if (!isNaN(resNum) && !isNaN(limNum)) {
-              // Se il risultato ha un prefisso "<" o "≤" indica che è sotto il LOQ o la soglia, quindi non supera
-              if (resultVal.trim().startsWith('<') || resultVal.trim().startsWith('≤')) {
-                return false;
+
+            const trimmedRes = resultVal.trim();
+            // Se il risultato ha prefisso "<" o "≤" indica che è sotto il LOQ o la soglia, quindi non supera
+            if (trimmedRes.startsWith('<') || trimmedRes.startsWith('≤')) {
+              return false;
+            }
+
+            const resNum = parseScientificOrNumericValue(trimmedRes);
+            const limNum = parseScientificOrNumericValue(limitVal);
+
+            if (resNum !== null && limNum !== null) {
+              // Se il risultato è "> X" (es. piastre incontabili > 3,0 × 10⁴) e la soglia è <= X, supera sicuramente
+              if (trimmedRes.startsWith('>')) {
+                return resNum >= limNum;
               }
               return resNum > limNum;
             }
-            
+
             // Comparazione logica fallback per stringhe (es. Presente vs Assente)
-            const rLower = resultVal.toLowerCase().trim();
+            const rLower = trimmedRes.toLowerCase();
             const lLower = limitVal.toLowerCase().trim();
-            
+
             if (lLower.includes('assent') && rLower.includes('present')) {
               return true;
             }
-            
+
             return false;
           };
 
@@ -8382,30 +8694,51 @@ export function AccettazioneSection({
 
                           {/* 3. Risultato */}
                           <td className={`p-2.5 border-r border-slate-150 text-right font-mono text-[10.5px] align-middle font-bold ${exceeds ? 'bg-red-50/10' : ''}`}>
-                            {frazioniAG && frazioniAG.length > 0 ? (
-                              <div className="space-y-0.5">
-                                <div className="text-[9px] invisible select-none leading-tight">.</div>
-                                {frazioniAG.map((f) => (
-                                  <div key={f.chiave} className="text-slate-900 font-bold font-mono text-[9.5px] leading-tight">
-                                    {f.haValore ? f.valoreSoloNumero : <span className="text-slate-400 italic font-normal text-[8px]">N/D</span>}
+                            {(() => {
+                              const isMicroRow =
+                                isMicrobiologiaDiluizioniProva(p) ||
+                                rData?.quadernoCalcolo?.tipoCalcolo === 'microbiologia_diluizioni';
+                              const microCaso = rData?.quadernoCalcolo?.microbiologiaData?.risultatoCalcolato?.casoISO;
+                              const isMicroEstimated = microCaso === 'stima_bassa_4_9' || microCaso === 'presenza_minore_4';
+
+                              if (frazioniAG && frazioniAG.length > 0) {
+                                return (
+                                  <div className="space-y-0.5">
+                                    <div className="text-[9px] invisible select-none leading-tight">.</div>
+                                    {frazioniAG.map((f) => (
+                                      <div key={f.chiave} className="text-slate-900 font-bold font-mono text-[9.5px] leading-tight">
+                                        {f.haValore ? f.valoreSoloNumero : <span className="text-slate-400 italic font-normal text-[8px]">N/D</span>}
+                                      </div>
+                                    ))}
                                   </div>
-                                ))}
-                              </div>
-                            ) : rData && rData.valoreRilevato ? (
-                              exceeds ? (
-                                <span className="font-extrabold text-red-700 bg-red-100/50 border border-red-200 px-1.5 py-0.5 rounded shadow-3xs inline-block">
-                                  {formatValoreRilevatoDisplay(rData.valoreRilevato)}
-                                  {revDeltaSup(isValoreRevised)}
-                                </span>
-                              ) : (
-                                <span className="text-slate-900 font-bold">
-                                  {formatValoreRilevatoDisplay(rData.valoreRilevato)}
-                                  {revDeltaSup(isValoreRevised)}
-                                </span>
-                              )
-                            ) : (
-                              <span className="text-slate-400 italic font-medium">In attesa</span>
-                            )}
+                                );
+                              }
+                              if (rData && rData.valoreRilevato) {
+                                const displayVal = formatValoreRilevatoDisplay(rData.valoreRilevato, isMicroRow);
+                                return exceeds ? (
+                                  <span className="font-extrabold text-red-700 bg-red-100/50 border border-red-200 px-1.5 py-0.5 rounded shadow-3xs inline-block">
+                                    {displayVal}
+                                    {isMicroEstimated && (
+                                      <sup className="text-indigo-700 font-black ml-0.5 text-[7.5px]" title="Numero stimato secondo UNI EN ISO 7218">
+                                        (S)
+                                      </sup>
+                                    )}
+                                    {revDeltaSup(isValoreRevised)}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-900 font-bold">
+                                    {displayVal}
+                                    {isMicroEstimated && (
+                                      <sup className="text-indigo-700 font-black ml-0.5 text-[7.5px]" title="Numero stimato secondo UNI EN ISO 7218">
+                                        (S)
+                                      </sup>
+                                    )}
+                                    {revDeltaSup(isValoreRevised)}
+                                  </span>
+                                );
+                              }
+                              return <span className="text-slate-400 italic font-medium">In attesa</span>;
+                            })()}
                           </td>
 
                           {/* 4. Incertezza */}
@@ -8480,13 +8813,14 @@ export function AccettazioneSection({
             );
           };
 
-          // Helper per l'UNICA LEGENDA UNIFICATA (Simboli, Incertezza N/A - N/D, Laboratori Esterni, Revisione [Δ])
+          // Helper per l'UNICA LEGENDA UNIFICATA (Simboli, Incertezza N/A - N/D, Laboratori Esterni, Stima ISO 7218, Revisione [Δ])
           const renderUnifiedRdpLegend = () => {
             const hasLegend =
               hasAnyNonAccredited ||
               hasAnyExternalSubcontract ||
               hasAnyUncertaintyNA ||
               hasAnyUncertaintyND ||
+              hasAnyMicroEstimated ||
               hasRevisione;
             if (!hasLegend) return null;
 
@@ -8532,6 +8866,14 @@ export function AccettazioneSection({
                       <span className="font-mono font-black text-slate-900 text-[8px] shrink-0">N/D</span>
                       <span>
                         <em>(Colonna Incertezza)</em> <strong>Non Determinata</strong>: incertezza di misura non determinata o non richiesta dal metodo di prova.
+                      </span>
+                    </div>
+                  )}
+                  {hasAnyMicroEstimated && (
+                    <div className="flex items-start gap-1.5">
+                      <sup className="font-mono font-black text-indigo-700 text-[8px] shrink-0 mt-0.5">(S)</sup>
+                      <span>
+                        <strong>Numero stimato (UNI EN ISO 7218)</strong>: conteggio di colonie inferiore alla soglia statistica alla diluizione più concentrata.
                       </span>
                     </div>
                   )}
@@ -9220,7 +9562,7 @@ export function AccettazioneSection({
                                           <div key={rIdx} className="bg-slate-50/30 p-2 rounded border border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-2">
                                             <div className="col-span-1 border-b md:border-b-0 md:border-r border-slate-200 pr-2">
                                               <span className="font-bold text-slate-800 text-[9.5px]">Analisi: <strong className="text-indigo-900">{matchedProva?.nome || 'Determinazione'}{matchedProva && !matchedProva.accreditataAccredia ? <sup className="ml-0.5 text-[7.5px]">*</sup> : null}</strong></span>
-                                              <div className="font-mono text-indigo-950 text-[9.5px] font-bold mt-0.5">Valore: {formatValoreRilevatoDisplay(r.valoreRilevato)} {r.unitaMisura}</div>
+                                              <div className="font-mono text-indigo-950 text-[9.5px] font-bold mt-0.5">Valore: {formatValoreRilevatoDisplay(r.valoreRilevato, qc.tipoCalcolo === 'microbiologia_diluizioni')} {r.unitaMisura}</div>
                                               {qc.noteStrumento && (
                                                 <div className="text-[8px] text-slate-500 font-sans mt-1 flex items-center gap-1">
                                                   <span className="font-bold text-slate-600">Strumento:</span>
@@ -9231,6 +9573,24 @@ export function AccettazioneSection({
                                             <div className="col-span-1 border-b md:border-b-0 md:border-r border-slate-200 px-2">
                                               <span className="text-[7.5px] font-black text-slate-400 uppercase block tracking-wider">Formula applicata:</span>
                                               <code className="bg-white border rounded px-1.5 py-0.5 font-mono text-emerald-800 font-bold block text-center mt-0.5 text-[9px]">{qc.formula}</code>
+                                              {qc.tipoCalcolo === 'microbiologia_diluizioni' && qc.microbiologiaData?.risultatoCalcolato && (() => {
+                                                const mRes = qc.microbiologiaData.risultatoCalcolato;
+                                                const mRighe = (qc.microbiologiaData.righe || []).filter((rg: any) => (rg.piastra1 || '').trim() || (rg.piastra2 || '').trim());
+                                                return (
+                                                  <div className="mt-1 space-y-0.5 text-[7.5px] font-sans text-slate-600">
+                                                    {mRighe.length > 0 && (
+                                                      <div className="font-mono text-[7.5px] text-slate-700">
+                                                        Diluizioni: {mRighe.map((rg: any) => `${formatDilutionLabel(rg.esponente)}: ${rg.piastra1 || '-'}${rg.piastra2 ? `/${rg.piastra2}` : ''}`).join(' · ')}
+                                                      </div>
+                                                    )}
+                                                    {mRes.testGDiluizioni?.applicabile && (
+                                                      <div className={`font-bold ${mRes.testGDiluizioni.proporzionale ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                                        Funzione G² = {Number(mRes.testGDiluizioni.g2).toFixed(3)} {mRes.testGDiluizioni.proporzionale ? '≤' : '>'} χ² ({Number(mRes.testGDiluizioni.chiQuadroCritico).toFixed(3)}) → {mRes.testGDiluizioni.proporzionale ? 'Proporzionali' : 'Non proporzionali'}
+                                                      </div>
+                                                    )}
+                                                  </div>
+                                                );
+                                              })()}
                                             </div>
                                             <div className="col-span-1 pl-2">
                                               <span className="text-[7.5px] font-black text-slate-400 uppercase block tracking-wider font-bold">Variabili misurate:</span>

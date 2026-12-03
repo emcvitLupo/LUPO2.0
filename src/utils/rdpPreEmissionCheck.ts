@@ -267,9 +267,15 @@ export function evaluateRdpPreEmissionChecklist(
     accreditedCount++;
     const valStr = String(r.valoreRilevato || '').trim();
     if (!valStr) return;
-    const isBelowLoq = valStr.startsWith('<') || valStr.startsWith('≤') || valStr.toLowerCase().includes('n.r') || valStr.toLowerCase().includes('assent');
+    const isBelowLoq =
+      valStr.startsWith('<') ||
+      valStr.startsWith('≤') ||
+      valStr.startsWith('>') ||
+      valStr.toLowerCase().includes('n.r') ||
+      valStr.toLowerCase().includes('assent');
     const numericVal = parseFloat(valStr.replace(',', '.'));
-    const hasUnc = Boolean((r.incertezza || '').trim() && (r.incertezza || '').trim() !== 'N/D' && (r.incertezza || '').trim() !== '-');
+    const incTrim = (r.incertezza || '').trim().toUpperCase();
+    const hasUnc = Boolean(incTrim && incTrim !== 'N/D' && incTrim !== '-');
     if (!isBelowLoq && !isNaN(numericVal) && !hasUnc && (prova.puntiIncertezza?.length || 0) >= 2) {
       accreditedMissingUnc.push(prova.nome);
     }
@@ -291,6 +297,42 @@ export function evaluateRdpPreEmissionChecklist(
         severity: 'ok',
         detail: `Tutte le ${accreditedCount} prove accreditate quantificate riportano l'incertezza.`,
         isoRef: 'ISO 17025 §7.6 / §7.8.3'
+      });
+    }
+  }
+
+  // 6. Controllo Proporzionalità Diluizioni Microbiologiche (Funzione G² ISO 7218)
+  const microNonProportional: string[] = [];
+  let microCheckedCount = 0;
+
+  risultati.forEach(r => {
+    const mCalc = r.quadernoCalcolo?.microbiologiaData?.risultatoCalcolato;
+    if (!mCalc?.testGDiluizioni?.applicabile) return;
+    microCheckedCount++;
+    if (!mCalc.testGDiluizioni.proporzionale) {
+      const pName = proveMap.get(r.provaId)?.nome || r.provaId;
+      microNonProportional.push(
+        `${pName} (G² = ${Number(mCalc.testGDiluizioni.g2).toFixed(2)} > χ² = ${Number(mCalc.testGDiluizioni.chiQuadroCritico).toFixed(2)})`
+      );
+    }
+  });
+
+  if (microCheckedCount > 0) {
+    if (microNonProportional.length > 0) {
+      items.push({
+        id: 'microbiologia_g2',
+        label: 'Proporzionalità Diluizioni Microbiologiche (Funzione G²)',
+        severity: 'warning',
+        detail: `Diluizioni NON proporzionali rilevate per: ${microNonProportional.join('; ')}. Verificare i conteggi prima dell'emissione.`,
+        isoRef: 'ISO 7218 / ISO 14461-2'
+      });
+    } else {
+      items.push({
+        id: 'microbiologia_g2',
+        label: 'Proporzionalità Diluizioni Microbiologiche (Funzione G²)',
+        severity: 'ok',
+        detail: `Test di proporzionalità G² superato per tutte le ${microCheckedCount} ${microCheckedCount === 1 ? 'prova microbiologica' : 'prove microbiologiche'}.`,
+        isoRef: 'ISO 7218 / ISO 14461-2'
       });
     }
   }

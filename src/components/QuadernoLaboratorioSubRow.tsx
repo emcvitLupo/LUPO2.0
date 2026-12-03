@@ -4,6 +4,8 @@ import { getTaraturaStatus } from './StrumentazioneSection';
 import { evaluateFormula, extractVariablesFromFormula, FORMULA_PRESETS, FormulaPreset } from '../utils/mathLims';
 import { AcidiGrassiWizard } from './AcidiGrassiWizard';
 import { isAcidiGrassiProva } from '../utils/acidiGrassi';
+import { MicrobiologiaDiluizioniWizard } from './MicrobiologiaDiluizioniWizard';
+import { isMicrobiologiaDiluizioniProva } from '../utils/microbiologiaDiluizioni';
 import { 
   COMPOSTI_IDROCARBURI_TOTALI, 
   calcolaSommaIdrocarburiTotali, 
@@ -130,6 +132,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
   );
 
   const isAcidiGrassi = isAcidiGrassiProva(p);
+  const isMicrobiologiaDiluizioni = isMicrobiologiaDiluizioniProva(p);
 
   // Helper per associare una variabile del quaderno ad uno dei 4 composti idrocarburici
   const getCompoundKeyForVariable = (simbolo: string, descrizione?: string, index?: number): string | null => {
@@ -278,11 +281,13 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
     () => existingQuad?.noteGenerali || ''
   );
 
-  // Stato scheda attiva (standard vs kjeldahl vs idrocarburi vs acidi_grassi vs tracciabilita_qc)
-  const [activeTab, setActiveTab] = useState<'standard' | 'kjeldahl_wizard' | 'idrocarburi_wizard' | 'acidi_grassi_wizard' | 'tracciabilita_qc'>(() => {
+  // Stato scheda attiva (standard vs kjeldahl vs idrocarburi vs acidi_grassi vs microbiologia vs tracciabilita_qc)
+  const [activeTab, setActiveTab] = useState<'standard' | 'kjeldahl_wizard' | 'idrocarburi_wizard' | 'acidi_grassi_wizard' | 'microbiologia_wizard' | 'tracciabilita_qc'>(() => {
+    if (existingQuad?.tipoCalcolo === 'microbiologia_diluizioni') return 'microbiologia_wizard';
     if (existingQuad?.tipoCalcolo === 'kjeldahl') return 'kjeldahl_wizard';
     if (existingQuad?.tipoCalcolo === 'idrocarburi_totali') return 'idrocarburi_wizard';
     if (existingQuad?.tipoCalcolo === 'acidi_grassi') return 'acidi_grassi_wizard';
+    if (isMicrobiologiaDiluizioni) return 'microbiologia_wizard';
     if (kjeldahlActiveTab) return kjeldahlActiveTab;
     if (isAcidiGrassi) return 'acidi_grassi_wizard';
     if (isIdrocarburiOrTHM) return 'standard';
@@ -794,6 +799,19 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                 <Sparkles className="h-3.5 w-3.5 text-amber-300" /> 🧪 Profilo Acidi Grassi FAME 37 (Manuale GC-FID)
               </button>
             )}
+            {isMicrobiologiaDiluizioni && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('microbiologia_wizard')}
+                className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                  activeTab === 'microbiologia_wizard'
+                    ? 'bg-gradient-to-r from-purple-700 to-indigo-700 text-white shadow-3xs'
+                    : 'text-purple-800 hover:text-purple-950 hover:bg-purple-100/60'
+                }`}
+              >
+                <FlaskConical className="h-3.5 w-3.5" /> 🧫 Diluizioni Decimali (ISO 7218 + G²)
+              </button>
+            )}
 
             {isKjeldahlOrProteine && (
               <button
@@ -863,7 +881,30 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
           {/* ========================================================================= */}
           {/* SEZIONE 0: ASSISTENTE PROFILO ACIDI GRASSI (AREA 2: CAMPIONE ANALITICO)   */}
           {/* ========================================================================= */}
-          {activeTab === 'acidi_grassi_wizard' && isAcidiGrassi ? (
+          {activeTab === 'microbiologia_wizard' && isMicrobiologiaDiluizioni ? (
+            <MicrobiologiaDiluizioniWizard
+              provaNome={p.nome || ''}
+              provaMetodo={p.metodoAnalitico || ''}
+              unitaMisura={currentVal.unitaMisura || p.unitaMisura || 'UFC/g'}
+              defaultOptions={p.opzioniMicrobiologia}
+              existingData={currentVal.quadernoCalcolo?.microbiologiaData}
+              onApplyResult={({ valoreRilevato, incertezza, formula: microFormula, variabili: microVars, microbiologiaData }) => {
+                const completeMicroQuad: QuadernoCalcolo = {
+                  formula: microFormula,
+                  tipoCalcolo: 'microbiologia_diluizioni',
+                  noteStrumento,
+                  variabili: microVars,
+                  microbiologiaData,
+                  strumentazioneUsata,
+                  materialiRiferimento,
+                  materialiCertificati,
+                  controlliQC,
+                  noteGenerali
+                };
+                onApplyResult(valoreRilevato, completeMicroQuad, incertezza);
+              }}
+            />
+          ) : activeTab === 'acidi_grassi_wizard' && isAcidiGrassi ? (
             <AcidiGrassiWizard
               provaNome={p.nome || ''}
               provaMetodo={p.metodoAnalitico || ''}

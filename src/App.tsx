@@ -1215,6 +1215,17 @@ export default function App() {
                   <span>Fatture</span>
                 </button>
               )}
+              {!currentUser && (
+                <button
+                  type="button"
+                  onClick={() => setShowLoginModal(true)}
+                  className="px-2.5 py-1 text-[11px] font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition cursor-pointer inline-flex items-center gap-1"
+                  title="Autenticati con email e password"
+                >
+                  <KeyRound className="h-3 w-3" />
+                  <span>Accedi</span>
+                </button>
+              )}
               {navigationHistory.length > 1 && (
                 <button
                   onClick={handleClearNavigationHistory}
@@ -1246,7 +1257,7 @@ export default function App() {
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => setShowGlobalSearch(true)}
                     className="inline-flex items-center gap-2.5 px-3.5 py-2 bg-white hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 border border-slate-200 hover:border-indigo-200 rounded-xl text-xs font-semibold transition cursor-pointer shadow-2xs"
@@ -1258,6 +1269,34 @@ export default function App() {
                       Ctrl+K
                     </kbd>
                   </button>
+
+                  {currentUser ? (
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-white border border-slate-200 rounded-xl shadow-2xs">
+                      <KeyRound className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                      <span className="text-xs font-semibold text-slate-700 truncate max-w-[180px]" title={currentUser.email || ''}>
+                        {userProfileName || currentUser.email}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="text-[11px] font-bold text-slate-600 hover:text-rose-700 bg-slate-100 hover:bg-rose-50 px-2 py-0.5 rounded-lg transition cursor-pointer"
+                        title="Disconnetti sessione corrente"
+                      >
+                        Esci
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowLoginModal(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-2xs"
+                      title="Autenticati con email e password"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      <span>Accedi</span>
+                    </button>
+                  )}
+
                   {supabaseStatus === 'error' && (
                     <button
                       onClick={() => setShowErrorModal(true)}

@@ -39,6 +39,10 @@ import {
   computeRdpIntegrityHash
 } from '../utils/rdpComplianceDt09';
 import {
+  evaluateWeekendBackupReminder,
+  BackupRegistryEntry
+} from '../utils/backupRegistry';
+import {
   calculateMicrobiologiaDiluizioni,
   roundIso7218TwoSigFigs,
   formatIso7218Scientific,
@@ -578,4 +582,55 @@ test('14. ACCREDIA DT-09-DL §7.8.2.2: riconoscimento automatico campionamento a
   assert.equal(isSamplingByClient(emptySampled), true);
   assert.equal(isSamplingByClient(labSampled), false);
   assert.equal(isSamplingByClient(agencySampled), false);
+});
+
+test('15. Promemoria Backup del Fine Settimana (Ven-Sab-Dom) e Registro Storico Backup', () => {
+  // Mercoledì 2 dicembre 2026 -> giorno feriale: nessun avviso fine settimana
+  const wednesday = new Date(2026, 11, 2, 10, 0, 0);
+  const stWed = evaluateWeekendBackupReminder([], null, wednesday);
+  assert.equal(stWed.isWeekendWindow, false);
+  assert.equal(stWed.shouldShowAlert, false);
+
+  // Venerdì 4 dicembre 2026 con ultimo backup della settimana precedente -> avviso ATTIVO
+  const friday = new Date(2026, 11, 4, 15, 0, 0);
+  const oldBackupDate = new Date(2026, 10, 28, 11, 30, 0);
+  const oldEntry: BackupRegistryEntry = {
+    id: 'bkp_old',
+    dataIso: '2026-11-28',
+    dataFormattata: '28/11/2026',
+    ora: '11:30',
+    giornoSettimana: 'Sabato',
+    destinazione: 'PC Locale (File .JSON)',
+    fileName: 'LIMS_Backup_2026-11-28_11-30.json',
+    operatore: 'Dott. Verdi',
+    esito: 'Completato',
+    timestampMs: oldBackupDate.getTime()
+  };
+  const stFriBefore = evaluateWeekendBackupReminder([oldEntry], oldBackupDate.getTime(), friday);
+  assert.equal(stFriBefore.isWeekendWindow, true);
+  assert.equal(stFriBefore.doneInCurrentWeekend, false);
+  assert.equal(stFriBefore.shouldShowAlert, true);
+
+  // Sabato 5 dicembre 2026 dopo aver eseguito il backup venerdì sera -> avviso SPENTO
+  const saturday = new Date(2026, 11, 5, 19, 0, 0);
+  const friBackupDate = new Date(2026, 11, 4, 18, 0, 0);
+  const friEntry: BackupRegistryEntry = {
+    ...oldEntry,
+    id: 'bkp_fri',
+    dataIso: '2026-12-04',
+    dataFormattata: '04/12/2026',
+    ora: '18:00',
+    giornoSettimana: 'Venerdì',
+    timestampMs: friBackupDate.getTime()
+  };
+  const stSatAfter = evaluateWeekendBackupReminder([friEntry, oldEntry], friBackupDate.getTime(), saturday);
+  assert.equal(stSatAfter.isWeekendWindow, true);
+  assert.equal(stSatAfter.doneInCurrentWeekend, true);
+  assert.equal(stSatAfter.shouldShowAlert, false);
+
+  // Domenica 6 dicembre 2026 senza backup nel weekend -> avviso ATTIVO
+  const sunday = new Date(2026, 11, 6, 12, 0, 0);
+  const stSunBefore = evaluateWeekendBackupReminder([oldEntry], oldBackupDate.getTime(), sunday);
+  assert.equal(stSunBefore.isWeekendWindow, true);
+  assert.equal(stSunBefore.shouldShowAlert, true);
 });

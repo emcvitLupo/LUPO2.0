@@ -1335,6 +1335,7 @@ export const SYNCED_LIMS_SETTINGS_KEYS: string[] = [
   'lims_google_api_key',
   'lims_google_client_id',
   'lims_google_default_folder',
+  'lims_backup_registry',
   'lims_last_backup_info',
   'lims_modello_rdp',
   'lims_modello_verbale',

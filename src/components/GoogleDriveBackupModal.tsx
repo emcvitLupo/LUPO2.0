@@ -16,7 +16,13 @@ import {
   EyeOff,
   Clock,
   HardDrive,
-  Check
+  Check,
+  ClipboardList,
+  Printer,
+  FileSpreadsheet,
+  Plus,
+  Trash2,
+  Calendar
 } from 'lucide-react';
 import {
   Client,
@@ -34,6 +40,13 @@ import {
 import { SYNCED_LIMS_SETTINGS_KEYS } from '../utils/supabaseClient';
 import { verifyOperatorPassword } from '../utils/limsHelpers';
 import { getOperatorQualificationLabel } from '../utils/operatorSanitizer';
+import {
+  BackupRegistryEntry,
+  loadBackupRegistry,
+  appendBackupRegistryEntry,
+  deleteBackupRegistryEntry,
+  evaluateWeekendBackupReminder
+} from '../utils/backupRegistry';
 
 export interface LimsDatabaseBackupPayload {
   meta: {
@@ -82,6 +95,7 @@ interface DriveBackupFileItem {
 interface GoogleDriveBackupModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialTab?: 'backup' | 'restore' | 'settings' | 'registry';
   clients: Client[];
   prove: Prova[];
   pacchetti: Pacchetto[];
@@ -116,6 +130,7 @@ const EXTRA_LOCAL_ARCHIVE_KEYS = [
 export function GoogleDriveBackupModal({
   isOpen,
   onClose,
+  initialTab = 'backup',
   clients,
   prove,
   pacchetti,
@@ -132,7 +147,12 @@ export function GoogleDriveBackupModal({
   onRestoreFullBackup,
   addAuditLogEntry
 }: GoogleDriveBackupModalProps) {
-  const [activeTab, setActiveTab] = useState<'backup' | 'restore' | 'settings'>('backup');
+  const [activeTab, setActiveTab] = useState<'backup' | 'restore' | 'settings' | 'registry'>(initialTab);
+  const [backupRegistry, setBackupRegistry] = useState<BackupRegistryEntry[]>(() => loadBackupRegistry());
+  const [showManualForm, setShowManualForm] = useState(false);
+  const [manualDateIso, setManualDateIso] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [manualDestination, setManualDestination] = useState<string>('Supporto Esterno (USB / NAS)');
+  const [manualNote, setManualNote] = useState<string>('');
 
   // Credenziali Google OAuth (condivise con il modulo Riconciliazione XML)
   const [clientId, setClientId] = useState<string>(() => {
@@ -182,6 +202,13 @@ export function GoogleDriveBackupModal({
       setSelectedOperator(activeOps[0].nome);
     }
   }, [operators, selectedOperator]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setActiveTab(initialTab);
+      setBackupRegistry(loadBackupRegistry());
+    }
+  }, [isOpen, initialTab]);
 
   useEffect(() => {
     setSyncSupabaseOnRestore(isSupabaseConnected);
@@ -254,9 +281,10 @@ export function GoogleDriveBackupModal({
     return `${yyyy}-${mm}-${dd}_${hh}-${min}`;
   };
 
-  const recordBackupSuccess = (destination: string, fileName: string) => {
+  const recordBackupSuccess = (destination: string, fileName: string, sizeBytes?: number) => {
+    const now = new Date();
     const info = {
-      dateStr: new Date().toLocaleString('it-IT', {
+      dateStr: now.toLocaleString('it-IT', {
         day: '2-digit',
         month: '2-digit',
         year: 'numeric',
@@ -265,13 +293,225 @@ export function GoogleDriveBackupModal({
       }),
       destination,
       fileName,
-      timestampMs: Date.now()
+      timestampMs: now.getTime()
     };
     setLastBackupInfo(info);
     try {
       localStorage.setItem('lims_last_backup_info', JSON.stringify(info));
-      window.dispatchEvent(new CustomEvent('lims-backup-updated', { detail: info }));
     } catch {}
+
+    const operatore = currentUserProfileName || selectedOperator || operators[0]?.nome || 'Amministratore';
+    const updatedReg = appendBackupRegistryEntry({
+      destinazione: destination,
+      fileName,
+      operatore,
+      dimensioneKb: sizeBytes ? Math.max(1, Math.round(sizeBytes / 1024)) : undefined,
+      campioniCount: accettazioni.length,
+      preventiviCount: preventivi.length,
+      clientiCount: clients.length,
+      esito: 'Completato',
+      customDate: now
+    });
+    setBackupRegistry(updatedReg);
+  };
+
+  const handleAddManualRegistryEntry = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanDate = (manualDateIso || '').trim();
+    const dt = /^\d{4}-\d{2}-\d{2}$/.test(cleanDate)
+      ? new Date(
+          Number(cleanDate.split('-')[0]),
+          Number(cleanDate.split('-')[1]) - 1,
+          Number(cleanDate.split('-')[2]),
+          new Date().getHours(),
+          new Date().getMinutes()
+        )
+      : new Date();
+    const operatore = currentUserProfileName || selectedOperator || operators[0]?.nome || 'Amministratore';
+    const dest = manualDestination.trim() || 'Backup Manuale';
+    const updatedReg = appendBackupRegistryEntry({
+      destinazione: dest,
+      fileName: 'Registrazione manuale',
+      operatore,
+      campioniCount: accettazioni.length,
+      preventiviCount: preventivi.length,
+      clientiCount: clients.length,
+      esito: 'Manuale',
+      note: manualNote.trim() || undefined,
+      customDate: dt
+    });
+    setBackupRegistry(updatedReg);
+
+    // Aggiorna lims_last_backup_info se questa voce è la più recente
+    if (!lastBackupInfo?.timestampMs || dt.getTime() >= lastBackupInfo.timestampMs) {
+      const info = {
+        dateStr: dt.toLocaleString('it-IT', {
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit'
+        }),
+        destination: dest,
+        fileName: 'Registrazione manuale',
+        timestampMs: dt.getTime()
+      };
+      setLastBackupInfo(info);
+      try {
+        localStorage.setItem('lims_last_backup_info', JSON.stringify(info));
+        window.dispatchEvent(new CustomEvent('lims-backup-updated', { detail: info }));
+      } catch {}
+    }
+
+    addAuditLogEntry(
+      operatore,
+      'Sistema / Database',
+      'Registrazione Manuale Backup nel Registro',
+      '-',
+      `Data: ${dt.toLocaleDateString('it-IT')} · Destinazione: ${dest}${manualNote.trim() ? ` · Note: ${manualNote.trim()}` : ''}`
+    );
+
+    setManualNote('');
+    setShowManualForm(false);
+    setSuccessMessage('Voce registrata con successo nel Registro Storico Backup.');
+  };
+
+  const handleDeleteRegistryEntry = (id: string) => {
+    const updated = deleteBackupRegistryEntry(id);
+    setBackupRegistry(updated);
+  };
+
+  const handleExportBackupRegistryExcel = async () => {
+    try {
+      const XLSX = await import('xlsx');
+      const rows = backupRegistry.map((entry, idx) => ({
+        'N°': backupRegistry.length - idx,
+        'Data': entry.dataFormattata,
+        'Giorno': entry.giornoSettimana,
+        'Ora': entry.ora,
+        'Destinazione': entry.destinazione,
+        'File / Riferimento': entry.fileName,
+        'Operatore': entry.operatore,
+        'Dimensione (KB)': entry.dimensioneKb ?? '',
+        'Campioni': entry.campioniCount ?? '',
+        'Preventivi': entry.preventiviCount ?? '',
+        'Clienti': entry.clientiCount ?? '',
+        'Esito': entry.esito,
+        'Note': entry.note || ''
+      }));
+      const ws = XLSX.utils.json_to_sheet(rows);
+      ws['!cols'] = [
+        { wch: 6 },
+        { wch: 12 },
+        { wch: 12 },
+        { wch: 8 },
+        { wch: 28 },
+        { wch: 34 },
+        { wch: 22 },
+        { wch: 14 },
+        { wch: 10 },
+        { wch: 10 },
+        { wch: 10 },
+        { wch: 12 },
+        { wch: 30 }
+      ];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Registro Backup');
+      const todayIso = new Date().toISOString().split('T')[0];
+      XLSX.writeFile(wb, `Registro_Backup_LUPO_2.0_${todayIso}.xlsx`);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Errore durante l’esportazione Excel del registro backup.');
+    }
+  };
+
+  const handlePrintBackupRegistrySheet = () => {
+    const esc = (s: any) =>
+      String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    const rowsHtml =
+      backupRegistry.length > 0
+        ? backupRegistry
+            .map(
+              (entry, idx) => `
+          <tr>
+            <td style="text-align:center;font-family:monospace;font-weight:700;">${backupRegistry.length - idx}</td>
+            <td style="font-family:monospace;font-weight:700;">${esc(entry.dataFormattata)}</td>
+            <td>${esc(entry.giornoSettimana)}</td>
+            <td style="text-align:center;font-family:monospace;">${esc(entry.ora)}</td>
+            <td><strong>${esc(entry.destinazione)}</strong><div style="font-size:9px;color:#475569;font-family:monospace;">${esc(entry.fileName)}</div></td>
+            <td>${esc(entry.operatore)}</td>
+            <td style="font-size:9.5px;color:#334155;">
+              ${entry.campioniCount !== undefined ? `${entry.campioniCount} camp. · ${entry.preventiviCount ?? 0} prev. · ${entry.clientiCount ?? 0} cl.` : '—'}
+              ${entry.dimensioneKb ? `<div style="font-family:monospace;color:#64748b;">${entry.dimensioneKb} KB</div>` : ''}
+            </td>
+            <td style="font-size:9.5px;">${esc(entry.note || entry.esito)}</td>
+          </tr>`
+            )
+            .join('')
+        : `<tr><td colspan="8" style="text-align:center;padding:18px;color:#64748b;">Nessun backup registrato nel foglio storico.</td></tr>`;
+
+    const win = window.open('', '_blank', 'width=1024,height=900,scrollbars=yes');
+    if (!win) return;
+    win.document.open();
+    win.document.write(`<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <title>Registro_Backup_Database_LUPO_2.0</title>
+  <style>
+    @page { size: A4 landscape; margin: 12mm; }
+    body { font-family: Inter, system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; font-size: 10.5px; line-height: 1.35; }
+    .hdr { border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: flex-end; }
+    .badge { display: inline-block; background: #eef2ff; border: 1px solid #c7d2fe; color: #3730a3; padding: 2px 8px; border-radius: 6px; font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; }
+    table { width: 100%; border-collapse: collapse; }
+    th { background: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 8px; text-align: left; text-transform: uppercase; font-size: 9px; letter-spacing: 0.04em; color: #334155; }
+    td { border: 1px solid #cbd5e1; padding: 6px 8px; vertical-align: top; }
+    tr:nth-child(even) td { background: #f8fafc; }
+    .foot { margin-top: 14px; border-top: 1px dashed #cbd5e1; padding-top: 8px; font-size: 9px; color: #475569; display: flex; justify-content: space-between; }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <div>
+      <span class="badge">UNI CEI EN ISO/IEC 17025 §7.11 · Controllo Dati &amp; Salvaguardia</span>
+      <h1 style="margin:5px 0 0;font-size:16px;">Registro Storico dei Backup del Database LIMS (LUPO 2.0)</h1>
+      <div style="font-size:10px;color:#475569;margin-top:2px;">Laboratorio Chimico Merceologico — Agenzia per lo Sviluppo · CCIAA Gran Sasso d'Italia</div>
+    </div>
+    <div style="text-align:right;font-family:monospace;font-size:10px;">
+      <div><strong>Totale backup registrati:</strong> ${backupRegistry.length}</div>
+      <div><strong>Stampato il:</strong> ${new Date().toLocaleString('it-IT')}</div>
+    </div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:4%;text-align:center;">N°</th>
+        <th style="width:10%;">Data</th>
+        <th style="width:10%;">Giorno</th>
+        <th style="width:6%;text-align:center;">Ora</th>
+        <th style="width:26%;">Destinazione &amp; File</th>
+        <th style="width:15%;">Operatore</th>
+        <th style="width:15%;">Consistenza</th>
+        <th style="width:14%;">Esito / Note</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+  <div class="foot">
+    <span>Frequenza prevista: backup settimanale del fine settimana (Venerdì–Domenica)</span>
+    <span>Verifica Responsabile Qualità / Laboratorio: _____________________________</span>
+  </div>
+  <script>
+    var closed = false;
+    function closeMe() { if (closed) return; closed = true; try { window.close(); } catch (e) {} }
+    window.addEventListener('afterprint', function() { setTimeout(closeMe, 150); });
+    window.onload = function() { setTimeout(function() { window.focus(); window.print(); setTimeout(closeMe, 400); }, 200); };
+  </script>
+</body>
+</html>`);
+    win.document.close();
   };
 
   // 1. DOWNLOAD BACKUP SU PC LOCALE (.JSON)
@@ -293,7 +533,7 @@ export function GoogleDriveBackupModal({
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
 
-      recordBackupSuccess('PC Locale (File .JSON)', fileName);
+      recordBackupSuccess('PC Locale (File .JSON)', fileName, blob.size);
       setSuccessMessage(`Backup completo scaricato con successo sul tuo PC: "${fileName}".`);
       addAuditLogEntry(
         currentUserProfileName || selectedOperator || 'Amministratore',
@@ -331,7 +571,7 @@ export function GoogleDriveBackupModal({
         await writable.write(jsonString);
         await writable.close();
 
-        recordBackupSuccess('Cartella PC / Google Drive Desktop', handle.name || fileName);
+        recordBackupSuccess('Cartella PC / Google Drive Desktop', handle.name || fileName, new Blob([jsonString]).size);
         setSuccessMessage(`Backup salvato direttamente nella cartella scelta come "${handle.name || fileName}"!`);
         addAuditLogEntry(
           currentUserProfileName || selectedOperator || 'Amministratore',
@@ -512,7 +752,7 @@ export function GoogleDriveBackupModal({
       }
       await uploadJsonFileToDrive(token, folderId, latestFileName, jsonString, existingLatestId);
 
-      recordBackupSuccess(`Google Drive (/${BACKUP_FOLDER_NAME})`, snapshotFileName);
+      recordBackupSuccess(`Google Drive (/${BACKUP_FOLDER_NAME})`, snapshotFileName, new Blob([jsonString]).size);
       setSuccessMessage(
         `Backup completato su Google Drive nella cartella "${BACKUP_FOLDER_NAME}"! Salvati sia lo snapshot "${snapshotFileName}" sia la copia aggiornata "${latestFileName}".`
       );
@@ -786,6 +1026,25 @@ export function GoogleDriveBackupModal({
           <button
             type="button"
             onClick={() => {
+              setActiveTab('registry');
+              setErrorMessage(null);
+            }}
+            className={`px-4 py-2.5 rounded-t-xl text-xs font-extrabold flex items-center gap-2 transition cursor-pointer border-t border-x ${
+              activeTab === 'registry'
+                ? 'bg-white text-emerald-700 border-slate-200 shadow-2xs'
+                : 'bg-transparent text-slate-600 border-transparent hover:text-slate-900'
+            }`}
+          >
+            <ClipboardList className="h-4 w-4" />
+            <span>3. Registro Backup</span>
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-emerald-100 text-emerald-800">
+              {backupRegistry.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
               setActiveTab('settings');
               setErrorMessage(null);
             }}
@@ -796,7 +1055,7 @@ export function GoogleDriveBackupModal({
             }`}
           >
             <Key className="h-4 w-4" />
-            <span>3. Impostazioni Google Drive</span>
+            <span>4. Impostazioni Google Drive</span>
           </button>
         </div>
 
@@ -1136,7 +1395,230 @@ export function GoogleDriveBackupModal({
             </div>
           )}
 
-          {/* SCHEDA 3: IMPOSTAZIONI GOOGLE DRIVE */}
+          {/* SCHEDA 3: REGISTRO STORICO BACKUP (FOGLIO REGISTRO ISO 17025) */}
+          {activeTab === 'registry' && (() => {
+            const weekendStatus = evaluateWeekendBackupReminder(backupRegistry, lastBackupInfo?.timestampMs);
+            return (
+              <div className="space-y-4">
+                {/* Barra Stato Promemoria Fine Settimana + Azioni Foglio Registro */}
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="font-black text-slate-900 text-sm flex items-center gap-1.5">
+                        <ClipboardList className="h-4 w-4 text-emerald-600" />
+                        Foglio Registro dei Backup del Database
+                      </h4>
+                      {weekendStatus.shouldShowAlert ? (
+                        <span className="px-2 py-0.5 bg-amber-100 text-amber-800 border border-amber-300 rounded-full text-[10px] font-bold">
+                          Backup del fine settimana ({weekendStatus.dayNameIt}) da eseguire
+                        </span>
+                      ) : weekendStatus.isWeekendWindow && weekendStatus.doneInCurrentWeekend ? (
+                        <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-full text-[10px] font-bold">
+                          Backup del fine settimana completato
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="text-[11px] text-slate-600">
+                      Ogni backup su Google Drive o PC viene registrato automaticamente con data, giorno, ora, operatore e consistenza dati. Il registro è sincronizzato anche su Supabase.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setShowManualForm(v => !v)}
+                      className="px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5 text-indigo-600" />
+                      <span>Registra Manuale</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportBackupRegistryExcel}
+                      disabled={backupRegistry.length === 0}
+                      className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
+                      title="Esporta l'intero registro dei backup in formato Excel (.xlsx)"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5" />
+                      <span>Esporta Excel</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handlePrintBackupRegistrySheet}
+                      className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
+                      title="Stampa il foglio registro ufficiale in formato A4 orizzontale"
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                      <span>Stampa Registro A4</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Form Opzionale Registrazione Backup Manuale */}
+                {showManualForm && (
+                  <form
+                    onSubmit={handleAddManualRegistryEntry}
+                    className="bg-indigo-50/60 border border-indigo-200 rounded-2xl p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+                  >
+                    <div className="md:col-span-3">
+                      <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1 flex items-center gap-1">
+                        <Calendar className="h-3 w-3 text-indigo-600" />
+                        Data Backup
+                      </label>
+                      <input
+                        type="date"
+                        value={manualDateIso}
+                        onChange={e => setManualDateIso(e.target.value)}
+                        required
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold text-slate-900"
+                      />
+                    </div>
+                    <div className="md:col-span-4">
+                      <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                        Destinazione / Supporto
+                      </label>
+                      <input
+                        type="text"
+                        value={manualDestination}
+                        onChange={e => setManualDestination(e.target.value)}
+                        placeholder="Es. Chiavetta USB, Hard Disk Esterno, NAS..."
+                        required
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900"
+                      />
+                    </div>
+                    <div className="md:col-span-3">
+                      <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                        Note (Opzionale)
+                      </label>
+                      <input
+                        type="text"
+                        value={manualNote}
+                        onChange={e => setManualNote(e.target.value)}
+                        placeholder="Es. Copia archivio fine settimana"
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                      />
+                    </div>
+                    <div className="md:col-span-2 flex gap-1.5">
+                      <button
+                        type="submit"
+                        className="flex-1 px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold cursor-pointer transition"
+                      >
+                        Salva
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowManualForm(false)}
+                        className="px-2.5 py-2 bg-white border border-slate-300 text-slate-600 rounded-xl text-xs font-bold cursor-pointer hover:bg-slate-50"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {/* Tabella Foglio Registro */}
+                <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+                  <div className="overflow-x-auto max-h-[380px] overflow-y-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="bg-slate-100 text-slate-600 uppercase text-[10px] font-black tracking-wider sticky top-0 z-10 border-b border-slate-200">
+                        <tr>
+                          <th className="py-2.5 px-3 text-center w-10">N°</th>
+                          <th className="py-2.5 px-3">Data &amp; Giorno</th>
+                          <th className="py-2.5 px-3 text-center">Ora</th>
+                          <th className="py-2.5 px-3">Destinazione &amp; File</th>
+                          <th className="py-2.5 px-3">Operatore</th>
+                          <th className="py-2.5 px-3">Consistenza</th>
+                          <th className="py-2.5 px-3">Esito / Note</th>
+                          <th className="py-2.5 px-2 text-center w-10"></th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {backupRegistry.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="py-10 text-center text-slate-400">
+                              <ClipboardList className="h-7 w-7 mx-auto mb-2 text-slate-300" />
+                              <p className="font-bold text-slate-600">Nessun backup ancora registrato</p>
+                              <p className="text-[11px] mt-0.5">
+                                Esegui un backup dalla scheda &ldquo;1. Salva Backup&rdquo; oppure clicca &ldquo;Registra Manuale&rdquo; per iniziare il registro.
+                              </p>
+                            </td>
+                          </tr>
+                        ) : (
+                          backupRegistry.map((entry, idx) => (
+                            <tr key={entry.id} className="hover:bg-slate-50/80 transition">
+                              <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-400">
+                                {backupRegistry.length - idx}
+                              </td>
+                              <td className="py-2.5 px-3 whitespace-nowrap">
+                                <span className="font-mono font-bold text-slate-900 block">
+                                  {entry.dataFormattata}
+                                </span>
+                                <span className="text-[10px] text-slate-500 font-semibold">
+                                  {entry.giornoSettimana}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-mono text-slate-700 font-semibold whitespace-nowrap">
+                                {entry.ora}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <span className="font-bold text-slate-800 block">{entry.destinazione}</span>
+                                <span className="text-[10px] font-mono text-slate-500 block truncate max-w-[230px]" title={entry.fileName}>
+                                  {entry.fileName}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3 font-semibold text-slate-700 whitespace-nowrap">
+                                {entry.operatore}
+                              </td>
+                              <td className="py-2.5 px-3 text-[11px] text-slate-600 whitespace-nowrap">
+                                {entry.campioniCount !== undefined ? (
+                                  <div>
+                                    <span>{entry.campioniCount} camp. · {entry.preventiviCount ?? 0} prev. · {entry.clientiCount ?? 0} cl.</span>
+                                    {entry.dimensioneKb && (
+                                      <span className="block font-mono text-[10px] text-slate-400">{entry.dimensioneKb} KB</span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-slate-400">—</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                    entry.esito === 'Manuale'
+                                      ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  }`}
+                                >
+                                  {entry.esito}
+                                </span>
+                                {entry.note && (
+                                  <span className="block text-[10.5px] text-slate-500 mt-0.5 max-w-[180px] truncate" title={entry.note}>
+                                    {entry.note}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-2 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteRegistryEntry(entry.id)}
+                                  className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                                  title="Elimina questa riga dal registro"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* SCHEDA 4: IMPOSTAZIONI GOOGLE DRIVE */}
           {activeTab === 'settings' && (
             <div className="space-y-4">
               <form onSubmit={handleSaveGoogleSettings} className="space-y-4">

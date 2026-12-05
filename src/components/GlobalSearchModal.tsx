@@ -354,7 +354,7 @@ export function GlobalSearchModal({
         </div>
 
         {/* Filtri rapidi per categoria */}
-        <div className="px-4 py-2 bg-slate-50 border-b border-slate-150 flex items-center gap-1.5 overflow-x-auto">
+        <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveCategory('all')}

@@ -1,5 +1,6 @@
 import { AccettazioneCampione, Prova, Strumento } from '../types';
 import { getTaraturaStatus } from '../components/StrumentazioneSection';
+import { isRdpApprovedForEmission } from './rdpComplianceDt09';
 
 export interface RdpPreEmissionCheckItem {
   id: string;
@@ -116,19 +117,23 @@ export function evaluateRdpPreEmissionChecklist(
     });
   }
 
-  // 3. Firmatari ufficiali (Responsabile di Reparto + Responsabile Tecnico)
+  // 3. Firmatari ufficiali (Responsabile di Reparto + Responsabile Tecnico — obbligatorio per DT-09-DL §7.8.1)
   const hasReparto = Boolean((acc.firmatarioReparto1 || '').trim() || (acc.firmatarioReparto2 || '').trim());
   const hasTecnico = Boolean((acc.firmatarioTecnico || '').trim());
-  if (!hasReparto || !hasTecnico) {
-    const missingSigners = [
-      !hasReparto ? 'Responsabile di Reparto' : null,
-      !hasTecnico ? 'Responsabile Tecnico' : null
-    ].filter(Boolean);
+  if (!hasTecnico) {
+    items.push({
+      id: 'firme',
+      label: 'Firmatari Autorizzati RdP',
+      severity: 'error',
+      detail: `Responsabile Tecnico autorizzato mancante${!hasReparto ? ' (manca anche il Responsabile di Reparto)' : ''}. Obbligatorio per ACCREDIA DT-09-DL.`,
+      isoRef: 'ISO 17025 §7.8.2.1(o) / DT-09-DL'
+    });
+  } else if (!hasReparto) {
     items.push({
       id: 'firme',
       label: 'Firmatari Autorizzati RdP',
       severity: 'warning',
-      detail: `Firmatario mancante: ${missingSigners.join(' e ')}.`,
+      detail: `Firmatario di Reparto non indicato (Tecnico: ${acc.firmatarioTecnico}).`,
       isoRef: 'ISO 17025 §7.8.2.1(o)'
     });
   } else {
@@ -335,6 +340,43 @@ export function evaluateRdpPreEmissionChecklist(
         isoRef: 'ISO 7218 / ISO 14461-2'
       });
     }
+  }
+
+  // 7. Riesame Tecnico & Approvazione Formale all'Emissione (ACCREDIA DT-09-DL / ISO 17025 §7.8.1.1)
+  if (acc.statoRevisione === 'In Bozza') {
+    items.push({
+      id: 'dt09_approvazione',
+      label: 'Riesame & Approvazione (DT-09-DL)',
+      severity: 'error',
+      detail: `Revisione ${String(acc.revisioneCorrente || 1).padStart(2, '0')} in BOZZA: vietato emettere o inviare al cliente prima della verifica Diff e approvazione con PIN.`,
+      isoRef: 'DT-09-DL §7.8.1.1'
+    });
+  } else if (isRdpApprovedForEmission(acc)) {
+    const approver = acc.approvatoDa || acc.firmatarioTecnico || 'Responsabile Tecnico';
+    const frozenDateIt = acc.dataEmissioneRdp ? formatItDate(acc.dataEmissioneRdp) : (acc.dataOraApprovazione || acc.dataRevisione || 'congelata');
+    items.push({
+      id: 'dt09_approvazione',
+      label: 'Riesame & Approvazione (DT-09-DL)',
+      severity: 'ok',
+      detail: `Approvato da ${approver} (Emissione: ${frozenDateIt}${acc.hashIntegritaRdp ? ` · ${acc.hashIntegritaRdp}` : ''}).`,
+      isoRef: 'DT-09-DL §7.8.1.1'
+    });
+  } else if (acc.statoEmissioneRdp === 'Riesaminato' && acc.riesaminatoDa) {
+    items.push({
+      id: 'dt09_approvazione',
+      label: 'Riesame & Approvazione (DT-09-DL)',
+      severity: 'error',
+      detail: `Riesame tecnico completato da ${acc.riesaminatoDa}${acc.dataOraRiesame ? ` il ${acc.dataOraRiesame}` : ''}. In attesa di Approvazione con PIN del Responsabile Tecnico prima dell'emissione.`,
+      isoRef: 'DT-09-DL §7.8.1.1'
+    });
+  } else {
+    items.push({
+      id: 'dt09_approvazione',
+      label: 'Riesame & Approvazione (DT-09-DL)',
+      severity: 'error',
+      detail: 'Riesame tecnico e Approvazione formale con PIN non ancora eseguiti. Emissione e invio al cliente bloccati fino al completamento.',
+      isoRef: 'DT-09-DL §7.8.1.1'
+    });
   }
 
   const errorCount = items.filter(i => i.severity === 'error').length;

@@ -32,6 +32,13 @@ import {
 import { computeRdpDiff } from '../utils/rdpDiff';
 import { evaluateRdpPreEmissionChecklist } from '../utils/rdpPreEmissionCheck';
 import {
+  isRdpApprovedForEmission,
+  getRdpEmissionStage,
+  isSamplingByClient,
+  getEffectiveRdpEmissionDate,
+  computeRdpIntegrityHash
+} from '../utils/rdpComplianceDt09';
+import {
   calculateMicrobiologiaDiluizioni,
   roundIso7218TwoSigFigs,
   formatIso7218Scientific,
@@ -285,8 +292,8 @@ test('8. Checklist Automatica Pre-Emissione RdP (ISO/IEC 17025 §7.8)', () => {
 
   const report = evaluateRdpPreEmissionChecklist(badAcc, sampleProve, []);
   assert.equal(report.isReadyForEmission, false);
-  assert.ok(report.errorCount >= 2, 'Deve rilevare inversione date e strumento con taratura scaduta');
-  assert.ok(report.warningCount >= 2, 'Deve segnalare firmatari mancanti e incertezza mancante su prova accreditata');
+  assert.ok(report.errorCount >= 4, 'Deve rilevare inversione date, firmatario tecnico mancante, strumento scaduto e mancata approvazione DT-09-DL');
+  assert.ok(report.warningCount >= 1, 'Deve segnalare incertezza mancante su prova accreditata');
 });
 
 test('9. Incertezza automatica N/A per esiti < LOQ o qualitativi e ripristino per valori quantitativi', () => {
@@ -486,4 +493,89 @@ test('12. Microbiologia Funzione G² (test di proporzionalità tra diluizioni de
   const g2Item = microChecklist.items.find(i => i.id === 'microbiologia_g2');
   assert.ok(g2Item, 'La checklist pre-emissione deve includere il controllo Funzione G²');
   assert.equal(g2Item?.severity, 'warning');
+});
+
+test('13. ACCREDIA DT-09-DL §7.8.1: blocco emissione su Rev. 00 non approvati, bozze e congelamento data/hash', () => {
+  const baseAcc: AccettazioneCampione = {
+    id: 'a-dt09',
+    codiceAccettazione: 'ACC-2026-0709',
+    dataAccettazione: '2026-12-01',
+    dataInizioProva: '2026-12-02',
+    dataTermineProva: '2026-12-04',
+    descrizioneCampione: 'Acqua Potabile Rete',
+    matrice: 'Acqua',
+    quantitaCampione: '1000 mL',
+    statoInArrivo: 'Idoneo',
+    intestatarioRapportoClienteId: 'c1',
+    destinatarioFatturaClienteId: 'c1',
+    analisiStato: 'Completato',
+    firmatarioReparto1: 'Dott.ssa Rossi',
+    firmatarioTecnico: 'Dott. Verdi',
+    risultatiAnalisi: [
+      { provaId: 'p1', valoreRilevato: '7.2', incertezza: '± 0.1', unitaMisura: 'u pH' }
+    ]
+  };
+
+  // Non ancora riesaminato né approvato -> NON emissibile
+  assert.equal(isRdpApprovedForEmission(baseAcc), false);
+  assert.equal(getRdpEmissionStage(baseAcc), 'in_lavorazione');
+
+  // Solo riesaminato tecnicamente -> ancora NON emissibile fino a PIN Responsabile Tecnico
+  const reviewedAcc: AccettazioneCampione = {
+    ...baseAcc,
+    statoEmissioneRdp: 'Riesaminato',
+    riesaminatoDa: 'Dott.ssa Rossi',
+    dataOraRiesame: '05/12/2026 ore 10:00'
+  };
+  assert.equal(isRdpApprovedForEmission(reviewedAcc), false);
+  assert.equal(getRdpEmissionStage(reviewedAcc), 'riesaminato');
+
+  // Approvato formalmente con data congelata e hash integrità -> EMISSIBILE
+  const approvedAcc: AccettazioneCampione = {
+    ...reviewedAcc,
+    statoEmissioneRdp: 'Approvato',
+    statoRevisione: 'Vigente',
+    isLocked: true,
+    approvatoDa: 'Dott. Verdi',
+    ruoloApprovatore: 'Responsabile Tecnico',
+    dataOraApprovazione: '05/12/2026 ore 10:15',
+    dataEmissioneRdp: '2026-12-05'
+  };
+  const hash1 = computeRdpIntegrityHash(approvedAcc);
+  const hash2 = computeRdpIntegrityHash(approvedAcc);
+  assert.equal(hash1, hash2, 'L’impronta di integrità deve essere deterministica');
+  assert.ok(hash1.startsWith('DT09-'), 'Il codice integrità deve rispettare il formato DT09-...');
+  assert.equal(isRdpApprovedForEmission(approvedAcc), true);
+  assert.equal(getRdpEmissionStage(approvedAcc), 'approvato');
+  assert.equal(getEffectiveRdpEmissionDate(approvedAcc, '2026-12-20'), '2026-12-05', 'La data di emissione congelata non deve cambiare al variare della data di stampa');
+
+  // Alterazione di un risultato -> hash integrità diverso
+  const alteredAcc: AccettazioneCampione = {
+    ...approvedAcc,
+    risultatiAnalisi: [{ provaId: 'p1', valoreRilevato: '7.9', incertezza: '± 0.1', unitaMisura: 'u pH' }]
+  };
+  assert.notEqual(computeRdpIntegrityHash(alteredAcc), hash1);
+
+  // Revisione in Bozza -> tassativamente NON emissibile
+  const draftRevAcc: AccettazioneCampione = {
+    ...approvedAcc,
+    revisioneCorrente: 1,
+    statoRevisione: 'In Bozza',
+    statoEmissioneRdp: 'In Lavorazione',
+    isLocked: false
+  };
+  assert.equal(isRdpApprovedForEmission(draftRevAcc), false);
+  assert.equal(getRdpEmissionStage(draftRevAcc), 'bozza_revisione');
+});
+
+test('14. ACCREDIA DT-09-DL §7.8.2.2: riconoscimento automatico campionamento a cura del Cliente vs Laboratorio', () => {
+  const clientSampled = { campionatoDa: 'A cura del Cliente' } as AccettazioneCampione;
+  const emptySampled = { campionatoDa: '' } as AccettazioneCampione;
+  const labSampled = { campionatoDa: 'Personale del Laboratorio' } as AccettazioneCampione;
+  const agencySampled = { campionatoDa: 'Tecnico Agenzia per lo Sviluppo' } as AccettazioneCampione;
+
+  assert.equal(isSamplingByClient(clientSampled), true);
+  assert.equal(isSamplingByClient(emptySampled), true);
+  assert.equal(isSamplingByClient(labSampled), false);
+  assert.equal(isSamplingByClient(agencySampled), false);
 });

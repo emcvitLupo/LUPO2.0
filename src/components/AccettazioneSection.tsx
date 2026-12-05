@@ -7,7 +7,15 @@ import { evaluateFormula, FORMULA_PRESETS, FormulaPreset } from '../utils/mathLi
 import { QuadernoLaboratorioSubRow } from './QuadernoLaboratorioSubRow';
 import { IdrocarburiTotaliModal, IdrocarburiTotaliApplyData } from './IdrocarburiTotaliModal';
 import { EmailComposerModal } from './EmailComposerModal';
+import { RdpApprovalModal } from './RdpApprovalModal';
 import { evaluateRdpPreEmissionChecklist } from '../utils/rdpPreEmissionCheck';
+import {
+  isRdpApprovedForEmission,
+  getRdpEmissionStage,
+  isSamplingByClient,
+  getEffectiveRdpEmissionDate,
+  CLIENT_SAMPLING_DISCLAIMER_DT09
+} from '../utils/rdpComplianceDt09';
 import { identificaTipoCompostoIdrocarburi, calcolaSommaIdrocarburiTotali, isValueLowerThanLoq, isIdrocarburiSingoloComposto, isIdrocarburiSommaTotale, syncIdrocarburiTotaliResults } from '../utils/idrocarburiTotali';
 import { isAcidiGrassiProva, getAcidiGrassiFrazioniDisplay } from '../utils/acidiGrassi';
 import {
@@ -55,7 +63,8 @@ import {
   Copy,
   RefreshCw,
   Mail,
-  ShieldCheck
+  ShieldCheck,
+  Lock
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -752,7 +761,7 @@ function ArchivioCombobox({
       {isOpen && (
         <div className="absolute z-50 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden max-h-72 flex flex-col animate-in fade-in zoom-in-95 duration-100">
           {/* Intestazione archivio */}
-          <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-150 flex items-center justify-between text-[10px] text-slate-500 font-bold uppercase tracking-wider">
+          <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-[10px] text-slate-500 font-bold uppercase tracking-wider">
             <span>{title} ({options.length})</span>
             {displayValue && !isExactMatch && (
               <span className="text-indigo-700 normal-case font-bold">Nuova voce non salvata</span>
@@ -761,7 +770,7 @@ function ArchivioCombobox({
 
           {/* Salvataggio Rapido del Testo Digitato */}
           {displayValue.trim() && !isExactMatch && (
-            <div className="p-1.5 bg-indigo-50/80 border-b border-indigo-150">
+            <div className="p-1.5 bg-indigo-50/80 border-b border-indigo-200">
               <button
                 type="button"
                 onClick={handleSaveCurrentValue}
@@ -983,6 +992,9 @@ interface AccettazioneSectionProps {
   onGoToAreeSpecialistiche?: (sampleId: string, module?: 'nutrizionale' | 'rifiuti', fromLabel?: string) => void;
   onGoToFatturazione?: (query: string, fromLabel?: string) => void;
   onStartRevisionBozza?: (accettazioneId: string, motivo: string, tipologia: string, operatore: string) => void;
+  onCompleteTechnicalReview?: (accettazioneId: string, revisore: string, ruoloRevisore: string, noteRiesame: string) => void;
+  onApproveOriginalRdp?: (accettazioneId: string, approvatore: string, ruoloApprovatore: string, dataEmissioneIso: string) => void;
+  currentUser?: string;
   onOpenDiffModal?: (accId: string) => void;
   pendingPrintRdpAccId?: string | null;
   onClearPendingPrintRdpAccId?: () => void;
@@ -1012,6 +1024,9 @@ export function AccettazioneSection({
   onGoToAreeSpecialistiche,
   onGoToFatturazione,
   onStartRevisionBozza,
+  onCompleteTechnicalReview,
+  onApproveOriginalRdp,
+  currentUser,
   onOpenDiffModal,
   pendingPrintRdpAccId,
   onClearPendingPrintRdpAccId
@@ -1033,6 +1048,7 @@ export function AccettazioneSection({
   const [previewVerbaleAcc, setPreviewVerbaleAcc] = useState<AccettazioneCampione | null>(null);
   const [showPreEmissionPanel, setShowPreEmissionPanel] = useState<boolean>(true);
   const [emailRdpAcc, setEmailRdpAcc] = useState<AccettazioneCampione | null>(null);
+  const [approvalModalAccId, setApprovalModalAccId] = useState<string | null>(null);
 
   // Stati per avvio rapido Revisione Controllata RdP (ISO/IEC 17025 §7.8.8) direttamente dalla scheda campione
   const [revModalAcc, setRevModalAcc] = useState<AccettazioneCampione | null>(null);
@@ -1048,21 +1064,24 @@ export function AccettazioneSection({
     setAppliedFeedbackMsg(null);
   };
 
-  // Apertura diretta Anteprima Stampa RdP su richiesta dalla modale Diff Revisioni
+  // Apertura diretta Anteprima Stampa RdP su richiesta dalla modale Diff Revisioni o Approvazione DT-09-DL
   useEffect(() => {
     if (!pendingPrintRdpAccId) return;
     const found = accettazioni.find(a => a.id === pendingPrintRdpAccId);
     if (found) {
-      const firstRepar = found.firmatarioReparto1 || getDepartmentSigners(operators)[0]?.nome || 'Dott.ssa S. Bianchi';
-      const techSign = found.firmatarioTecnico || getTechnicalSigners(operators)[0]?.nome || 'Dott. Chim. F. Lupo';
-      setPreviewReportAcc({
-        ...found,
-        firmatarioReparto1: found.firmatarioReparto1 || firstRepar,
-        firmatarioTecnico: found.firmatarioTecnico || techSign,
-      });
+      setPreviewReportAcc(found);
     }
     onClearPendingPrintRdpAccId?.();
-  }, [pendingPrintRdpAccId, accettazioni, operators]);
+  }, [pendingPrintRdpAccId, accettazioni]);
+
+  // Mantiene sincronizzata l'anteprima RdP aperta se il campione viene approvato/aggiornato
+  useEffect(() => {
+    if (!previewReportAcc) return;
+    const live = accettazioni.find(a => a.id === previewReportAcc.id);
+    if (live && live !== previewReportAcc) {
+      setPreviewReportAcc(live);
+    }
+  }, [accettazioni, previewReportAcc]);
   const [activeCalcRowId, setActiveCalcRowId] = useState<string | null>(null);
   const [openQuadernoRowId, setOpenQuadernoRowId] = useState<string | null>(null);
   const [openRepeatabilityRowId, setOpenRepeatabilityRowId] = useState<string | null>(null);
@@ -2119,6 +2138,12 @@ export function AccettazioneSection({
   };
 
   const handleOpenEdit = (acc: AccettazioneCampione) => {
+    if (acc.isLocked && acc.statoRevisione !== 'In Bozza') {
+      alert(
+        `🔒 Rapporto di Prova ${acc.codiceAccettazione} bloccato dopo approvazione ufficiale (ACCREDIA DT-09-DL / ISO/IEC 17025 §7.8.1).\n\nPer apportare modifiche è obbligatorio aprire una Revisione Controllata (§7.8.8) tramite il pulsante "Revisiona RdP".`
+      );
+      return;
+    }
     const todayStr = new Date().toISOString().split('T')[0];
     const in7Days = new Date();
     in7Days.setDate(in7Days.getDate() + 7);
@@ -2669,12 +2694,18 @@ export function AccettazioneSection({
 
   // Cambio di stato con auditing e controllo password per i campioni LIMS
   const handleToggleAccStatus = (accId: string, field: 'analisiStato' | 'statoInArrivo', currentStatus: string) => {
+    const foundAcc = accettazioni.find(a => a.id === accId);
+    if (foundAcc?.isLocked && foundAcc.statoRevisione !== 'In Bozza') {
+      alert(
+        `🔒 Rapporto di Prova ${foundAcc.codiceAccettazione} bloccato dopo approvazione ufficiale (ACCREDIA DT-09-DL).\n\nPer modificare lo stato o i dati è necessario aprire una Revisione Controllata (§7.8.8) tramite "Revisiona RdP".`
+      );
+      return;
+    }
     setTracingAccId(accId);
     setTracingAccField(field);
     setTracingSelectedAccStatus(currentStatus);
     setTracingAccPassword('');
     setTracingAccError(null);
-    const foundAcc = accettazioni.find(a => a.id === accId);
     setTracingGiustificazione(foundAcc?.giustificazioneNonIdoneita || '');
     
     const knownOperators = operators && operators.length > 0 
@@ -3004,6 +3035,11 @@ export function AccettazioneSection({
   };
 
   const handleStartEditResults = (acc: AccettazioneCampione) => {
+    if (acc.isLocked && acc.statoRevisione !== 'In Bozza') {
+      setExpandedId(acc.id);
+      setEditingResultsAccId(null);
+      return;
+    }
     const resolved = getResolvedProveForAccettazione(acc);
     const initialTemp: Record<string, Partial<RisultatoProva>> = {};
     const assocPrev = preventivi.find(prev => prev.id === acc.preventivoAssociatoId);
@@ -3417,7 +3453,7 @@ export function AccettazioneSection({
                 <FileText className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="font-extrabold text-lg text-slate-850">
+                <h3 className="font-extrabold text-lg text-slate-900">
                   Registro Accettazione Campioni
                 </h3>
                 <p className="text-xs text-slate-400">Archivio chimico-merceologico dei campioni in arrivo, reportistica e flussi amministrativi</p>
@@ -3458,7 +3494,7 @@ export function AccettazioneSection({
                   key={tab.id}
                   type="button"
                   onClick={() => setSelectedStatoFiltro(tab.id as any)}
-                  className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold transition flex items-center gap-1.5 cursor-pointer shadow-3xs ${
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold transition flex items-center gap-1.5 cursor-pointer shadow-2xs ${
                     isActive
                       ? tab.activeClass
                       : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
@@ -3477,17 +3513,17 @@ export function AccettazioneSection({
 
           {/* Riquadri Statistiche Rapide */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white p-4 rounded-xl border border-slate-150 shadow-2xs flex justify-between items-center">
+            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex justify-between items-center">
               <div>
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Registrati</span>
-                <span className="text-xl font-extrabold text-slate-850 block mt-1">{statTotale} Campioni</span>
+                <span className="text-xl font-extrabold text-slate-900 block mt-1">{statTotale} Campioni</span>
               </div>
               <div className="p-2 bg-slate-50 text-slate-500 rounded-lg border border-slate-100">
                 <Tag className="h-4 w-4" />
               </div>
             </div>
 
-            <div className="bg-white p-4 rounded-xl border border-slate-150 shadow-2xs flex justify-between items-center">
+            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex justify-between items-center">
               <div>
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Idonei</span>
                 <span className="text-xl font-extrabold text-emerald-600 block mt-1">{statIdoneo} Campioni</span>
@@ -3497,20 +3533,20 @@ export function AccettazioneSection({
               </div>
             </div>
 
-            <div className="bg-white p-4 rounded-xl border border-slate-150 shadow-2xs flex justify-between items-center">
+            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex justify-between items-center">
               <div>
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Non Idonei</span>
                 <span className="text-xl font-extrabold text-rose-600 block mt-1">{statNonIdoneo} Campioni</span>
               </div>
-              <div className="p-2 bg-red-50 text-red-650 rounded-lg border border-red-100/50">
+              <div className="p-2 bg-red-50 text-red-600 rounded-lg border border-red-100/50">
                 <X className="h-4 w-4" />
               </div>
             </div>
 
-            <div className="bg-white p-4 rounded-xl border border-slate-150 shadow-2xs flex justify-between items-center">
+            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex justify-between items-center">
               <div>
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Con Riserva</span>
-                <span className="text-xl font-extrabold text-amber-650 block mt-1">{statRiserva} Campioni</span>
+                <span className="text-xl font-extrabold text-amber-600 block mt-1">{statRiserva} Campioni</span>
               </div>
               <div className="p-2 bg-amber-50 text-amber-600 rounded-lg border border-amber-100/50">
                 <AlertTriangle className="h-4 w-4" />
@@ -3519,7 +3555,7 @@ export function AccettazioneSection({
           </div>
 
           {/* Sezione Filtri e Ricerca */}
-          <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-3xs space-y-3">
+          <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-2xs space-y-3">
             {/* Barra Stato Contatori Progressivi Annuali RdP (Verifica immediata reset a #0001 per il nuovo anno) */}
             <div className="flex flex-wrap items-center gap-2 pb-2.5 border-b border-slate-100">
               <span className="text-[10px] font-black uppercase text-slate-500 tracking-wider">
@@ -3632,7 +3668,7 @@ export function AccettazioneSection({
 
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="font-extrabold text-lg text-slate-850">
+                <h3 className="font-extrabold text-lg text-slate-900">
                   Scheda Campione <span className="text-indigo-600 font-mono">#{activeAcc.codiceAccettazione}</span>
                 </h3>
                 <span className={`px-2.5 py-0.5 border rounded-md text-[10px] font-extrabold ${
@@ -3664,7 +3700,7 @@ export function AccettazioneSection({
             <button
               type="button"
               onClick={() => handleSaveResults(activeAcc)}
-              className="bg-emerald-650 hover:bg-emerald-700 text-white rounded-lg px-4 py-2 text-xs font-black uppercase tracking-wide flex items-center gap-1.5 transition shadow cursor-pointer active:scale-95"
+              className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-2 text-xs font-black uppercase tracking-wide flex items-center gap-1.5 transition shadow cursor-pointer active:scale-95"
             >
               <Save className="h-4 w-4" /> Salva Risultati
             </button>
@@ -3707,7 +3743,7 @@ export function AccettazioneSection({
                     <span className="text-[11px] font-black text-indigo-950 uppercase tracking-wider flex items-center gap-1.5">
                       🔢 Numerazione Rapporto di Prova (Reset Annuale Automatico a #0001)
                     </span>
-                    <span className="text-[10px] bg-white text-indigo-800 border border-indigo-200 px-2.5 py-0.5 rounded-full font-mono font-bold shadow-3xs">
+                    <span className="text-[10px] bg-white text-indigo-800 border border-indigo-200 px-2.5 py-0.5 rounded-full font-mono font-bold shadow-2xs">
                       {(() => {
                         const sInfo = getSampleCounterInfo(dataAccettazione, editingAcc?.id);
                         return sInfo.maxExisting === 0
@@ -3724,7 +3760,7 @@ export function AccettazioneSection({
                         setCustomCodiceAccettazione(recalc);
                         setIsCodiceAccettazioneManual(editingAcc ? true : false);
                       }}
-                      className="px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 transition cursor-pointer shadow-3xs"
+                      className="px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 transition cursor-pointer shadow-2xs"
                       title="Ricalcola il prossimo numero progressivo disponibile in base all'anno della Data di Ricevimento/Accettazione"
                     >
                       🔄 Ricalcola da Anno Data Ricevimento ({dataAccettazione ? dataAccettazione.substring(0, 4) : new Date().getFullYear()})
@@ -3740,7 +3776,7 @@ export function AccettazioneSection({
                           setCustomCodiceAccettazione(editingAcc ? (customCodiceAccettazione || editingAcc.codiceAccettazione) : generateSuggestedCode(dataAccettazione));
                         }
                       }}
-                      className="px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white transition cursor-pointer shadow-3xs"
+                      className="px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white transition cursor-pointer shadow-2xs"
                     >
                       {isCodiceAccettazioneManual ? '🔒 Blocca Automatico' : '✏️ Modifica Codice Manualmente'}
                     </button>
@@ -3879,7 +3915,7 @@ export function AccettazioneSection({
                     value={giustificazioneNonIdoneita}
                     onChange={(e) => setGiustificazioneNonIdoneita(e.target.value)}
                     placeholder="Esempio: Flacone pervenuto lesionato; sigillo di sicurezza rimosso; temperatura fuori soglia (+12.4°C); etc..."
-                    className="w-full text-xs font-semibold p-3 bg-white border border-rose-200 focus:border-rose-500 focus:ring-1 focus:ring-rose-500 rounded-lg outline-none placeholder-slate-400 text-slate-850 leading-normal"
+                    className="w-full text-xs font-semibold p-3 bg-white border border-rose-200 focus:border-rose-500 focus:ring-1 focus:ring-rose-500 rounded-lg outline-none placeholder-slate-400 text-slate-900 leading-normal"
                   />
                 </div>
               )}
@@ -4264,7 +4300,7 @@ export function AccettazioneSection({
                                         />
                                         <span className="text-xs font-bold text-purple-900 flex items-center gap-1.5 flex-wrap">
                                           {item.gruppo && item.gruppo !== 'Generale' && (
-                                            <span className="text-[9px] bg-purple-200 text-purple-900 font-extrabold px-1.5 py-0.5 rounded tracking-wide uppercase shadow-3xs">
+                                            <span className="text-[9px] bg-purple-200 text-purple-900 font-extrabold px-1.5 py-0.5 rounded tracking-wide uppercase shadow-2xs">
                                               {item.gruppo}
                                             </span>
                                           )}
@@ -4295,7 +4331,7 @@ export function AccettazioneSection({
 
                                 {/* Prove Singole */}
                                 {assocPrev.proveSelezionate?.length > 0 && (
-                                  <div className="border border-slate-150 rounded-md p-2">
+                                  <div className="border border-slate-200 rounded-md p-2">
                                     <div className="text-[10px] font-bold text-slate-500 mb-2 pb-1 border-b border-slate-100 uppercase tracking-wider">Prove Singole</div>
                                     <div className="space-y-1.5">
                                       {assocPrev.proveSelezionate.map(item => {
@@ -4408,7 +4444,7 @@ export function AccettazioneSection({
                               <button
                                 type="button"
                                 onClick={() => onViewPreventivo(preventivoId)}
-                                className="px-2.5 py-1 bg-white hover:bg-emerald-100/70 text-emerald-800 border border-emerald-300 rounded-lg text-[10.5px] font-bold transition flex items-center gap-1.5 cursor-pointer shadow-3xs"
+                                className="px-2.5 py-1 bg-white hover:bg-emerald-100/70 text-emerald-800 border border-emerald-300 rounded-lg text-[10.5px] font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
                                 title="Apri questo preventivo nel modulo Preventivi per visualizzarlo o creare una revisione/integrazione per nuove prove emerse"
                               >
                                 <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
@@ -4423,7 +4459,7 @@ export function AccettazioneSection({
                 ) : (
                   /* CASO 2 & 3: Accettazione Diretta da Listino (Senza Preventivo) o Uso Interno / Ring Test */
                   <div className="space-y-3">
-                    <div className="border border-slate-250 rounded-xl overflow-hidden bg-white shadow-2xs">
+                    <div className="border border-slate-300 rounded-xl overflow-hidden bg-white shadow-2xs">
                       <div className={`p-3 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
                         modalitaAccettazione === 'uso_interno'
                           ? 'bg-cyan-50/70 border-cyan-200'
@@ -4478,14 +4514,14 @@ export function AccettazioneSection({
                             value={directTestsSearch}
                             onChange={(e) => setDirectTestsSearch(e.target.value)}
                             placeholder="Cerca prova per nome, metodo (es. UNI, ISO, pH, acidità) o pacchetto..."
-                            className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-250 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                            className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
                           />
                         </div>
                         <div>
                           <select
                             value={directTestsCategoryFilter}
                             onChange={(e) => setDirectTestsCategoryFilter(e.target.value)}
-                            className="w-full px-2.5 py-1.5 bg-white border border-slate-250 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                            className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                           >
                             <option value="Tutte">Tutte le categorie ({prove.length} prove)</option>
                             {Array.from(new Set([
@@ -4500,7 +4536,7 @@ export function AccettazioneSection({
 
                       {/* Riepilogo Pillole Prove Selezionate */}
                       {proveSelezionateDaPreventivo && proveSelezionateDaPreventivo.length > 0 && (
-                        <div className="p-2.5 bg-emerald-50/50 border-b border-emerald-150 flex flex-wrap items-center gap-1.5">
+                        <div className="p-2.5 bg-emerald-50/50 border-b border-emerald-200 flex flex-wrap items-center gap-1.5">
                           <span className="text-[10px] font-extrabold uppercase text-emerald-800 mr-1">
                             Selezionate ({proveSelezionateDaPreventivo.length}):
                           </span>
@@ -4510,7 +4546,7 @@ export function AccettazioneSection({
                             return (
                               <span
                                 key={pid}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 bg-white border border-emerald-300 text-emerald-900 rounded-md text-[10px] font-bold shadow-3xs"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 bg-white border border-emerald-300 text-emerald-900 rounded-md text-[10px] font-bold shadow-2xs"
                               >
                                 <span>{pObj.nome}</span>
                                 <button
@@ -4640,7 +4676,7 @@ export function AccettazioneSection({
                                           className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer transition ${
                                             isChecked
                                               ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950 font-semibold'
-                                              : 'bg-white border-slate-150 hover:border-slate-300 text-slate-700'
+                                              : 'bg-white border-slate-200 hover:border-slate-300 text-slate-700'
                                           }`}
                                         >
                                           <div className="flex items-center gap-2 min-w-0">
@@ -4729,7 +4765,7 @@ export function AccettazioneSection({
               </div>
 
               {/* Dettagli Avanzati per il Rapporto di Prova e Tracciabilità LIMS (Richiesta Utente) */}
-              <div className="bg-indigo-50/40 p-5 rounded-xl border border-indigo-150 space-y-6">
+              <div className="bg-indigo-50/40 p-5 rounded-xl border border-indigo-200 space-y-6">
                 <div className="flex items-center gap-2 pb-2 border-b border-indigo-100">
                   <div className="p-1.5 bg-indigo-100 text-indigo-700 rounded-lg shadow-2xs">
                     <Sparkles className="h-4 w-4" />
@@ -4741,7 +4777,7 @@ export function AccettazioneSection({
                 </div>
 
                 {/* SOTTO-SEZIONE 1: CAMPIONAMENTO E PRELIEVO */}
-                <div className="space-y-3 bg-white p-4 rounded-xl border border-slate-150 shadow-3xs">
+                <div className="space-y-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
                   <span className="text-[10px] font-black text-indigo-850 tracking-wider uppercase block border-b border-slate-100 pb-1">
                     📋 1. Dati del Campionamento e Prelievo
                   </span>
@@ -4843,7 +4879,7 @@ export function AccettazioneSection({
                         placeholder="es: 08:30"
                         value={oraPrelievo}
                         onChange={(e) => setOraPrelievo(e.target.value)}
-                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500 font-medium text-slate-850"
+                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500 font-medium text-slate-900"
                       />
                     </div>
 
@@ -4886,7 +4922,7 @@ export function AccettazioneSection({
                 </div>
 
                 {/* SOTTO-SEZIONE 2: TRASPORTO, CONSERVAZIONE, RICEVIMENTO */}
-                <div className="space-y-3 bg-white p-4 rounded-xl border border-slate-150 shadow-3xs">
+                <div className="space-y-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
                   <span className="text-[10px] font-black text-indigo-850 tracking-wider uppercase block border-b border-slate-100 pb-1">
                     🚚 2. Logistica, Trasporto e Conservazione
                   </span>
@@ -5035,7 +5071,7 @@ export function AccettazioneSection({
                 </div>
 
                 {/* SOTTO-SEZIONE 3: IDENTIFICAZIONE CAMPIONE E CERTIFICAZIONE */}
-                <div className="space-y-3 bg-white p-4 rounded-xl border border-slate-150 shadow-3xs">
+                <div className="space-y-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
                   <span className="text-[10px] font-black text-indigo-850 tracking-wider uppercase block border-b border-slate-100 pb-1">
                     🏷️ 3. Identificazione Campione e Confezionamento
                   </span>
@@ -5131,7 +5167,7 @@ export function AccettazioneSection({
                     type="date"
                     value={consegna}
                     onChange={(e) => setConsegna(e.target.value)}
-                    className="w-full px-3 py-2 border border-rose-200/60 rounded-lg text-xs bg-rose-50/20 text-rose-950 font-bold focus:outline-none focus:ring-1 focus:ring-rose-400 shadow-3xs"
+                    className="w-full px-3 py-2 border border-rose-200/60 rounded-lg text-xs bg-rose-50/20 text-rose-950 font-bold focus:outline-none focus:ring-1 focus:ring-rose-400 shadow-2xs"
                   />
                   <p className="text-[10px] text-rose-700/90 font-semibold mt-1 flex items-center gap-1">
                     <span>📌</span>
@@ -5178,7 +5214,7 @@ export function AccettazioneSection({
                           setOperatorRuolo(getOperatorQualificationLabel(foundOp));
                         }
                       }}
-                      className="w-full px-3 py-2 bg-indigo-400 border-indigo-400 hover:bg-indigo-500 hover:border-indigo-500 text-white rounded-lg text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-amber-400 cursor-pointer"
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 hover:border-slate-500 text-white rounded-lg text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-400 cursor-pointer transition"
                     >
                       {operators && operators.length > 0 ? (
                         operators.filter(op => op.attivo !== false).map(op => (
@@ -5205,7 +5241,7 @@ export function AccettazioneSection({
                     <select
                       value={operatorRuolo}
                       onChange={(e) => setOperatorRuolo(e.target.value)}
-                      className="w-full px-3 py-2 bg-indigo-400 border-indigo-400 hover:bg-indigo-500 hover:border-indigo-500 text-white rounded-lg text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-amber-400 cursor-pointer"
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 hover:border-slate-500 text-white rounded-lg text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-400 cursor-pointer transition"
                     >
                       {(() => {
                         const foundOp = (operators || []).find(o => o.nome === operator);
@@ -5248,7 +5284,7 @@ export function AccettazioneSection({
                         setFormError(null);
                       }}
                       placeholder="Inserisci la password di firma dell'operatore selezionato"
-                      className="w-full px-3 py-2 bg-indigo-400 border-indigo-400 hover:bg-indigo-500 hover:border-indigo-500 text-white rounded-lg text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-amber-400"
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 hover:border-slate-500 text-white placeholder-slate-400 rounded-lg text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-400 transition"
                       required
                     />
                   </div>
@@ -5393,61 +5429,146 @@ export function AccettazioneSection({
                   })();
 
                   let alertStyle = '';
-                  let alertBadge = null;
                   if (deliveryStatus === 'ritardo') {
-                    alertStyle = 'border-l-4 border-l-rose-500 bg-rose-50/15 hover:bg-rose-50/20';
-                    alertBadge = (
-                      <span className="px-2 py-0.5 bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-extrabold uppercase tracking-wider rounded-md animate-pulse shrink-0 flex items-center gap-1 shadow-3xs" title={countdownText}>
-                        {countdownText}
-                      </span>
-                    );
+                    alertStyle = 'border-l-4 border-l-rose-500';
                   } else if (deliveryStatus === 'avvicina') {
-                    alertStyle = 'border-l-4 border-l-amber-500 bg-amber-50/15 hover:bg-amber-50/20';
-                    alertBadge = (
-                      <span className="px-2 py-0.5 bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-extrabold uppercase tracking-wider rounded-md shrink-0 flex items-center gap-1 shadow-3xs" title={countdownText}>
-                        {countdownText}
-                      </span>
-                    );
+                    alertStyle = 'border-l-4 border-l-amber-400';
                   }
+
+                  const dt09StageCard = getRdpEmissionStage(acc);
+                  const isApprovedCard = dt09StageCard === 'approvato';
+                  const needsRev00Approval = acc.analisiStato === 'Completato' && (acc.revisioneCorrente || 0) === 0 && !isApprovedCard;
 
                   return (
                     <div 
                       key={acc.id} 
                       id={`acc-row-${acc.id}`}
-                      className={`bg-white border rounded-xl shadow-xs transition-all duration-300 ${
-                        isExpanded ? 'border-slate-300 ring-1 ring-slate-100 shadow-sm' : 'border-slate-200 hover:border-slate-300'
+                      className={`bg-white border rounded-xl shadow-2xs transition-colors duration-200 ${
+                        isExpanded ? 'border-indigo-300 ring-1 ring-indigo-100 shadow-sm' : 'border-slate-200 hover:border-slate-300'
                       } ${alertStyle}`}
                     >
-                      {/* BARRA SUPERIORE ORDINATA: RIGA 1 (DATI & DATE) + RIGA 2 (BARRA AZIONI DEDICATA) */}
+                      {/* BARRA SUPERIORE PULITA: IDENTITÀ & STATI CHIAVE + RIGA AZIONI GERARCHICA */}
                       <div className="p-4 sm:p-5 flex flex-col gap-3">
-                        {/* RIGA 1: Codice ACC, Badge di Stato, Descrizione Campione e Date */}
+                        {/* RIGA 1: Identità campione, metadati sobri e stati semantici */}
                         <div className="flex flex-col lg:flex-row justify-between items-start gap-3">
-                          {/* Codice, Badge e Descrizione */}
-                          <div className="flex-1 min-w-0 space-y-2">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="px-2.5 py-1 bg-slate-900 text-white font-mono text-[10px] font-black rounded-lg uppercase tracking-wider">
+                          {/* Sinistra: Codice, Titolo e Metadati in riga unica pulita */}
+                          <div className="flex-1 min-w-0 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="px-2 py-0.5 bg-slate-900 text-white font-mono text-[11px] font-bold rounded-md tracking-tight">
                                 {acc.codiceAccettazione}
                               </span>
                               {(acc.revisioneCorrente || 0) > 0 && (
                                 <span
-                                  className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border ${
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
                                     acc.statoRevisione === 'In Bozza'
-                                      ? 'bg-amber-100 text-amber-900 border-amber-300 animate-pulse'
-                                      : 'bg-purple-100 text-purple-900 border-purple-300'
+                                      ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                      : 'bg-purple-50 text-purple-800 border-purple-200'
                                   }`}
                                   title={`Rapporto di Prova in Revisione ${String(acc.revisioneCorrente).padStart(2, '0')} (${acc.statoRevisione || 'Vigente'})`}
                                 >
                                   Rev. {String(acc.revisioneCorrente).padStart(2, '0')} · {acc.statoRevisione || 'Vigente'}
                                 </span>
                               )}
-                              <span className="px-2 py-0.5 bg-slate-100 border border-slate-200 text-slate-600 rounded-md text-[10px] font-extrabold uppercase">
-                                🏷️ {acc.matrice}
-                              </span>
-                              {acc.quantitaCampione && (
-                                <span className="px-2 py-0.5 bg-slate-50 border border-slate-200 text-slate-500 rounded-md text-[10px] font-bold">
-                                  📦 {acc.quantitaCampione}
+
+                              {/* Stato Analisi (cliccabile per cambio rapido) */}
+                              <button
+                                onClick={() => handleToggleAccStatus(acc.id, 'analisiStato', acc.analisiStato)}
+                                className={`px-2 py-0.5 border rounded-md text-[10.5px] font-bold transition hover:opacity-85 cursor-pointer inline-flex items-center gap-1 ${analisiBadge}`}
+                                title="Clicca per modificare lo stato dell'analisi"
+                              >
+                                <span>{acc.analisiStato}</span>
+                              </button>
+
+                              {/* Badge Stato Conformità ACCREDIA DT-09-DL (§7.8.1) */}
+                              {isApprovedCard ? (
+                                <span
+                                  className="px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-md text-[10.5px] font-bold inline-flex items-center gap-1"
+                                  title={`RdP approvato e bloccato (ACCREDIA DT-09-DL)${acc.approvatoDa ? ` da ${acc.approvatoDa}` : ''}${acc.dataEmissioneRdp ? ` · Data emissione congelata: ${acc.dataEmissioneRdp.split('-').reverse().join('/')}` : ''}${acc.hashIntegritaRdp ? ` · Hash: ${acc.hashIntegritaRdp}` : ''}`}
+                                >
+                                  <Lock className="h-3 w-3 text-emerald-600" />
+                                  <span>Approvato</span>
                                 </span>
+                              ) : dt09StageCard === 'bozza_revisione' ? (
+                                <span
+                                  className="px-2 py-0.5 bg-rose-50 text-rose-800 border border-rose-200 rounded-md text-[10.5px] font-bold inline-flex items-center gap-1"
+                                  title="ACCREDIA DT-09-DL §7.8.1.1: revisione in bozza non emissibile finché non viene verificato il Diff e convalidato con PIN"
+                                >
+                                  <span>Bozza Rev. {String(acc.revisioneCorrente || 1).padStart(2, '0')}</span>
+                                </span>
+                              ) : dt09StageCard === 'riesaminato' ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setApprovalModalAccId(acc.id);
+                                  }}
+                                  className="px-2 py-0.5 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-md text-[10.5px] font-bold transition cursor-pointer inline-flex items-center gap-1"
+                                  title={`Riesame tecnico completato da ${acc.riesaminatoDa || 'Revisore'}${acc.dataOraRiesame ? ` il ${acc.dataOraRiesame}` : ''}. Clicca per completare l'Approvazione Finale con PIN (DT-09-DL).`}
+                                >
+                                  <span>Riesaminato · Attesa firma</span>
+                                </button>
+                              ) : acc.analisiStato === 'Completato' ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setApprovalModalAccId(acc.id);
+                                  }}
+                                  className="px-2 py-0.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-md text-[10.5px] font-bold transition cursor-pointer inline-flex items-center gap-1"
+                                  title="ACCREDIA DT-09-DL §7.8.1.1: completa Riesame Tecnico e Approvazione con PIN prima di emettere o inviare l'RdP"
+                                >
+                                  <span>Da approvare</span>
+                                </button>
+                              ) : null}
+
+                              {/* Stato Invio RdP (solo quando già inviato o pronto da inviare dopo approvazione) */}
+                              {acc.rdpInviatoIl ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (!isApprovedCard) {
+                                      alert('⛔ ACCREDIA DT-09-DL §7.8.1.1: questo RdP non risulta attualmente approvato (es. revisione in bozza). Completa l’approvazione con PIN prima di inviare un nuovo documento al cliente.');
+                                      return;
+                                    }
+                                    setEmailRdpAcc(acc);
+                                  }}
+                                  className="px-2 py-0.5 bg-slate-50 hover:bg-emerald-50 text-emerald-700 border border-slate-200 hover:border-emerald-200 rounded-md text-[10.5px] font-semibold transition cursor-pointer inline-flex items-center gap-1"
+                                  title={`RdP trasmesso il ${acc.rdpInviatoIl.split('-').reverse().join('/')}${acc.rdpInviatoCanale ? ` via ${acc.rdpInviatoCanale}` : ''}${acc.rdpInviatoDestinatario ? ` a ${acc.rdpInviatoDestinatario}` : ''}. Clicca per aprire Email/PEC.`}
+                                >
+                                  <Mail className="h-3 w-3" />
+                                  <span>Inviato {acc.rdpInviatoIl.split('-').reverse().join('/')}</span>
+                                </button>
+                              ) : isApprovedCard ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setEmailRdpAcc(acc);
+                                  }}
+                                  className="px-2 py-0.5 bg-white hover:bg-amber-50 text-amber-800 border border-amber-200 rounded-md text-[10.5px] font-semibold transition cursor-pointer inline-flex items-center gap-1"
+                                  title="RdP approvato e pronto per la trasmissione. Clicca per preparare Email/PEC e registrare l'invio."
+                                >
+                                  <Mail className="h-3 w-3 text-amber-600" />
+                                  <span>Da inviare</span>
+                                </button>
+                              ) : null}
+                            </div>
+
+                            <h4 className="font-bold text-slate-900 text-sm md:text-[15px] leading-snug">
+                              {acc.descrizioneCampione}
+                            </h4>
+
+                            {/* Riga metadati pulita senza pillole o emoji ridondanti */}
+                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500">
+                              <span className="font-semibold text-slate-700">{acc.matrice}</span>
+                              {acc.quantitaCampione && (
+                                <>
+                                  <span className="text-slate-300">·</span>
+                                  <span>{acc.quantitaCampione}</span>
+                                </>
                               )}
+                              <span className="text-slate-300">·</span>
                               {acc.preventivoAssociatoId ? (
                                 <button
                                   type="button"
@@ -5455,114 +5576,66 @@ export function AccettazioneSection({
                                     e.stopPropagation();
                                     onViewPreventivo?.(acc.preventivoAssociatoId!);
                                   }}
-                                  className="px-2 py-0.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-md text-[10px] font-black transition cursor-pointer flex items-center gap-1 shadow-3xs"
-                                  title={`Preventivo collegato: ${assocPrev ? assocPrev.codice : acc.preventivoAssociatoId}. Clicca per visualizzare, revisionare o integrare nuove prove.`}
+                                  className="text-indigo-700 hover:underline font-semibold cursor-pointer inline-flex items-center gap-1"
+                                  title={`Preventivo collegato: ${assocPrev ? assocPrev.codice : acc.preventivoAssociatoId}. Clicca per aprirlo.`}
                                 >
-                                  <FileSpreadsheet className="h-3 w-3 text-amber-600" />
-                                  <span>{assocPrev ? assocPrev.codice : 'Prev. Collegato'}</span>
+                                  <FileSpreadsheet className="h-3 w-3" />
+                                  <span>{assocPrev ? assocPrev.codice : 'Preventivo'}</span>
                                 </button>
                               ) : acc.modalitaAccettazione === 'uso_interno' ? (
-                                <span
-                                  className="px-2 py-0.5 bg-cyan-50 text-cyan-800 border border-cyan-200 rounded-md text-[10px] font-black flex items-center gap-1 shadow-3xs"
-                                  title="Campione ad Uso Interno / Ring Test / Controllo Qualità (Non Fatturabile)"
-                                >
-                                  🔬 Uso Interno / QC
+                                <span className="text-slate-600 font-medium" title="Campione ad Uso Interno / Ring Test / Controllo Qualità">
+                                  Uso Interno / QC
                                 </span>
                               ) : (
-                                <span
-                                  className="px-2 py-0.5 bg-indigo-50 text-indigo-800 border border-indigo-200 rounded-md text-[10px] font-black flex items-center gap-1 shadow-3xs"
-                                  title="Accettazione Diretta da Listino (Senza Preventivo). Puoi collegare un preventivo in qualsiasi momento cliccando su Modifica."
-                                >
-                                  🏷️ Da Listino (Senza Prev.)
+                                <span className="text-slate-500" title="Accettazione Diretta da Listino">
+                                  Da listino
                                 </span>
                               )}
-                              {/* Stato Idoneità Arrivo - Clickable per modifica rapida con password */}
+                              <span className="text-slate-300">·</span>
                               <button
+                                type="button"
                                 onClick={() => handleToggleAccStatus(acc.id, 'statoInArrivo', acc.statoInArrivo)}
-                                className={`px-2.5 py-0.5 border rounded-md text-[10px] font-extrabold transition hover:opacity-80 active:scale-95 cursor-pointer flex items-center gap-1.5 ${idoneitaBadge}`}
-                                title="Clicca per modificare lo stato in arrivo"
+                                className={`cursor-pointer hover:underline font-medium ${
+                                  acc.statoInArrivo === 'Non Idoneo'
+                                    ? 'text-rose-700 font-bold'
+                                    : acc.statoInArrivo === 'Accettato con Riserva'
+                                      ? 'text-amber-700 font-semibold'
+                                      : 'text-slate-500'
+                                }`}
+                                title="Clicca per modificare l'idoneità in arrivo"
                               >
-                                📦 Arrivo: {acc.statoInArrivo} ⚙️
+                                Arrivo: {acc.statoInArrivo}
                               </button>
-
-                              {/* Stato Analisi - Clickable per cambio rapido con password */}
-                              <button
-                                onClick={() => handleToggleAccStatus(acc.id, 'analisiStato', acc.analisiStato)}
-                                className={`px-2.5 py-0.5 border rounded-md text-[10px] font-extrabold transition hover:bg-indigo-500 hover:text-white active:scale-95 cursor-pointer flex items-center gap-1.5 ${analisiBadge}`}
-                                title="Clicca per modificare lo stato dell'analisi"
-                              >
-                                🧪 Stato: {acc.analisiStato} ⚙️
-                              </button>
-
-                              {/* Badge Tracciamento Invio RdP al Cliente */}
-                              {acc.rdpInviatoIl ? (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setEmailRdpAcc(acc);
-                                  }}
-                                  className="px-2 py-0.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-250 rounded-md text-[10px] font-extrabold transition cursor-pointer flex items-center gap-1"
-                                  title={`RdP trasmesso il ${acc.rdpInviatoIl.split('-').reverse().join('/')}${acc.rdpInviatoCanale ? ` via ${acc.rdpInviatoCanale}` : ''}${acc.rdpInviatoDestinatario ? ` a ${acc.rdpInviatoDestinatario}` : ''}. Clicca per aprire la finestra Email/PEC.`}
-                                >
-                                  <span>📨 Inviato il {acc.rdpInviatoIl.split('-').reverse().join('/')}</span>
-                                  {acc.rdpInviatoCanale && (
-                                    <span className="text-[9px] font-black uppercase bg-emerald-100 px-1 rounded">
-                                      {acc.rdpInviatoCanale}
-                                    </span>
-                                  )}
-                                </button>
-                              ) : acc.analisiStato === 'Completato' ? (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setEmailRdpAcc(acc);
-                                  }}
-                                  className="px-2 py-0.5 bg-amber-50 hover:bg-amber-100 text-amber-850 border border-amber-300 rounded-md text-[10px] font-extrabold transition cursor-pointer flex items-center gap-1"
-                                  title="RdP completato ma non ancora registrato come inviato. Clicca per preparare Email/PEC e segnarlo come inviato."
-                                >
-                                  <span>✉️ Da inviare</span>
-                                </button>
-                              ) : null}
-                            </div>
-
-                            <div>
-                              <h4 className="font-extrabold text-slate-850 text-sm md:text-base leading-snug">
-                                {acc.descrizioneCampione}
-                              </h4>
                             </div>
                           </div>
 
-                          {/* Informazioni Crono a destra */}
-                          <div className="text-left lg:text-right font-mono text-[10px] text-slate-400 space-y-0.5 shrink-0 bg-slate-50/80 border border-slate-150 rounded-lg px-2.5 py-1.5">
-                            <div className="flex lg:justify-end items-center gap-1">
-                              <Calendar className="h-3 w-3" />
-                              <span>Arrivo: {acc.dataAccettazione}</span>
+                          {/* Informazioni Crono a destra (pulite e senza lampeggi) */}
+                          <div className="text-left lg:text-right font-mono text-[11px] text-slate-500 space-y-0.5 shrink-0 bg-slate-50/70 border border-slate-200/80 rounded-lg px-3 py-1.5">
+                            <div className="flex lg:justify-end items-center gap-1.5">
+                              <Calendar className="h-3 w-3 text-slate-400" />
+                              <span>Arrivo {acc.dataAccettazione}</span>
                             </div>
                             {acc.consegnaPrevista && (
                               <div className="flex flex-col lg:items-end gap-0.5">
-                                <div className="flex lg:justify-end items-center gap-1">
-                                  <Clock className="h-3 w-3" />
+                                <div className="flex lg:justify-end items-center gap-1.5">
+                                  <Clock className="h-3 w-3 text-slate-400" />
                                   <span className={
                                     deliveryStatus === 'ritardo' 
-                                      ? 'text-rose-600 font-black animate-pulse'
+                                      ? 'text-rose-700 font-bold'
                                       : deliveryStatus === 'avvicina' 
-                                      ? 'text-amber-650 font-black'
-                                      : 'text-slate-500 font-bold'
+                                      ? 'text-amber-700 font-bold'
+                                      : 'text-slate-600 font-medium'
                                   }>
-                                    Resoconto: {acc.consegnaPrevista}
+                                    Consegna {acc.consegnaPrevista}
                                   </span>
                                 </div>
-                                {countdownText && (
-                                  <span className={`text-[9px] font-bold uppercase tracking-wider ${
+                                {countdownText && (deliveryStatus === 'ritardo' || deliveryStatus === 'avvicina') && (
+                                  <span className={`text-[10px] font-bold ${
                                     deliveryStatus === 'ritardo' 
-                                      ? 'text-rose-700 animate-pulse font-black' 
-                                      : deliveryStatus === 'avvicina' 
-                                      ? 'text-amber-700 font-extrabold' 
-                                      : 'text-slate-500'
+                                      ? 'text-rose-700' 
+                                      : 'text-amber-700'
                                   }`}>
-                                    {countdownText}
+                                    {countdownText.replace(/^[⚠️⏰⏳]+\s*/, '')}
                                   </span>
                                 )}
                               </div>
@@ -5570,19 +5643,18 @@ export function AccettazioneSection({
                           </div>
                         </div>
 
-                        {/* RIGA 2: Barra Azioni & Icone ben distribuita sotto ACC. Anno-nnn */}
+                        {/* RIGA 2: Barra Azioni con gerarchia pulita (1 azione primaria + azioni secondarie neutre) */}
                         <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                          {/* Gruppo Sinistro: Azioni principali sul Rapporto di Prova e Revisioni */}
+                          {/* Gruppo Sinistro: Flusso operativo sul Rapporto di Prova */}
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {/* Tasto Redigi Rapporto & Dettagli / Torna all'Elenco */}
                             {activeAcc ? (
                               <button
                                 type="button"
                                 onClick={handleCloseReportAndReturnToList}
-                                className="h-8 px-3 bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200 hover:text-slate-900 rounded-lg transition-all flex items-center gap-1.5 text-[11px] font-black cursor-pointer shadow-3xs active:scale-95"
+                                className="h-8 px-3 bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200 hover:text-slate-900 rounded-lg transition flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
                                 title="Torna all'elenco generale dei campioni accettati"
                               >
-                                <ArrowLeft className="h-3.5 w-3.5 text-slate-700" />
+                                <ArrowLeft className="h-3.5 w-3.5" />
                                 <span>Torna all&apos;Elenco</span>
                               </button>
                             ) : (
@@ -5592,46 +5664,67 @@ export function AccettazioneSection({
                                   setExpandedId(acc.id);
                                   handleStartEditResults(acc);
                                 }}
-                                className="h-8 px-3 bg-indigo-50 border border-indigo-200 text-indigo-750 hover:bg-indigo-100 hover:text-indigo-900 rounded-lg transition-all flex items-center gap-1.5 text-[11px] font-black cursor-pointer shadow-3xs hover:shadow active:scale-95"
-                                title="Apri la scheda autonoma del campione per redigere il rapporto di prova e compilare i dettagli"
+                                className={`h-8 px-3 rounded-lg transition flex items-center gap-1.5 text-xs font-semibold cursor-pointer ${
+                                  !isApprovedCard && !needsRev00Approval
+                                    ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs'
+                                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                                }`}
+                                title="Apri la scheda del campione per compilare o consultare risultati e dettagli"
                               >
-                                <FileText className="h-3.5 w-3.5 text-indigo-600" />
-                                <span>Redigi Rapporto &amp; Dettagli</span>
+                                <FileText className="h-3.5 w-3.5" />
+                                <span>{isApprovedCard ? 'Apri Scheda' : 'Redigi Rapporto'}</span>
                               </button>
                             )}
 
-                            {/* Tasto Diretto Stampa RdP */}
+                            {/* Azione Primaria quando pronto per Riesame & Approvazione DT-09-DL */}
+                            {needsRev00Approval && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setApprovalModalAccId(acc.id);
+                                }}
+                                className="h-8 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-2xs"
+                                title="Avvia il Riesame Tecnico e l'Approvazione con PIN per autorizzare l'emissione ufficiale dell'RdP (ACCREDIA DT-09-DL)"
+                              >
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                                <span>{acc.statoEmissioneRdp === 'Riesaminato' ? 'Approva RdP (PIN)' : 'Riesame & Approva'}</span>
+                              </button>
+                            )}
+
+                            {/* Tasto Stampa RdP (primario solo se approvato, altrimenti secondario neutro Anteprima Interna) */}
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                const firstRepar = acc.firmatarioReparto1 || getDepartmentSigners(operators)[0]?.nome || 'Dott.ssa S. Bianchi';
-                                const techSign = acc.firmatarioTecnico || getTechnicalSigners(operators)[0]?.nome || 'Dott. Chim. F. Lupo';
-                                
-                                setPreviewReportAcc({
-                                  ...acc,
-                                  firmatarioReparto1: acc.firmatarioReparto1 || firstRepar,
-                                  firmatarioTecnico: acc.firmatarioTecnico || techSign,
-                                });
+                                setPreviewReportAcc(acc);
                               }}
-                              className="h-8 px-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wide shadow-3xs"
-                              title="Visualizza e stampa subito il Rapporto di Prova (RdP)"
+                              className={`h-8 px-3 rounded-lg transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold ${
+                                isApprovedCard
+                                  ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs'
+                                  : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200'
+                              }`}
+                              title={
+                                isApprovedCard
+                                  ? 'Visualizza e stampa il Rapporto di Prova (RdP) ufficialmente approvato'
+                                  : 'Anteprima interna a schermo (stampa definitiva e invio bloccati fino a Riesame e Approvazione DT-09-DL)'
+                              }
                             >
-                              <Printer className="h-3.5 w-3.5 text-indigo-100" />
-                              <span>Stampa RdP</span>
+                              <Printer className="h-3.5 w-3.5" />
+                              <span>{isApprovedCard ? 'Stampa RdP' : 'Anteprima Interna'}</span>
                             </button>
 
-                            {/* Tasto Verbale di Accettazione & Etichetta Campione */}
+                            {/* Tasto Verbale di Accettazione & Etichetta */}
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setPreviewVerbaleAcc(acc);
                               }}
-                              className="h-8 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-750 border border-slate-250 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wide shadow-3xs"
+                              className="h-8 px-2.5 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg transition cursor-pointer flex items-center gap-1.5 text-xs font-medium"
                               title="Stampa Verbale di Accettazione Campione (MPG 07) ed Etichetta / Cartellino identificativo"
                             >
-                              <Tag className="h-3.5 w-3.5 text-slate-600" />
-                              <span>Verbale / Etichetta</span>
+                              <Tag className="h-3.5 w-3.5 text-slate-400" />
+                              <span>Verbale</span>
                             </button>
 
                             {/* Tasti Revisione Controllata RdP (ISO/IEC 17025 §7.8.8) */}
@@ -5648,11 +5741,11 @@ export function AccettazioneSection({
                                   setRevTipologia('Rettifica errore materiale / analitico');
                                   setRevOperatore(preferredOp?.nome || (operators || [])[0]?.nome || '');
                                 }}
-                                className="h-8 px-2.5 bg-amber-50 hover:bg-amber-100 text-amber-850 border border-amber-250 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wide"
+                                className="h-8 px-2.5 bg-white hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-200 hover:border-amber-200 rounded-lg transition cursor-pointer flex items-center gap-1.5 text-xs font-medium"
                                 title="Avvia una nuova Revisione Controllata del Rapporto di Prova (ISO/IEC 17025 §7.8.8)"
                               >
-                                <RefreshCw className="h-3.5 w-3.5 text-amber-700" />
-                                <span>Revisiona RdP</span>
+                                <RefreshCw className="h-3.5 w-3.5 text-amber-600" />
+                                <span>Revisiona</span>
                               </button>
                             )}
 
@@ -5663,10 +5756,10 @@ export function AccettazioneSection({
                                   e.stopPropagation();
                                   onOpenDiffModal(acc.id);
                                 }}
-                                className={`h-8 px-2.5 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wide border ${
+                                className={`h-8 px-2.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold border ${
                                   acc.statoRevisione === 'In Bozza'
-                                    ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-600 shadow-xs'
-                                    : 'bg-purple-50 hover:bg-purple-100 text-purple-800 border-purple-250'
+                                    ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-600 shadow-2xs'
+                                    : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
                                 }`}
                                 title="Confronta le modifiche (Diff Side-by-Side) e approva/emetti la revisione del RdP"
                               >
@@ -5676,9 +5769,8 @@ export function AccettazioneSection({
                             )}
                           </div>
 
-                          {/* Gruppo Destro: Collegamenti Rapidi e Icone Utilità */}
+                          {/* Gruppo Destro: Collegamenti Rapidi sobri e Gestione Scheda */}
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {/* Tasto Aree Specialistiche (Etichetta Nutrizionale / Rifiuti) */}
                             {onGoToAreeSpecialistiche && (
                               <button
                                 type="button"
@@ -5686,15 +5778,14 @@ export function AccettazioneSection({
                                   e.stopPropagation();
                                   onGoToAreeSpecialistiche(acc.id, undefined, `Campione ${acc.codiceAccettazione}`);
                                 }}
-                                className="h-8 px-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 text-[10px] font-bold"
+                                className="h-8 px-2.5 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg transition cursor-pointer flex items-center gap-1 text-xs font-medium"
                                 title="Apri questo campione nelle Aree Specialistiche (Etichetta Nutrizionale / Classificazione Rifiuti)"
                               >
-                                <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
+                                <Sparkles className="h-3.5 w-3.5 text-slate-400" />
                                 <span>Aree Spec.</span>
                               </button>
                             )}
 
-                            {/* Tasto Fatturazione Collegata */}
                             {onGoToFatturazione && (
                               <button
                                 type="button"
@@ -5702,10 +5793,10 @@ export function AccettazioneSection({
                                   e.stopPropagation();
                                   onGoToFatturazione(acc.codiceAccettazione, `Campione ${acc.codiceAccettazione}`);
                                 }}
-                                className="h-8 px-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 text-[10px] font-bold"
+                                className="h-8 px-2.5 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg transition cursor-pointer flex items-center gap-1 text-xs font-medium"
                                 title="Vai alla pratica contabile di fatturazione per questo campione"
                               >
-                                <CreditCard className="h-3.5 w-3.5 text-amber-600" />
+                                <CreditCard className="h-3.5 w-3.5 text-slate-400" />
                                 <span>Fattura</span>
                               </button>
                             )}
@@ -5729,14 +5820,33 @@ export function AccettazioneSection({
 
                               <button
                                 onClick={() => handleOpenEdit(acc)}
-                                className="h-7 px-2 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors cursor-pointer flex items-center gap-1 text-[10px] font-bold"
-                                title="Modifica scheda accettazione"
+                                className={`h-7 px-2 rounded-md transition-colors cursor-pointer flex items-center gap-1 text-[10px] font-bold ${
+                                  acc.isLocked && acc.statoRevisione !== 'In Bozza'
+                                    ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                                    : 'text-slate-600 hover:text-blue-600 hover:bg-blue-50'
+                                }`}
+                                title={
+                                  acc.isLocked && acc.statoRevisione !== 'In Bozza'
+                                    ? 'RdP bloccato dopo approvazione (ACCREDIA DT-09-DL): apri una Revisione Controllata (§7.8.8) per modificare'
+                                    : 'Modifica scheda accettazione'
+                                }
                               >
-                                <Pencil className="h-3.5 w-3.5" />
-                                <span className="hidden sm:inline">Modifica</span>
+                                {acc.isLocked && acc.statoRevisione !== 'In Bozza' ? (
+                                  <Lock className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Pencil className="h-3.5 w-3.5" />
+                                )}
+                                <span className="hidden sm:inline">{acc.isLocked && acc.statoRevisione !== 'In Bozza' ? 'Bloccato' : 'Modifica'}</span>
                               </button>
 
-                              {deletingId === acc.id ? (
+                              {acc.isLocked && acc.statoRevisione !== 'In Bozza' ? (
+                                <span
+                                  className="h-7 w-7 flex items-center justify-center text-slate-300 cursor-not-allowed"
+                                  title="Impossibile eliminare un RdP già approvato e bloccato (ISO/IEC 17025 / DT-09-DL)"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </span>
+                              ) : deletingId === acc.id ? (
                                 <div className="flex items-center gap-1 bg-red-50 px-1.5 py-0.5 rounded-md border border-red-200 animate-fadeIn text-[10px] font-bold">
                                   <span className="text-red-700">Eliminare?</span>
                                   <button
@@ -5758,7 +5868,7 @@ export function AccettazioneSection({
                               ) : (
                                 <button
                                   onClick={() => setDeletingId(acc.id)}
-                                  className="h-7 w-7 flex items-center justify-center text-slate-500 hover:text-red-650 hover:bg-red-50 rounded-md transition-colors cursor-pointer"
+                                  className="h-7 w-7 flex items-center justify-center text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors cursor-pointer"
                                   title="Cancella accettazione"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
@@ -5777,9 +5887,9 @@ export function AccettazioneSection({
                           {/* Righe Informative Tecniche */}
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs pt-3">
 
-                            <div className="bg-white p-3 rounded-lg border border-slate-150 shadow-3xs space-y-1">
+                            <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs space-y-1">
                               <span className="text-[10px] font-bold text-slate-400 block uppercase tracking-wider">Flussi Amministrativi</span>
-                              <div className="space-y-1 text-slate-650">
+                              <div className="space-y-1 text-slate-700">
                                 <p className="flex items-center gap-1 flex-wrap">
                                   <Building className="h-3 w-3 text-blue-500 shrink-0" />
                                   <span>
@@ -5820,7 +5930,7 @@ export function AccettazioneSection({
                               </div>
                             </div>
 
-                            <div className="bg-white p-3 rounded-lg border border-slate-150 shadow-3xs space-y-1">
+                            <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs space-y-1">
                               <span className="text-[10px] font-bold text-slate-400 block uppercase tracking-wider">Riferimento Preventivo / Modalità</span>
                               {assocPrev ? (
                                 <div className="text-slate-600 font-mono space-y-0.5">
@@ -5886,8 +5996,8 @@ export function AccettazioneSection({
 
                           {/* Sezione dettagliata del Preventivo Collegato se esiste */}
                           {assocPrev && (
-                            <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-3xs space-y-2">
-                              <h5 className="text-[10px] font-semibold text-slate-450 tracking-wider uppercase flex items-center justify-between gap-1.5">
+                            <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-2xs space-y-2">
+                              <h5 className="text-[10px] font-semibold text-slate-500 tracking-wider uppercase flex items-center justify-between gap-1.5">
                                 <span className="flex items-center gap-1.5">
                                   <FileSpreadsheet className="h-3.5 w-3.5 text-amber-500" />
                                   Dettaglio Offerta Economica collegata ({assocPrev.codice})
@@ -5928,7 +6038,7 @@ export function AccettazioneSection({
                           {/* Note di laboratorio */}
                           {acc.noteLab && (
                             <div className="bg-slate-100/60 p-3 rounded-lg border border-slate-200 text-xs">
-                              <span className="text-[10px] font-bold text-slate-450 block uppercase tracking-wider mb-1">Prescrizioni e Segnalazioni tecniche</span>
+                              <span className="text-[10px] font-bold text-slate-500 block uppercase tracking-wider mb-1">Prescrizioni e Segnalazioni tecniche</span>
                               <p className="text-slate-600 leading-relaxed italic font-medium">
                                 &quot;{acc.noteLab}&quot;
                               </p>
@@ -5948,16 +6058,16 @@ export function AccettazioneSection({
                             {acc.statoHistory && acc.statoHistory.length > 0 ? (
                               <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
                                 {acc.statoHistory.map((h, hIdx) => (
-                                  <div key={hIdx} className="text-[11px] flex flex-col justify-between p-3 bg-white border border-slate-150 rounded-lg shadow-3xs space-y-1.5">
+                                  <div key={hIdx} className="text-[11px] flex flex-col justify-between p-3 bg-white border border-slate-200 rounded-lg shadow-2xs space-y-1.5">
                                     <div className="flex justify-between items-start gap-1">
-                                      <span className="text-slate-450 font-mono text-[9px] font-bold shrink-0">{h.dataOra}</span>
+                                      <span className="text-slate-500 font-mono text-[9px] font-bold shrink-0">{h.dataOra}</span>
                                       <span className={`px-1.5 py-0.2 rounded text-[9px] font-black tracking-tighter uppercase shrink-0 ${
                                         h.campoModificato === 'analisiStato' ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
                                       }`}>
                                         {h.campoModificato === 'analisiStato' ? 'Stato Analisi' : 'Stato In Arrivo'}
                                       </span>
                                     </div>
-                                    <div className="text-[11px] flex flex-wrap items-center gap-x-1 font-medium text-slate-650">
+                                    <div className="text-[11px] flex flex-wrap items-center gap-x-1 font-medium text-slate-700">
                                       <span className="text-slate-440 font-extrabold text-[10px] line-through">{h.statoPrecedente || 'Iniziale'}</span>
                                       <span className="text-slate-400 font-bold">&rarr;</span>
                                       <span className={`px-1.5 rounded text-[10px] font-bold ${
@@ -5967,7 +6077,7 @@ export function AccettazioneSection({
                                       }`}>{h.statoNuovo}</span>
                                     </div>
                                     <div className="text-[10px] text-slate-400 border-t border-slate-100 pt-1">
-                                      Eseguito da: <strong className="text-slate-750 font-bold">{h.operatore}</strong>
+                                      Eseguito da: <strong className="text-slate-700 font-bold">{h.operatore}</strong>
                                     </div>
                                   </div>
                                 ))}
@@ -6038,7 +6148,7 @@ export function AccettazioneSection({
                                         </button>
                                         <button
                                           onClick={() => handleSaveResults(acc, 'completato')}
-                                          className="bg-emerald-650 hover:bg-emerald-700 text-white rounded-lg px-3.5 py-2 text-xs font-black uppercase tracking-wide flex items-center gap-1.5 transition shadow cursor-pointer shrink-0"
+                                          className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3.5 py-2 text-xs font-black uppercase tracking-wide flex items-center gap-1.5 transition shadow cursor-pointer shrink-0"
                                           title="Salva i risultati e imposta il campione come 'Completato'"
                                         >
                                           <CheckCircle2 className="h-4 w-4" /> Salva e Completa Analisi
@@ -6078,7 +6188,7 @@ export function AccettazioneSection({
                                             handleSaveResults(acc);
                                             setAppliedFeedbackMsg(null);
                                           }}
-                                          className="bg-emerald-650 hover:bg-emerald-700 text-white rounded-lg px-3 py-1.5 text-xs font-black uppercase tracking-wide flex items-center gap-1.5 transition shadow cursor-pointer"
+                                          className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-1.5 text-xs font-black uppercase tracking-wide flex items-center gap-1.5 transition shadow cursor-pointer"
                                           title="Salva immediatamente i risultati nel Rapporto di Prova"
                                         >
                                           <Save className="h-3.5 w-3.5" /> Salva Ora nel RdP
@@ -6096,10 +6206,10 @@ export function AccettazioneSection({
                                   )}
 
                                   {/* TABELLA O COMPILATORE INLINE */}
-                                  <div className="overflow-x-auto bg-white rounded-xl border border-slate-200 shadow-3xs">
+                                  <div className="overflow-x-auto bg-white rounded-xl border border-slate-200 shadow-2xs">
                                     <table className="w-full text-left text-xs border-collapse">
                                       <thead>
-                                        <tr className="bg-slate-50 text-slate-450 uppercase text-[9px] font-black tracking-wider border-b border-slate-200">
+                                        <tr className="bg-slate-50 text-slate-500 uppercase text-[9px] font-black tracking-wider border-b border-slate-200">
                                           <th className="p-3">Analisi / Metodo</th>
                                           <th className="p-3 min-w-[270px]">Risultato</th>
                                           <th className="p-3 w-32">Incertezza</th>
@@ -6131,7 +6241,7 @@ export function AccettazioneSection({
                                                       </span>
                                                     )}
                                                   </div>
-                                                  <div className="text-[10px] text-slate-450 font-mono mt-0.5 flex flex-wrap items-center gap-1.5">
+                                                  <div className="text-[10px] text-slate-500 font-mono mt-0.5 flex flex-wrap items-center gap-1.5">
                                                     <span>{p.metodoAnalitico || 'Metodo Interno'}</span>
                                                     {p.limiteQuantificazione && (
                                                       <span className="text-[9px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.2 font-sans font-bold" title="Limite di Quantificazione">
@@ -6171,13 +6281,13 @@ export function AccettazioneSection({
                                                           return syncIdrocarburiTotaliResults(updated, resolvedProve, p.id);
                                                         });
                                                       }}
-                                                      className={`min-w-[70px] flex-1 bg-white border rounded px-2 py-1 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-850 transition-all ${appliedFeedbackMsg?.rowId === p.id ? 'border-indigo-500 ring-2 ring-indigo-200 bg-indigo-50/40 text-indigo-950 font-bold' : 'border-slate-200'}`}
+                                                      className={`min-w-[70px] flex-1 bg-white border rounded px-2 py-1 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900 transition-all ${appliedFeedbackMsg?.rowId === p.id ? 'border-indigo-500 ring-2 ring-indigo-200 bg-indigo-50/40 text-indigo-950 font-bold' : 'border-slate-200'}`}
                                                     />
                                                    {(!isIdrocarburiSingoloComposto(p) && (isIdrocarburiSommaTotale(p) || p.tipoMetodoCalcolo === 'idrocarburi_totali' || (p.nome || '').toLowerCase().includes('idrocarbur') || (p.nome || '').toLowerCase().includes('trialometan') || (p.nome || '').toLowerCase().includes('thm') || (p.formulaCalcolo || '').toLowerCase().includes('loq/2') || (p.formulaCalcolo || '').toLowerCase().includes('bf + cf'))) && (
                                                      <button
                                                        type="button"
                                                        onClick={() => setIdrocarburiModalProva(p)}
-                                                       className="px-2.5 py-1 rounded-lg border border-teal-600 bg-teal-600 hover:bg-teal-700 text-white shadow-3xs text-xs font-bold flex items-center gap-1.5 shrink-0 whitespace-nowrap transition cursor-pointer"
+                                                       className="px-2.5 py-1 rounded-lg border border-teal-600 bg-teal-600 hover:bg-teal-700 text-white shadow-2xs text-xs font-bold flex items-center gap-1.5 shrink-0 whitespace-nowrap transition cursor-pointer"
                                                        title="🧪 Assistente Calcolo Idrocarburi Totali (Somma Bromoformio + Cloroformio + Bromodiclorometano + Dibromoclorometano con regola LOQ/2 e somma incertezze)"
                                                      >
                                                        <FlaskConical className="h-3.5 w-3.5 shrink-0 text-white" />
@@ -6188,7 +6298,7 @@ export function AccettazioneSection({
                                                     <button
                                                       type="button"
                                                       onClick={() => setOpenQuadernoRowId(openQuadernoRowId === p.id ? null : p.id)}
-                                                       className={openQuadernoRowId === p.id ? "px-1.5 py-1.5 rounded-lg border flex items-center justify-center transition cursor-pointer shrink-0 bg-indigo-600 border-indigo-600 text-white shadow-3xs" : "px-1.5 py-1.5 rounded-lg border flex items-center justify-center transition cursor-pointer shrink-0 bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800 shadow-3xs"}
+                                                       className={openQuadernoRowId === p.id ? "px-1.5 py-1.5 rounded-lg border flex items-center justify-center transition cursor-pointer shrink-0 bg-indigo-600 border-indigo-600 text-white shadow-2xs" : "px-1.5 py-1.5 rounded-lg border flex items-center justify-center transition cursor-pointer shrink-0 bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800 shadow-2xs"}
                                                       title={openQuadernoRowId === p.id ? "Chiudi Quaderno di Laboratorio" : "📒 Quaderno di Laboratorio: inserisci le variabili per il calcolo"}
                                                     >
                                                       <BookOpen className="h-3.5 w-3.5" />
@@ -6199,8 +6309,8 @@ export function AccettazioneSection({
                                                     onClick={() => setOpenRepeatabilityRowId(openRepeatabilityRowId === p.id ? null : p.id)}
                                                     className={`px-1.5 py-1.5 rounded-lg border flex items-center justify-center transition cursor-pointer shrink-0 ${
                                                       openRepeatabilityRowId === p.id 
-                                                        ? 'bg-orange-600 border-orange-600 text-white shadow-3xs' 
-                                                        : 'bg-orange-50 hover:bg-orange-100 border-orange-200 text-orange-800 shadow-3xs'
+                                                        ? 'bg-orange-600 border-orange-600 text-white shadow-2xs' 
+                                                        : 'bg-orange-50 hover:bg-orange-100 border-orange-200 text-orange-800 shadow-2xs'
                                                     }`}
                                                     title="🔄 Gestisci Prove di Ripetibilità / Determinazioni Multiple dei Tecnici"
                                                   >
@@ -6224,8 +6334,8 @@ export function AccettazioneSection({
                                                     }}
                                                     className={`px-2 py-1.5 rounded-lg border flex items-center gap-1 text-[10px] font-extrabold transition cursor-pointer shrink-0 whitespace-nowrap ${
                                                       currentVal.eseguitaAllEsterno
-                                                        ? 'bg-purple-600 border-purple-700 text-white shadow-3xs'
-                                                        : 'bg-purple-50 hover:bg-purple-100 border-purple-200 text-purple-800 shadow-3xs'
+                                                        ? 'bg-purple-600 border-purple-700 text-white shadow-2xs'
+                                                        : 'bg-purple-50 hover:bg-purple-100 border-purple-200 text-purple-800 shadow-2xs'
                                                     }`}
                                                     title="Contrassegna questa singola prova come eseguita presso laboratorio esterno (es. guasto strumento) con nota collegata sul Rapporto di Prova"
                                                   >
@@ -6430,12 +6540,12 @@ export function AccettazioneSection({
                                                           </div>
                                                         </div>
 
-                                                        <div className="bg-slate-50 border border-slate-150 p-2 rounded-lg text-[10px] text-slate-500 leading-normal">
+                                                        <div className="bg-slate-50 border border-slate-200 p-2 rounded-lg text-[10px] text-slate-500 leading-normal">
                                                           <span className="font-bold text-slate-600 block">Calcolo UNI EN ISO 17025:</span>
                                                            <code className="font-mono text-indigo-700 font-bold block mt-0.5">U = k × RSD% × Risultato</code>
                                                          </div>
 
-                                                         <div className="border-t border-slate-150 pt-2 pb-1 space-y-1 mt-2 text-left">
+                                                         <div className="border-t border-slate-200 pt-2 pb-1 space-y-1 mt-2 text-left">
                                                            <label className="text-[9px] font-black text-indigo-950 uppercase tracking-widest block mb-0.5">
                                                              Incertezza % Desiderata Diretta (U %)
                                                            </label>
@@ -6521,7 +6631,7 @@ export function AccettazioneSection({
                                                       ...prev,
                                                       [p.id]: { ...prev[p.id], dataAnalisi: e.target.value }
                                                     }))}
-                                                    className="w-full bg-white border border-slate-200 rounded px-2 py-1 text-xs font-mono text-slate-650 focus:outline-none focus:ring-1 focus:ring-slate-850"
+                                                    className="w-full bg-white border border-slate-200 rounded px-2 py-1 text-xs font-mono text-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-900"
                                                   />
                                                   <select
                                                     value={currentVal.operatore || p.tecnicoEsecutore || (operators || []).filter(op => op.attivo !== false)[0]?.nome || ''}
@@ -6688,14 +6798,14 @@ export function AccettazioneSection({
                                                 return (
                                                   <tr className="bg-amber-50/20 border-b border-orange-100/50">
                                                     <td colSpan={6} className="px-3 pb-3 pt-1">
-                                                      <div className="bg-orange-50/20 rounded-xl border border-orange-200/85 p-4 shadow-3xs max-w-4xl space-y-3.5 text-left">
+                                                      <div className="bg-orange-50/20 rounded-xl border border-orange-200/85 p-4 shadow-2xs max-w-4xl space-y-3.5 text-left">
                                                         <div className="flex items-center justify-between pb-1.5 border-b border-orange-100/60">
                                                           <div className="flex items-center gap-2">
                                                             <span className="p-1 px-1.5 bg-orange-100 text-orange-750 rounded-md">
                                                               <Repeat className="h-4 w-4" />
                                                             </span>
                                                             <div>
-                                                              <span className="font-extrabold text-slate-850 text-xs uppercase tracking-wide">
+                                                              <span className="font-extrabold text-slate-900 text-xs uppercase tracking-wide">
                                                                 🔄 Prove di Ripetibilità dei Tecnici & Determinazioni Multiple
                                                               </span>
                                                               <p className="text-[10px] text-slate-500">
@@ -6715,13 +6825,13 @@ export function AccettazioneSection({
                                                         <div className="space-y-3">
                                                           {/* Elenco Determinazioni */}
                                                           {currentDets.length === 0 ? (
-                                                            <div className="text-[11px] text-slate-450 italic py-2 pl-1 bg-white rounded-lg border border-slate-150 p-4 text-center">
+                                                            <div className="text-[11px] text-slate-500 italic py-2 pl-1 bg-white rounded-lg border border-slate-200 p-4 text-center">
                                                               Nessuna determinazione inserita. Aggiungi la prima prova di ripetibilità per iniziare.
                                                             </div>
                                                           ) : (
                                                             <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                                                               {currentDets.map((det, index) => (
-                                                                <div key={det.id} className="flex flex-col sm:flex-row gap-2 items-center bg-white p-2.5 rounded-lg border border-slate-200 shadow-3xs text-[11px]">
+                                                                <div key={det.id} className="flex flex-col sm:flex-row gap-2 items-center bg-white p-2.5 rounded-lg border border-slate-200 shadow-2xs text-[11px]">
                                                                   <div className="flex items-center gap-2 shrink-0 font-bold text-orange-700">
                                                                     <span>Det. {index + 1}</span>
                                                                   </div>
@@ -6835,7 +6945,7 @@ export function AccettazioneSection({
                                                                   return { ...prev, [p.id]: { ...row, determinazioniRipetibilita: [...currentD, newDet] } };
                                                                 });
                                                               }}
-                                                              className="w-full sm:w-auto px-3.5 py-1.5 bg-orange-600 hover:bg-orange-700 text-white font-extrabold text-[10px] uppercase rounded-lg transition-colors shadow-3xs cursor-pointer flex items-center justify-center gap-1.5"
+                                                              className="w-full sm:w-auto px-3.5 py-1.5 bg-orange-600 hover:bg-orange-700 text-white font-extrabold text-[10px] uppercase rounded-lg transition-colors shadow-2xs cursor-pointer flex items-center justify-center gap-1.5"
                                                             >
                                                               <Plus className="h-3.5 w-3.5" /> + Nuova Determinazione
                                                             </button>
@@ -6884,7 +6994,7 @@ export function AccettazioneSection({
                                                                       setOpenRepeatabilityRowId(null);
                                                                     }
                                                                   }}
-                                                                  className="w-full sm:w-auto px-4 py-1.5 bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-[10px] uppercase rounded-lg transition-colors shadow-3xs cursor-pointer flex items-center justify-center gap-1.5"
+                                                                  className="w-full sm:w-auto px-4 py-1.5 bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-[10px] uppercase rounded-lg transition-colors shadow-2xs cursor-pointer flex items-center justify-center gap-1.5"
                                                                 >
                                                                   <Check className="h-3.5 w-3.5" /> Applica Media come Risultato
                                                                 </button>
@@ -6901,7 +7011,7 @@ export function AccettazioneSection({
                                               {/* Sub-row per la gestione dei limiti di riferimento */}
                                               <tr className="bg-slate-50 border-b border-slate-200">
                                                 <td colSpan={6} className="px-3 pb-3 pt-1">
-                                                  <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-3xs max-w-4xl space-y-2.5">
+                                                  <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-2xs max-w-4xl space-y-2.5">
                                                     <div className="flex items-center justify-between">
                                                       <span className="font-extrabold text-slate-700 text-[10px] uppercase tracking-wider flex items-center gap-1.5">
                                                         ⚖️ Limiti di Riferimento applicabili ({p.nome})
@@ -6928,7 +7038,7 @@ export function AccettazioneSection({
                                                             };
                                                           });
                                                         }}
-                                                        className="text-[10px] font-black text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-150 px-2.5 py-1 rounded transition cursor-pointer flex items-center gap-1 shrink-0"
+                                                        className="text-[10px] font-black text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-2.5 py-1 rounded transition cursor-pointer flex items-center gap-1 shrink-0"
                                                       >
                                                         + Aggiungi Limite Personalizzato
                                                       </button>
@@ -6936,7 +7046,7 @@ export function AccettazioneSection({
 
                                                     {/* Selezione dei limiti preconfigurati nella Prova (Richiesta Utente) */}
                                                     {p.limitiRiferimento && p.limitiRiferimento.length > 0 && (
-                                                      <div className="bg-slate-50 border border-slate-150/80 rounded-xl p-3 text-left">
+                                                      <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 text-left">
                                                         <span className="block text-[9.5px] font-black text-slate-500 uppercase tracking-widest mb-1.5 flex items-center gap-1.5">
                                                           📋 Limiti di Riferimento Preimpostati nel Metodo:
                                                         </span>
@@ -6977,9 +7087,9 @@ export function AccettazioneSection({
                                                                     };
                                                                   });
                                                                 }}
-                                                                className={`text-[10px] font-bold px-2.5 py-1.5 rounded-lg border transition flex items-center gap-1.5 cursor-pointer shadow-3xs ${
+                                                                className={`text-[10px] font-bold px-2.5 py-1.5 rounded-lg border transition flex items-center gap-1.5 cursor-pointer shadow-2xs ${
                                                                   isSelected
-                                                                    ? 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-750'
+                                                                    ? 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700'
                                                                     : 'bg-white text-indigo-950 border-indigo-200/80 hover:bg-indigo-50/55 hover:border-indigo-300'
                                                                 }`}
                                                               >
@@ -6996,13 +7106,13 @@ export function AccettazioneSection({
                                                     )}
                                                     
                                                     {(!currentVal.limitiSelezionati || currentVal.limitiSelezionati.length === 0) ? (
-                                                      <div className="text-[11px] text-slate-450 italic py-1 pl-1">
+                                                      <div className="text-[11px] text-slate-500 italic py-1 pl-1">
                                                         Nessun limite di riferimento inserito per questa prova analitica su questo campione.
                                                       </div>
                                                     ) : (
                                                       <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                                                         {currentVal.limitiSelezionati.map((lim, index) => (
-                                                          <div key={lim.id || index} className="flex gap-2 items-center bg-slate-50/50 p-2 rounded-lg border border-slate-150/80 relative text-[11px]">
+                                                          <div key={lim.id || index} className="flex gap-2 items-center bg-slate-50/50 p-2 rounded-lg border border-slate-200/80 relative text-[11px]">
                                                             <div className="grid grid-cols-12 gap-1.5 flex-1 pt-1">
                                                               {/* Valore */}
                                                               <div className="col-span-3">
@@ -7122,7 +7232,7 @@ export function AccettazioneSection({
                                                 return (
                                                   <tr className="bg-purple-50/70 border-b border-purple-200">
                                                     <td colSpan={6} className="px-3 pb-3 pt-1.5">
-                                                      <div className="bg-white rounded-xl border border-purple-300 p-3.5 shadow-3xs max-w-4xl space-y-2.5">
+                                                      <div className="bg-white rounded-xl border border-purple-300 p-3.5 shadow-2xs max-w-4xl space-y-2.5">
                                                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-purple-100 pb-2">
                                                           <span className="font-extrabold text-purple-900 text-[10.5px] uppercase tracking-wider flex items-center gap-1.5">
                                                             <Building className="h-3.5 w-3.5 text-purple-600" />
@@ -7258,7 +7368,7 @@ export function AccettazioneSection({
                                                   <div className="text-[10px] text-slate-400 font-mono mt-0.5 flex flex-wrap items-center gap-1.5">
                                                     <span>{p.metodoAnalitico || 'Metodo Interno'}</span>
                                                     {p.limiteQuantificazione && (
-                                                      <span className="text-[9px] text-amber-800 bg-amber-50 border border-amber-250 rounded px-1.5 py-0.2 font-sans font-bold" title="Limite di Quantificazione">
+                                                      <span className="text-[9px] text-amber-800 bg-amber-50 border border-amber-300 rounded px-1.5 py-0.2 font-sans font-bold" title="Limite di Quantificazione">
                                                         LOQ: {p.limiteQuantificazione}
                                                       </span>
                                                     )}
@@ -7277,7 +7387,7 @@ export function AccettazioneSection({
                                                     </div>
                                                   )}
                                                 </td>
-                                                <td className="p-3 font-bold text-slate-850">
+                                                <td className="p-3 font-bold text-slate-900">
                                                   {frazioniAG && frazioniAG.length > 0 ? (
                                                     <div className="space-y-1">
                                                       <div className="text-[10px] invisible select-none leading-tight">.</div>
@@ -7380,7 +7490,7 @@ export function AccettazioneSection({
                                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
                                         {/* I Responsabili di Reparto (inseriti subito dopo l'ultima prova) */}
                                         {(acc.firmatarioReparto1 || acc.firmatarioReparto2) && (
-                                          <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-3xs md:col-span-2 flex flex-wrap items-center gap-x-6 gap-y-2 text-[10.5px]">
+                                          <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs md:col-span-2 flex flex-wrap items-center gap-x-6 gap-y-2 text-[10.5px]">
                                             <span className="text-slate-400 font-bold uppercase tracking-wider text-[9px]">I Responsabili di Reparto:</span>
                                             {acc.firmatarioReparto1 && (
                                               <div>
@@ -7398,7 +7508,7 @@ export function AccettazioneSection({
                                         )}
 
                                         {/* Dichiarazione di Conformità */}
-                                        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-3xs space-y-1.5 flex flex-col justify-between">
+                                        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs space-y-1.5 flex flex-col justify-between">
                                           <div>
                                             <div className="flex items-center justify-between mb-1">
                                               <span className="inline-block bg-emerald-100 text-emerald-850 text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md">
@@ -7418,7 +7528,7 @@ export function AccettazioneSection({
                                         </div>
 
                                         {/* Opinioni ed Interpretazioni */}
-                                        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-3xs space-y-1.5 flex flex-col justify-between">
+                                        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs space-y-1.5 flex flex-col justify-between">
                                           <div>
                                             <div className="flex items-center justify-between mb-1">
                                               <span className="inline-block bg-indigo-100 text-indigo-850 text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md">
@@ -7439,7 +7549,7 @@ export function AccettazioneSection({
 
                                         {/* Responsabile Tecnico / Responsabile del Laboratorio (inserito dopo conformità/opinioni se presenti, prima della Nota 1) */}
                                         {acc.firmatarioTecnico && (
-                                          <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-3xs md:col-span-2 flex flex-wrap items-center gap-x-6 gap-y-2 text-[10.5px]">
+                                          <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs md:col-span-2 flex flex-wrap items-center gap-x-6 gap-y-2 text-[10.5px]">
                                             <span className="text-slate-400 font-bold uppercase tracking-wider text-[9px]">Approvazione RdP:</span>
                                             <div>
                                               <span className="text-slate-500 font-medium">{acc.ruoloFirmatarioTecnico || 'Responsabile Tecnico'}: </span>
@@ -7450,7 +7560,7 @@ export function AccettazioneSection({
 
                                         {/* Nota Finale del Rapporto di Prova (Collocata alla fine del RdP) */}
                                         {acc.nota1?.trim() && (
-                                          <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-3xs space-y-1 md:col-span-2">
+                                          <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs space-y-1 md:col-span-2">
                                             <span className="inline-block bg-slate-100 text-slate-700 text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md mb-1">
                                               Nota Finale del Rapporto (Note e Avvertenze in calce al RdP)
                                             </span>
@@ -7476,7 +7586,7 @@ export function AccettazioneSection({
                                         </div>
                                       </div>
 
-                                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-white p-3.5 rounded-xl border border-slate-150 shadow-3xs">
+                                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
                                         {/* Firmatario Reparto 1 */}
                                         <div className="space-y-1 text-left">
                                           <span className="text-[9px] text-[#475569] font-bold block">Primo Responsabile di Reparto (*)</span>
@@ -7552,7 +7662,7 @@ export function AccettazioneSection({
                                               e.stopPropagation();
                                               setIsDichiarazioniConfigOpen(prev => !prev);
                                             }}
-                                            className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 group-hover:border-emerald-300 rounded-lg text-slate-700 group-hover:text-emerald-700 font-bold text-xs shadow-3xs transition cursor-pointer shrink-0"
+                                            className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 group-hover:border-emerald-300 rounded-lg text-slate-700 group-hover:text-emerald-700 font-bold text-xs shadow-2xs transition cursor-pointer shrink-0"
                                           >
                                             <span>{isDichiarazioniConfigOpen ? 'Riduci' : 'Espandi'}</span>
                                             {isDichiarazioniConfigOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
@@ -7560,7 +7670,7 @@ export function AccettazioneSection({
                                         </div>
 
                                         {isDichiarazioniConfigOpen && (
-                                          <div className="w-full bg-white p-4 rounded-xl border border-slate-150 shadow-xs space-y-4 animate-fadeIn">
+                                          <div className="w-full bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-4 animate-fadeIn">
                                             <div className="space-y-3">
                                               {/* Categoria Merceologica Selector */}
                                               <div className="space-y-1">
@@ -7572,7 +7682,7 @@ export function AccettazioneSection({
                                                     setSelectedDichiarazioneId('');
                                                     setSelectedOpinioniId('');
                                                   }}
-                                                  className="w-full bg-slate-50 border border-slate-205 rounded-lg p-1.5 text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
+                                                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-1.5 text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
                                                 >
                                                   {(() => {
                                                     const categoriesFromProve = Array.from(new Set(prove.map(p => p.categoriaMerceologica).filter(Boolean)));
@@ -7589,7 +7699,7 @@ export function AccettazioneSection({
                                               </div>
 
                                               {/* 1) PARTE 1 - DICHIARAZIONE DI CONFORMITÀ */}
-                                              <div className="bg-slate-50/50 p-3 rounded-lg border border-slate-150 space-y-2">
+                                              <div className="bg-slate-50/50 p-3 rounded-lg border border-slate-200 space-y-2">
                                                 <div className="flex justify-between items-center">
                                                   <label className="block text-[9.5px] font-extrabold text-emerald-800 uppercase tracking-wide">Dichiarazione di Conformità</label>
                                                   {currentDichiarazioneVal.trim() && (
@@ -7621,7 +7731,7 @@ export function AccettazioneSection({
                                                         });
                                                       }
                                                     }}
-                                                    className="w-full bg-white border border-slate-205 rounded-md p-1.5 text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
+                                                    className="w-full bg-white border border-slate-200 rounded-md p-1.5 text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
                                                   >
                                                     <option value="">-- Seleziona dicitura conformità --</option>
                                                     {(opinioniDizionario[selectedDichiarazioniCategory] || [])
@@ -7676,7 +7786,7 @@ export function AccettazioneSection({
                                                             dichiarazioneConformita: nextText
                                                           });
                                                         }}
-                                                        className="px-2 py-1 bg-white hover:bg-emerald-600 text-emerald-900 hover:text-white border border-emerald-200 hover:border-emerald-600 rounded-md text-[9.5px] font-bold transition cursor-pointer shadow-3xs"
+                                                        className="px-2 py-1 bg-white hover:bg-emerald-600 text-emerald-900 hover:text-white border border-emerald-200 hover:border-emerald-600 rounded-md text-[9.5px] font-bold transition cursor-pointer shadow-2xs"
                                                       >
                                                         + {rule.label}
                                                       </button>
@@ -7719,7 +7829,7 @@ export function AccettazioneSection({
                                                             };
                                                           });
                                                         }}
-                                                        className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-2 py-1 rounded text-[8.5px] uppercase shadow-3xs cursor-pointer"
+                                                        className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-2 py-1 rounded text-[8.5px] uppercase shadow-2xs cursor-pointer"
                                                       >
                                                         Aggiorna in Archivio
                                                       </button>
@@ -7736,7 +7846,7 @@ export function AccettazioneSection({
                                                           onUpdateAccettazione({ ...acc, dichiarazioneConformita: '' });
                                                           setSelectedDichiarazioneId('');
                                                         }}
-                                                        className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold px-2 py-1 rounded text-[8.5px] uppercase shadow-3xs cursor-pointer"
+                                                        className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold px-2 py-1 rounded text-[8.5px] uppercase shadow-2xs cursor-pointer"
                                                       >
                                                         Elimina
                                                       </button>
@@ -7767,7 +7877,7 @@ export function AccettazioneSection({
                                               </div>
 
                                               {/* 2) PARTE 2 - OPINIONI ED INTERPRETAZIONI */}
-                                              <div className="bg-slate-50/50 p-3 rounded-lg border border-slate-150 space-y-2">
+                                              <div className="bg-slate-50/50 p-3 rounded-lg border border-slate-200 space-y-2">
                                                 <div className="flex justify-between items-center">
                                                   <label className="block text-[9.5px] font-extrabold text-[#4f46e5] uppercase tracking-wide">Opinioni ed Interpretazioni</label>
                                                   {currentOpinioniVal.trim() && (
@@ -7799,7 +7909,7 @@ export function AccettazioneSection({
                                                         });
                                                       }
                                                     }}
-                                                    className="w-full bg-white border border-slate-205 rounded-md p-1.5 text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
+                                                    className="w-full bg-white border border-slate-200 rounded-md p-1.5 text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
                                                   >
                                                     <option value="">-- Seleziona dicitura opinioni --</option>
                                                     {(opinioniDizionario[selectedDichiarazioniCategory] || [])
@@ -7827,7 +7937,7 @@ export function AccettazioneSection({
                                                     setSelectedOpinioniId(match ? match.id : '');
                                                   }}
                                                   placeholder="Scrivi o modifica le opinioni ed interpretazioni..."
-                                                  className="w-full bg-white border border-slate-205 focus:ring-1 focus:ring-indigo-500 rounded p-1.5 text-xs font-medium text-slate-700 focus:outline-none"
+                                                  className="w-full bg-white border border-slate-200 focus:ring-1 focus:ring-indigo-500 rounded p-1.5 text-xs font-medium text-slate-700 focus:outline-none"
                                                 />
 
                                                 {/* Action buttons for dictionary */}
@@ -7847,7 +7957,7 @@ export function AccettazioneSection({
                                                             };
                                                           });
                                                         }}
-                                                        className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-2 py-1 rounded text-[8.5px] uppercase shadow-3xs cursor-pointer"
+                                                        className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-2 py-1 rounded text-[8.5px] uppercase shadow-2xs cursor-pointer"
                                                       >
                                                         Aggiorna in Archivio
                                                       </button>
@@ -7864,7 +7974,7 @@ export function AccettazioneSection({
                                                           onUpdateAccettazione({ ...acc, opinioniInterpretazioni: '' });
                                                           setSelectedOpinioniId('');
                                                         }}
-                                                        className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold px-2 py-1 rounded text-[8.5px] uppercase shadow-3xs cursor-pointer"
+                                                        className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold px-2 py-1 rounded text-[8.5px] uppercase shadow-2xs cursor-pointer"
                                                       >
                                                         Elimina
                                                       </button>
@@ -7913,7 +8023,7 @@ export function AccettazioneSection({
                                         </div>
                                       </div>
 
-                                      <div className="bg-white p-3.5 rounded-xl border border-slate-150 shadow-3xs text-left grid grid-cols-1 md:grid-cols-2 gap-3">
+                                      <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs text-left grid grid-cols-1 md:grid-cols-2 gap-3">
                                         <div className="space-y-1">
                                           <span className="text-[9px] text-[#475569] font-bold block">Persona Preposta (*)</span>
                                           <select
@@ -7929,7 +8039,7 @@ export function AccettazioneSection({
                                                 ruoloFirmatarioTecnico: role
                                               });
                                             }}
-                                            className="w-full bg-slate-50 border border-slate-205 focus:bg-white focus:ring-1 focus:ring-indigo-550 rounded-lg p-2 text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer"
+                                            className="w-full bg-slate-50 border border-slate-200 focus:bg-white focus:ring-1 focus:ring-indigo-550 rounded-lg p-2 text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer"
                                           >
                                             <option value="">-- Seleziona Responsabile Tecnico Autorizzato --</option>
                                             {getTechnicalSigners(operators).map(op => (
@@ -7950,7 +8060,7 @@ export function AccettazioneSection({
                                                 ruoloFirmatarioTecnico: selectedRole
                                               });
                                             }}
-                                            className={`w-full bg-slate-55 border border-slate-250 focus:bg-white focus:ring-1 focus:ring-indigo-500 rounded-lg p-2 text-xs font-semibold text-slate-800 focus:outline-none ${!acc.firmatarioTecnico ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+                                            className={`w-full bg-slate-55 border border-slate-300 focus:bg-white focus:ring-1 focus:ring-indigo-500 rounded-lg p-2 text-xs font-semibold text-slate-800 focus:outline-none ${!acc.firmatarioTecnico ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
                                           >
                                             {(() => {
                                               const selectedTechOp = (operators || []).find(o => o.nome === acc.firmatarioTecnico);
@@ -8009,7 +8119,7 @@ export function AccettazioneSection({
                                               e.stopPropagation();
                                               setIsNota1ConfigOpen(prev => !prev);
                                             }}
-                                            className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 group-hover:border-indigo-300 rounded-lg text-slate-700 group-hover:text-indigo-600 font-bold text-xs shadow-3xs transition cursor-pointer shrink-0"
+                                            className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 group-hover:border-indigo-300 rounded-lg text-slate-700 group-hover:text-indigo-600 font-bold text-xs shadow-2xs transition cursor-pointer shrink-0"
                                           >
                                             <span>{isNota1ConfigOpen ? 'Riduci' : 'Espandi'}</span>
                                             {isNota1ConfigOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
@@ -8019,7 +8129,7 @@ export function AccettazioneSection({
                                         {isNota1ConfigOpen && (
                                           <div className="space-y-6 pt-2 animate-fadeIn">
                                             {/* RIQUADRO NOTA 1 */}
-                                        <div className="bg-white p-4 rounded-xl border border-slate-150 shadow-xs space-y-3">
+                                        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
                                           <div className="flex justify-between items-center pb-2 border-b border-slate-100">
                                             <div className="flex items-center gap-1.5">
                                               <span className="inline-block bg-indigo-100 text-indigo-800 text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md font-bold">Nota 1 (Collocata alla fine del RdP)</span>
@@ -8071,7 +8181,7 @@ export function AccettazioneSection({
                                                       });
                                                     }
                                                   }}
-                                                  className="w-full bg-slate-50 border border-slate-205 focus:bg-white rounded-lg p-2 text-xs font-semibold text-slate-705 focus:outline-none cursor-pointer shadow-3xs"
+                                                  className="w-full bg-slate-50 border border-slate-200 focus:bg-white rounded-lg p-2 text-xs font-semibold text-slate-705 focus:outline-none cursor-pointer shadow-2xs"
                                                 >
                                                   <option value="">-- Scegli modello salvato o digita un nome sotto --</option>
                                                   {nota1Presets.map((preset) => (
@@ -8092,7 +8202,7 @@ export function AccettazioneSection({
                                                   value={nota1ModelNameInput}
                                                   onChange={(e) => setNota1ModelNameInput(e.target.value)}
                                                   placeholder="Es: Standard Incertezza, Nota Microbiologia, Avvertenze Terreni..."
-                                                  className="w-full bg-slate-50 border border-slate-205 focus:bg-white focus:ring-1 focus:ring-indigo-500 rounded-lg p-2 text-xs font-semibold text-slate-800 focus:outline-none shadow-3xs"
+                                                  className="w-full bg-slate-50 border border-slate-200 focus:bg-white focus:ring-1 focus:ring-indigo-500 rounded-lg p-2 text-xs font-semibold text-slate-800 focus:outline-none shadow-2xs"
                                                 />
                                               </div>
                                             </div>
@@ -8119,7 +8229,7 @@ export function AccettazioneSection({
                                                     }
                                                   }
                                                 }}
-                                                className="w-full bg-slate-50 border border-slate-205 focus:bg-white focus:ring-1 focus:ring-indigo-500 rounded-lg p-2 text-xs font-medium text-slate-700 focus:outline-none leading-relaxed shadow-3xs"
+                                                className="w-full bg-slate-50 border border-slate-200 focus:bg-white focus:ring-1 focus:ring-indigo-500 rounded-lg p-2 text-xs font-medium text-slate-700 focus:outline-none leading-relaxed shadow-2xs"
                                                 placeholder="Scrivi qui il testo completo della nota 1 (puoi caricarne una salvata o scriverne una nuova)..."
                                               />
 
@@ -8140,7 +8250,7 @@ export function AccettazioneSection({
                                                         setNota1Presets(updated);
                                                       }}
                                                       disabled={!currentNota1Val.trim()}
-                                                      className="bg-amber-600 hover:bg-amber-700 text-white font-extrabold py-1.5 px-3 rounded text-[9px] uppercase tracking-wider transition cursor-pointer text-center flex items-center justify-center gap-1 shadow-3xs"
+                                                      className="bg-amber-600 hover:bg-amber-700 text-white font-extrabold py-1.5 px-3 rounded text-[9px] uppercase tracking-wider transition cursor-pointer text-center flex items-center justify-center gap-1 shadow-2xs"
                                                       title="Aggiorna sia il nome nel menu a discesa che il testo di questo modello"
                                                     >
                                                       🔄 Aggiorna / Sovrascrivi Modello
@@ -8153,7 +8263,7 @@ export function AccettazioneSection({
                                                         setSelectedNota1ModelId('');
                                                         setNota1ModelNameInput('');
                                                       }}
-                                                      className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-extrabold py-1.5 px-3 rounded text-[9px] uppercase tracking-wider transition cursor-pointer text-center flex items-center justify-center gap-1 shadow-3xs"
+                                                      className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-extrabold py-1.5 px-3 rounded text-[9px] uppercase tracking-wider transition cursor-pointer text-center flex items-center justify-center gap-1 shadow-2xs"
                                                       title="Elimina questo modello dall'elenco salvato"
                                                     >
                                                       🗑️ Elimina Modello
@@ -8178,7 +8288,7 @@ export function AccettazioneSection({
                                                     setNota1ModelNameInput(assignedName);
                                                   }}
                                                   disabled={!currentNota1Val.trim()}
-                                                  className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-extrabold py-1.5 px-3 rounded text-[9px] uppercase tracking-wider transition cursor-pointer text-center flex items-center justify-center gap-1 shadow-3xs"
+                                                  className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-extrabold py-1.5 px-3 rounded text-[9px] uppercase tracking-wider transition cursor-pointer text-center flex items-center justify-center gap-1 shadow-2xs"
                                                   title="Salva con il nome indicato nell'input per ritrovarlo nel menù a discesa"
                                                 >
                                                   📥 {selectedNota1ModelId ? 'Salva come Nuovo Modello Separato' : 'Salva nel Menù a Discesa con questo Nome'}
@@ -8194,7 +8304,7 @@ export function AccettazioneSection({
                                     })()}
 
                                   {/* AZIONI DI GESTIONE */}
-                                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-250 mt-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-300 mt-2">
                                     <div className="flex items-center gap-2">
                                       {isEditing ? (
                                         <>
@@ -8207,7 +8317,7 @@ export function AccettazioneSection({
                                           </button>
                                           <button
                                             onClick={() => handleSaveResults(acc, 'completato')}
-                                            className="bg-emerald-650 hover:bg-emerald-700 text-white rounded-lg px-4 py-2.5 text-xs font-black uppercase tracking-wide flex items-center gap-1.5 transition shadow cursor-pointer"
+                                            className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-2.5 text-xs font-black uppercase tracking-wide flex items-center gap-1.5 transition shadow cursor-pointer"
                                             title="Salva i risultati e imposta il campione come 'Completato'"
                                           >
                                             <CheckCircle2 className="h-3.5 w-3.5" /> Salva e Completa Analisi
@@ -8223,6 +8333,14 @@ export function AccettazioneSection({
                                             Annulla
                                           </button>
                                         </>
+                                      ) : acc.isLocked && acc.statoRevisione !== 'In Bozza' ? (
+                                        <span
+                                          className="bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-lg px-3.5 py-2 text-xs font-extrabold flex items-center gap-1.5"
+                                          title="RdP approvato e bloccato (ACCREDIA DT-09-DL). Per rettifiche utilizza 'Revisiona RdP' (§7.8.8)."
+                                        >
+                                          <Lock className="h-3.5 w-3.5 text-emerald-600" />
+                                          RdP Approvato &amp; Bloccato (Modifiche solo via Revisione §7.8.8)
+                                        </span>
                                       ) : (
                                         <button
                                           onClick={() => handleStartEditResults(acc)}
@@ -8237,41 +8355,67 @@ export function AccettazioneSection({
                                     </div>
 
                                     {/* GENERAZIONE RAPPORTO DI PROVA UFFICIALE */}
-                                    {!isEditing && (
-                                      <div className="flex flex-col sm:flex-row items-end sm:items-center gap-3.5 mt-2 sm:mt-0">
-                                        <button
-                                          onClick={() => {
-                                            const firstRepar = acc.firmatarioReparto1 || getDepartmentSigners(operators)[0]?.nome || 'Dott.ssa S. Bianchi';
-                                            const techSign = acc.firmatarioTecnico || getTechnicalSigners(operators)[0]?.nome || 'Dott. Chim. F. Lupo';
-                                            
-                                            setPreviewReportAcc({
-                                              ...acc,
-                                              firmatarioReparto1: acc.firmatarioReparto1 || firstRepar,
-                                              firmatarioTecnico: acc.firmatarioTecnico || techSign,
-                                            });
-                                          }}
-                                          className="rounded-lg px-4.5 py-2.5 text-xs font-black uppercase tracking-wide flex items-center gap-1.5 transition shadow-sm bg-indigo-600 hover:bg-indigo-700 text-white hover:shadow hover:shadow-indigo-150 cursor-pointer"
-                                        >
-                                          <Printer className="h-4 w-4" /> Emetti / Stampa Rapporto {acc.codiceAccettazione}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => setEmailRdpAcc(acc)}
-                                          className="bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 rounded-lg px-3.5 py-2.5 text-xs font-black transition shadow-sm cursor-pointer flex items-center gap-1.5"
-                                          title="Prepara email precompilata per inviare il Rapporto di Prova al cliente"
-                                        >
-                                          <Mail className="h-3.5 w-3.5 text-emerald-600" /> Email Invio RdP
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={handleCloseReportAndReturnToList}
-                                          className="bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 hover:text-slate-900 rounded-lg px-4 py-2.5 text-xs font-black transition shadow-sm cursor-pointer flex items-center gap-1.5"
-                                          title="Chiudi la scheda e torna all'elenco dei campioni accettati"
-                                        >
-                                          <ArrowLeft className="h-3.5 w-3.5" /> Torna all&apos;Elenco Campioni Accettati
-                                        </button>
-                                      </div>
-                                    )}
+                                    {!isEditing && (() => {
+                                      const isApprovedExpanded = isRdpApprovedForEmission(acc);
+                                      return (
+                                        <div className="flex flex-col sm:flex-row items-end sm:items-center gap-2.5 mt-2 sm:mt-0">
+                                          {acc.analisiStato === 'Completato' &&
+                                            (acc.revisioneCorrente || 0) === 0 &&
+                                            !isApprovedExpanded && (
+                                              <button
+                                                type="button"
+                                                onClick={() => setApprovalModalAccId(acc.id)}
+                                                className="rounded-lg px-4 py-2.5 text-xs font-black uppercase tracking-wide flex items-center gap-1.5 transition shadow-sm bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                                                title="Completa Riesame Tecnico e Approvazione con PIN per autorizzare l'emissione (ACCREDIA DT-09-DL)"
+                                              >
+                                                <ShieldCheck className="h-4 w-4" />
+                                                {acc.statoEmissioneRdp === 'Riesaminato' ? 'Approva RdP (PIN)' : 'Riesame & Approva (DT-09-DL)'}
+                                              </button>
+                                            )}
+                                          <button
+                                            onClick={() => setPreviewReportAcc(acc)}
+                                            className={`rounded-lg px-4 py-2.5 text-xs font-black uppercase tracking-wide flex items-center gap-1.5 transition shadow-sm cursor-pointer ${
+                                              isApprovedExpanded
+                                                ? 'bg-indigo-600 hover:bg-indigo-700 text-white hover:shadow hover:shadow-indigo-200'
+                                                : 'bg-slate-700 hover:bg-slate-800 text-white'
+                                            }`}
+                                          >
+                                            <Printer className="h-4 w-4" />
+                                            {isApprovedExpanded
+                                              ? `Emetti / Stampa Rapporto ${acc.codiceAccettazione}`
+                                              : `Anteprima Interna ${acc.codiceAccettazione}`}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={!isApprovedExpanded}
+                                            onClick={() => {
+                                              if (!isApprovedExpanded) return;
+                                              setEmailRdpAcc(acc);
+                                            }}
+                                            className={`rounded-lg px-3.5 py-2.5 text-xs font-black transition shadow-sm flex items-center gap-1.5 border ${
+                                              isApprovedExpanded
+                                                ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100 cursor-pointer'
+                                                : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                                            }`}
+                                            title={
+                                              isApprovedExpanded
+                                                ? 'Prepara email precompilata per inviare il Rapporto di Prova al cliente'
+                                                : 'Bloccato (ACCREDIA DT-09-DL §7.8.1.1): completa Riesame Tecnico e Approvazione con PIN prima di inviare al cliente'
+                                            }
+                                          >
+                                            <Mail className="h-3.5 w-3.5" /> Email Invio RdP
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={handleCloseReportAndReturnToList}
+                                            className="bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 hover:text-slate-900 rounded-lg px-4 py-2.5 text-xs font-black transition shadow-sm cursor-pointer flex items-center gap-1.5"
+                                            title="Chiudi la scheda e torna all'elenco dei campioni accettati"
+                                          >
+                                            <ArrowLeft className="h-3.5 w-3.5" /> Torna all&apos;Elenco
+                                          </button>
+                                        </div>
+                                      );
+                                    })()}
                                   </div>
                                 </div>
                               );
@@ -8634,9 +8778,9 @@ export function AccettazioneSection({
                       const isTestRevised = isValoreRevised || isIncertezzaRevised || isSubcontractRevised || isLimitiRevised || (isRdpRevised && oldRData?.conforme !== rData?.conforme);
 
                       return (
-                        <tr key={p.id} className={`border-b border-slate-150 last:border-none ${isTestRevised ? 'bg-amber-50/40' : idx % 2 === 1 ? 'bg-slate-50/20' : 'bg-white'} hover:bg-slate-50/40 transition-colors`}>
+                        <tr key={p.id} className={`border-b border-slate-200 last:border-none ${isTestRevised ? 'bg-amber-50/40' : idx % 2 === 1 ? 'bg-slate-50/20' : 'bg-white'} hover:bg-slate-50/40 transition-colors`}>
                           {/* 1. Prova e bollini */}
-                          <td className="p-2.5 border-r border-slate-150 font-medium align-middle">
+                          <td className="p-2.5 border-r border-slate-200 font-medium align-middle">
                             <div className="text-slate-950 flex flex-wrap items-center gap-1 leading-tight">
                               <span className="font-extrabold text-[10px]">
                                 {p.nome}
@@ -8683,7 +8827,7 @@ export function AccettazioneSection({
                           </td>
 
                           {/* 2. Metodo */}
-                          <td className="p-2.5 border-r border-slate-150 text-slate-500 font-mono text-[8.5px] leading-tight align-middle">
+                          <td className="p-2.5 border-r border-slate-200 text-slate-500 font-mono text-[8.5px] leading-tight align-middle">
                             <div className="text-slate-700 font-semibold">{p.metodoAnalitico || 'Metodo Interno'}</div>
                             {p.limiteQuantificazione && (
                               <div className="text-[7px] text-amber-805 font-bold bg-amber-50/70 border border-amber-200/40 rounded px-1 py-0.5 mt-0.5 inline-block font-sans lowercase tracking-wider">
@@ -8693,7 +8837,7 @@ export function AccettazioneSection({
                           </td>
 
                           {/* 3. Risultato */}
-                          <td className={`p-2.5 border-r border-slate-150 text-right font-mono text-[10.5px] align-middle font-bold ${exceeds ? 'bg-red-50/10' : ''}`}>
+                          <td className={`p-2.5 border-r border-slate-200 text-right font-mono text-[10.5px] align-middle font-bold ${exceeds ? 'bg-red-50/10' : ''}`}>
                             {(() => {
                               const isMicroRow =
                                 isMicrobiologiaDiluizioniProva(p) ||
@@ -8716,7 +8860,7 @@ export function AccettazioneSection({
                               if (rData && rData.valoreRilevato) {
                                 const displayVal = formatValoreRilevatoDisplay(rData.valoreRilevato, isMicroRow);
                                 return exceeds ? (
-                                  <span className="font-extrabold text-red-700 bg-red-100/50 border border-red-200 px-1.5 py-0.5 rounded shadow-3xs inline-block">
+                                  <span className="font-extrabold text-red-700 bg-red-100/50 border border-red-200 px-1.5 py-0.5 rounded shadow-2xs inline-block">
                                     {displayVal}
                                     {isMicroEstimated && (
                                       <sup className="text-indigo-700 font-black ml-0.5 text-[7.5px]" title="Numero stimato secondo UNI EN ISO 7218">
@@ -8742,7 +8886,7 @@ export function AccettazioneSection({
                           </td>
 
                           {/* 4. Incertezza */}
-                          <td className="p-2.5 border-r border-slate-150 text-center text-slate-700 font-mono text-[9px] align-middle">
+                          <td className="p-2.5 border-r border-slate-200 text-center text-slate-700 font-mono text-[9px] align-middle">
                             {frazioniAG && frazioniAG.length > 0 ? (
                               <div className="space-y-0.5">
                                 <div className="text-[9px] invisible select-none leading-tight">.</div>
@@ -8762,7 +8906,7 @@ export function AccettazioneSection({
                           </td>
 
                           {/* 5. Unità di misura */}
-                          <td className="p-2.5 border-r border-slate-150 text-center text-slate-600 font-mono text-[9px] align-middle">
+                          <td className="p-2.5 border-r border-slate-200 text-center text-slate-600 font-mono text-[9px] align-middle">
                             {frazioniAG && frazioniAG.length > 0 ? (
                               <div className="space-y-0.5">
                                 <div className="text-[9px] invisible select-none leading-tight">.</div>
@@ -8890,8 +9034,12 @@ export function AccettazioneSection({
             );
           };
 
-          // Valutazione automatica Checklist Pre-Emissione ISO/IEC 17025 §7.8
+          // Valutazione automatica Checklist Pre-Emissione ISO/IEC 17025 §7.8 & ACCREDIA DT-09-DL
           const preEmissionReport = evaluateRdpPreEmissionChecklist(previewReportAcc, prove, strumenti || []);
+          const isApprovedRdp = isRdpApprovedForEmission(previewReportAcc);
+          const effectiveEmissionDate = getEffectiveRdpEmissionDate(previewReportAcc, printDate);
+          const isClientSampled = isSamplingByClient(previewReportAcc);
+          const isDraftRev = (previewReportAcc.revisioneCorrente || 0) > 0 && previewReportAcc.statoRevisione === 'In Bozza';
 
           // Nuovo Stato Locale Temporaneo interno al Modal per l'aggiunta rapida di un'opinione
           return (
@@ -8944,11 +9092,51 @@ export function AccettazioneSection({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    {!isApprovedRdp && (
+                      isDraftRev && onOpenDiffModal ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const targetId = previewReportAcc.id;
+                            setPreviewReportAcc(null);
+                            onOpenDiffModal(targetId);
+                          }}
+                          className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider bg-amber-500 hover:bg-amber-600 text-white rounded-lg px-3 py-2 border border-amber-300/60 transition cursor-pointer shadow-xs"
+                          title="Apri il confronto Diff Side-by-Side e approva la revisione con PIN"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          <span>Approva Rev. (Diff + PIN)</span>
+                        </button>
+                      ) : previewReportAcc.analisiStato === 'Completato' ? (
+                        <button
+                          type="button"
+                          onClick={() => setApprovalModalAccId(previewReportAcc.id)}
+                          className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg px-3 py-2 border border-emerald-300/60 transition cursor-pointer shadow-xs"
+                          title="Avvia Riesame Tecnico e Approvazione con PIN per sbloccare la stampa ufficiale e l'invio (ACCREDIA DT-09-DL)"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          <span>{previewReportAcc.statoEmissioneRdp === 'Riesaminato' ? 'Approva RdP (PIN)' : 'Riesame & Approva'}</span>
+                        </button>
+                      ) : null
+                    )}
+
                     <button
                       type="button"
-                      onClick={() => setEmailRdpAcc(previewReportAcc)}
-                      className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-2 border border-emerald-400/40 transition cursor-pointer shadow-xs"
-                      title="Prepara email precompilata per inviare questo Rapporto di Prova al cliente"
+                      disabled={!isApprovedRdp}
+                      onClick={() => {
+                        if (!isApprovedRdp) return;
+                        setEmailRdpAcc(previewReportAcc);
+                      }}
+                      className={`flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider rounded-lg px-3 py-2 border transition shadow-xs ${
+                        isApprovedRdp
+                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-400/40 cursor-pointer'
+                          : 'bg-slate-700 text-slate-400 border-slate-600 cursor-not-allowed opacity-70'
+                      }`}
+                      title={
+                        isApprovedRdp
+                          ? 'Prepara email precompilata per inviare questo Rapporto di Prova al cliente'
+                          : 'Bloccato da ACCREDIA DT-09-DL §7.8.1.1: vietato inviare o anticipare al cliente RdP non ancora riesaminati e approvati'
+                      }
                     >
                       <Mail className="h-3.5 w-3.5" />
                       <span>Email RdP</span>
@@ -8999,6 +9187,27 @@ export function AccettazioneSection({
                     </button>
                   </div>
                 </div>
+
+                {/* BANNER BLOCCO EMISSIONE ACCREDIA DT-09-DL §7.8.1.1 (SOLO SCHERMO - MAI STAMPATO) */}
+                {!isApprovedRdp && (
+                  <div className="px-4 py-2.5 bg-rose-600 text-white border-b border-rose-700 shrink-0 print:hidden flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-extrabold">
+                      <Lock className="h-4 w-4 shrink-0 text-rose-100" />
+                      <span>
+                        ANTEPRIMA AD USO INTERNO — NON EMISSIBILE (ACCREDIA DT-09-DL §7.8.1.1):{' '}
+                        <span className="font-medium text-rose-100">
+                          {isDraftRev
+                            ? `Revisione ${String(previewReportAcc.revisioneCorrente || 1).padStart(2, '0')} in bozza: verifica Diff e convalida con PIN obbligatorie prima di stampa o invio.`
+                            : previewReportAcc.analisiStato !== 'Completato'
+                              ? `Campione in stato "${previewReportAcc.analisiStato}": completa le prove, esegui il Riesame Tecnico e approva con PIN prima di emettere.`
+                              : previewReportAcc.statoEmissioneRdp === 'Riesaminato'
+                                ? `Riesame tecnico completato (${previewReportAcc.riesaminatoDa}). Manca l'Approvazione Finale con PIN del Responsabile Tecnico.`
+                                : 'Riesame Tecnico e Approvazione con PIN non ancora completati. Stampa ufficiale e invio Email/PEC sono bloccati.'}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 {/* CHECKLIST AUTOMATICA PRE-EMISSIONE ISO/IEC 17025 (SOLO SCHERMO - MAI STAMPATA) */}
                 {showPreEmissionPanel && (
@@ -9065,9 +9274,17 @@ export function AccettazioneSection({
                         return (
                           <div
                             key={pageSpec.pageNumber}
-                            className="rdp-page w-full max-w-[210mm] bg-white p-6 sm:p-8 md:p-10 border border-slate-350 shadow-xl rounded-sm text-slate-900 text-[11px] leading-relaxed flex flex-col justify-between relative overflow-hidden select-text"
+                            className="rdp-page w-full max-w-[210mm] bg-white p-6 sm:p-8 md:p-10 border border-slate-300 shadow-xl rounded-sm text-slate-900 text-[11px] leading-relaxed flex flex-col justify-between relative overflow-hidden select-text"
                             style={{ minHeight: '297mm', boxSizing: 'border-box' }}
                           >
+                            {/* FILIGRANA A SCHERMO SOLO PER ANTEPRIMA INTERNA NON APPROVATA (MAI STAMPABILE) */}
+                            {!isApprovedRdp && (
+                              <div className="pointer-events-none select-none print:hidden absolute inset-0 flex items-center justify-center z-10 overflow-hidden">
+                                <div className="rotate-[-32deg] text-rose-500/12 font-black text-3xl sm:text-4xl uppercase tracking-[0.2em] border-4 border-rose-500/15 px-6 py-3 rounded-2xl text-center">
+                                  USO INTERNO · NON APPROVATO (DT-09-DL)
+                                </div>
+                              </div>
+                            )}
                             <div className="flex-1 flex flex-col justify-start">
                               
                               {/* 1. SE È LA PRIMA PAGINA (PAGINA 1): HEADER PRINCIPALE DEL LABORATORIO */}
@@ -9129,7 +9346,7 @@ export function AccettazioneSection({
                                   </div>
 
                                   {/* TITOLO CERTIFICATO */}
-                                  <div className="text-center rounded-lg p-2.5 mb-3.5 border border-emerald-150/80" style={{ backgroundColor: '#eefcf5', color: '#044e37' }}>
+                                  <div className="text-center rounded-lg p-2.5 mb-3.5 border border-emerald-200/80" style={{ backgroundColor: '#eefcf5', color: '#044e37' }}>
                                     <h2 className="text-xs font-black uppercase tracking-widest leading-none flex justify-center items-center gap-1.5 flex-wrap">
                                       <span className="text-emerald-950">Rapporto di Prova N. {previewReportAcc.codiceAccettazione}</span>
                                       {previewReportAcc.revisioneCorrente !== undefined && previewReportAcc.revisioneCorrente > 0 && (
@@ -9139,7 +9356,7 @@ export function AccettazioneSection({
                                       )}
                                     </h2>
                                     <div className="flex justify-center items-center text-[8.5px] font-bold mt-1 px-4 border-t border-emerald-200/50 pt-1 gap-4 text-emerald-800/90">
-                                      <span>{printLocation}, {printDate.split('-').reverse().join('/')}</span>
+                                      <span>{printLocation}, {effectiveEmissionDate.split('-').reverse().join('/')}</span>
                                       {previewReportAcc.revisioneCorrente !== undefined && previewReportAcc.revisioneCorrente > 0 && previewReportAcc.dataRevisione && (
                                         <span className="text-emerald-700 font-mono">Revisione del: {previewReportAcc.dataRevisione}</span>
                                       )}
@@ -9207,7 +9424,7 @@ export function AccettazioneSection({
                                       </div>
 
                                       {/* Dati Campione Organizzati in 3 Fasce Logiche (Riferimenti/Date, Identificazione, Campionamento) */}
-                                      <div className="col-span-12 bg-white divide-y divide-slate-150 text-[9px]">
+                                      <div className="col-span-12 bg-white divide-y divide-slate-200 text-[9px]">
                                         {/* Fascia 1: Riferimenti e Date (formato uniforme GG/MM/AAAA) */}
                                         <div className="px-2.5 py-2 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                                           <div>
@@ -9345,7 +9562,7 @@ export function AccettazioneSection({
                                           </div>
 
                                           {(previewReportAcc.dataPrelievo || previewReportAcc.puntoPrelievo || previewReportAcc.comunePrelievo || previewReportAcc.temperaturaArrivo) && (
-                                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1.5 border-t border-dashed border-slate-150">
+                                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1.5 border-t border-dashed border-slate-200">
                                               {previewReportAcc.dataPrelievo && (() => {
                                                 const rev = isFieldRevised('dataPrelievo', 'oraPrelievo');
                                                 return (
@@ -9518,7 +9735,7 @@ export function AccettazioneSection({
                                             
                                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 print:grid-cols-4">
                                               {dets.map((d, dIdx) => (
-                                                <div key={d.id || dIdx} className="bg-slate-50/50 p-1.5 rounded border border-slate-150 text-[9px]">
+                                                <div key={d.id || dIdx} className="bg-slate-50/50 p-1.5 rounded border border-slate-200 text-[9px]">
                                                   <div className="flex justify-between items-center text-slate-400 font-black text-[7.5px] uppercase tracking-wider">
                                                     <span>Det. {dIdx + 1}</span>
                                                     {d.dataAnalisi && <span>{new Date(d.dataAnalisi).toLocaleDateString('it-IT')}</span>}
@@ -9549,7 +9766,7 @@ export function AccettazioneSection({
                               {/* ALLEGATO QUADERNO DI LABORATORIO (CALCOLI) */}
                               {pageSpec.hasNotebook && previewReportAcc.risultatiAnalisi?.some(r => r.quadernoCalcolo?.formula) && (
                                 <div className="mt-3 border border-indigo-200 p-3 rounded-lg bg-indigo-50/5 text-[9.5px] mb-3 avoid-break">
-                                  <span className="font-extrabold text-indigo-950 uppercase tracking-wider text-[8px] flex items-center gap-1.5 mb-2 pb-1 border-b border-indigo-150">
+                                  <span className="font-extrabold text-indigo-950 uppercase tracking-wider text-[8px] flex items-center gap-1.5 mb-2 pb-1 border-b border-indigo-200">
                                     Allegato Registro Calcolo di Laboratorio
                                   </span>
                                   <div className="space-y-1.5">
@@ -9631,15 +9848,23 @@ export function AccettazioneSection({
                                       </span>
                                     </div>
                                     <div className={`space-y-0.5 pt-1 ${revFieldBox(revReparto1)}`}>
-                                      <div className="font-mono text-[8.5px] font-bold text-slate-850 leading-tight">
-                                        {formatFirmatarioName(previewReportAcc.firmatarioReparto1 || (operators || []).find(o => o.attivo !== false && o.autorizzatoFirma !== false && ((o.ruoloFirma || '').toLowerCase() === 'responsabile di reparto' || (o.ruolo || '').toLowerCase() === 'responsabile di reparto'))?.nome || 'Dott.ssa S. Bianchi')}
+                                      <div className="font-mono text-[8.5px] font-bold text-slate-900 leading-tight">
+                                        {previewReportAcc.firmatarioReparto1
+                                          ? formatFirmatarioName(previewReportAcc.firmatarioReparto1)
+                                          : previewReportAcc.riesaminatoDa
+                                            ? formatFirmatarioName(previewReportAcc.riesaminatoDa)
+                                            : <span className="text-rose-600 italic font-sans font-semibold">Da assegnare</span>}
                                         {revDeltaSup(revReparto1)}
                                       </div>
-                                      <div className="text-[6.5px] text-slate-500 font-semibold tracking-tight uppercase leading-normal font-sans">Responsabile di Reparto</div>
+                                      <div className="text-[6.5px] text-slate-500 font-semibold tracking-tight uppercase leading-normal font-sans">
+                                        {previewReportAcc.ruoloRiesaminatore && !previewReportAcc.firmatarioReparto1
+                                          ? previewReportAcc.ruoloRiesaminatore
+                                          : 'Responsabile di Reparto'}
+                                      </div>
                                     </div>
                                     {previewReportAcc.firmatarioReparto2 && (
                                       <div className={`space-y-0.5 pt-1.5 border-t border-slate-100 ${revFieldBox(revReparto2)}`}>
-                                        <div className="font-mono text-[8.5px] font-bold text-slate-850 leading-tight">
+                                        <div className="font-mono text-[8.5px] font-bold text-slate-900 leading-tight">
                                           {formatFirmatarioName(previewReportAcc.firmatarioReparto2)}
                                           {revDeltaSup(revReparto2)}
                                         </div>
@@ -9659,10 +9884,12 @@ export function AccettazioneSection({
                                     </div>
                                     <div className="space-y-1 pt-1">
                                       <div className="font-mono text-[8.5px] font-bold text-slate-900 leading-tight uppercase font-medium">
-                                        {formatFirmatarioName(previewReportAcc.firmatarioTecnico || (operators || []).find(o => o.attivo !== false && o.autorizzatoFirma !== false && ((o.ruoloFirma || '').toLowerCase().includes('tecnico') || (o.ruolo || '').toLowerCase() === 'responsabile tecnico'))?.nome || 'Dott. Chim. F. Lupo')}
+                                        {previewReportAcc.approvatoDa || previewReportAcc.firmatarioTecnico
+                                          ? formatFirmatarioName(previewReportAcc.approvatoDa || previewReportAcc.firmatarioTecnico || '')
+                                          : <span className="text-rose-600 italic font-sans font-semibold normal-case">Firmatario tecnico non assegnato</span>}
                                       </div>
                                       <div className="text-[6.5px] text-slate-500 font-semibold tracking-tight uppercase leading-normal font-sans">
-                                        {previewReportAcc.ruoloFirmatarioTecnico || 'Responsabile Tecnico'}
+                                        {previewReportAcc.ruoloApprovatore || previewReportAcc.ruoloFirmatarioTecnico || 'Responsabile Tecnico'}
                                       </div>
                                     </div>
                                   </div>
@@ -9689,7 +9916,7 @@ export function AccettazioneSection({
 
                                     {hasConformitaText && (
                                       <div className={`mt-4 mb-3 p-3 rounded-lg border ${revConformita ? 'border-amber-400 bg-amber-50/40' : 'border-emerald-200 bg-emerald-55/20'} text-[9.5px] leading-relaxed text-slate-700 font-medium relative text-left avoid-break`}>
-                                        <span className="absolute -top-2 left-4 bg-white border border-emerald-200 px-2 rounded-full text-[7.5px] font-black text-emerald-800 uppercase tracking-widest block shadow-3xs">
+                                        <span className="absolute -top-2 left-4 bg-white border border-emerald-200 px-2 rounded-full text-[7.5px] font-black text-emerald-800 uppercase tracking-widest block shadow-2xs">
                                           Dichiarazione di Conformità / Giudizio di Conformità{revDeltaSup(revConformita)}
                                         </span>
                                         <p className="whitespace-pre-line font-medium leading-relaxed">{previewReportAcc.dichiarazioneConformita}</p>
@@ -9698,7 +9925,7 @@ export function AccettazioneSection({
 
                                     {hasOpinioniText && (
                                       <div className={`mt-4 mb-3 p-3 rounded-lg border ${revOpinioni ? 'border-amber-400 bg-amber-50/40' : 'border-indigo-200 bg-indigo-50/10'} text-[9.5px] leading-relaxed text-slate-700 font-medium relative text-left avoid-break`}>
-                                        <span className="absolute -top-2 left-4 bg-white border border-indigo-150 px-2 rounded-full text-[7.5px] font-black text-indigo-900 uppercase tracking-widest block shadow-3xs">
+                                        <span className="absolute -top-2 left-4 bg-white border border-indigo-200 px-2 rounded-full text-[7.5px] font-black text-indigo-900 uppercase tracking-widest block shadow-2xs">
                                           Opinioni ed Interpretazioni{revDeltaSup(revOpinioni)}
                                         </span>
                                         <p className="whitespace-pre-line font-medium leading-relaxed">{previewReportAcc.opinioniInterpretazioni}</p>
@@ -9729,8 +9956,62 @@ export function AccettazioneSection({
                                 );
                               })()}
 
-                              {/* NOTA DI RETTIFICA & REVISIONE */}
-                              {pageSpec.hasRevisione && previewReportAcc.revisioneCorrente !== undefined && previewReportAcc.revisioneCorrente > 0 && (
+                              {/* 4b. CLAUSOLA AUTOMATICA DATI / CAMPIONAMENTO FORNITI DAL CLIENTE (ISO/IEC 17025 §7.8.2.2 / ACCREDIA DT-09-DL) */}
+                              {pageSpec.isLastPage && isClientSampled && (
+                                <div className="mt-2.5 border border-slate-300 bg-slate-50/70 px-2.5 py-1.5 rounded-lg text-[7.5px] text-slate-700 leading-snug normal-case font-sans avoid-break text-left">
+                                  <span className="font-extrabold text-slate-800 uppercase tracking-wider text-[7px] font-mono block mb-0.5">
+                                    Dichiarazione sui dati e campionamento forniti dal Cliente (UNI CEI EN ISO/IEC 17025 §7.8.2.2 · ACCREDIA DT-09-DL)
+                                  </span>
+                                  <p>{CLIENT_SAMPLING_DISCLAIMER_DT09}</p>
+                                </div>
+                              )}
+
+                              {/* 4c. AUTORIZZAZIONE ALL'EMISSIONE & INTEGRITÀ DOCUMENTALE (ACCREDIA DT-09-DL §7.8.1 — Rev. 00 e Rev. 01+) */}
+                              {pageSpec.isLastPage && isApprovedRdp && (
+                                <div className="mt-2.5 border border-emerald-200 bg-emerald-50/35 px-2.5 py-1.5 rounded-lg text-[7.5px] text-slate-700 leading-snug normal-case font-sans avoid-break text-left">
+                                  <div className="flex items-center justify-between gap-2 border-b border-emerald-200/70 pb-0.5 mb-1">
+                                    <span className="font-extrabold uppercase tracking-wider text-[7px] text-emerald-900 font-mono">
+                                      Riesame Tecnico, Autorizzazione all&apos;Emissione &amp; Integrità (ISO/IEC 17025 §7.8.1 · ACCREDIA DT-09-DL)
+                                    </span>
+                                    {previewReportAcc.hashIntegritaRdp && (
+                                      <span className="font-mono font-bold text-[7px] text-emerald-900 bg-white/80 border border-emerald-200 px-1.5 py-0.5 rounded">
+                                        Cod. Integrità: {previewReportAcc.hashIntegritaRdp}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="space-y-0.5">
+                                    {previewReportAcc.riesaminatoDa && (
+                                      <p>
+                                        <strong>Riesame Tecnico:</strong>{' '}
+                                        <span className="font-mono font-bold text-slate-800">{previewReportAcc.riesaminatoDa}</span>
+                                        {previewReportAcc.ruoloRiesaminatore ? ` (${previewReportAcc.ruoloRiesaminatore})` : ''}
+                                        {previewReportAcc.dataOraRiesame ? ` · ${previewReportAcc.dataOraRiesame}` : ''}
+                                      </p>
+                                    )}
+                                    <p>
+                                      <strong>Autorizzazione all&apos;Emissione:</strong>{' '}
+                                      <span className="font-mono font-bold text-emerald-900">
+                                        {previewReportAcc.approvatoDa || previewReportAcc.firmatarioTecnico}
+                                      </span>
+                                      {(previewReportAcc.ruoloApprovatore || previewReportAcc.ruoloFirmatarioTecnico) && (
+                                        <span> ({previewReportAcc.ruoloApprovatore || previewReportAcc.ruoloFirmatarioTecnico})</span>
+                                      )}
+                                      {' '}il{' '}
+                                      <span className="font-mono font-bold">
+                                        {previewReportAcc.dataOraApprovazione || formatRdpDateIt(previewReportAcc.dataRevisione || effectiveEmissionDate)}
+                                      </span>
+                                      {' '}mediante convalida con PIN personale · Data emissione congelata:{' '}
+                                      <span className="font-mono font-bold">{effectiveEmissionDate.split('-').reverse().join('/')}</span>.
+                                    </p>
+                                    <p className="text-[6.8px] text-slate-500 italic">
+                                      Documento informatico generato da LIMS controllato e predisposto per l&apos;apposizione di firma digitale qualificata (PAdES / CAD D.Lgs. 82/2005).
+                                    </p>
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* NOTA DI RETTIFICA & REVISIONE (Solo per revisioni formalmente approvate) */}
+                              {pageSpec.hasRevisione && previewReportAcc.revisioneCorrente !== undefined && previewReportAcc.revisioneCorrente > 0 && isApprovedRdp && (
                                 <div className="mt-3 border border-amber-300 bg-amber-50/20 p-2.5 rounded-lg text-[8px] text-slate-700 leading-normal normal-case font-normal avoid-break text-left shadow-2xs">
                                   <div className="flex items-center justify-between border-b border-amber-200 pb-1 mb-1">
                                     <span className="font-extrabold uppercase tracking-wider text-[7.5px] text-amber-900 text-left">
@@ -9742,7 +10023,7 @@ export function AccettazioneSection({
                                       </span>
                                     )}
                                   </div>
-                                  <p className="text-slate-850 text-left font-medium">
+                                  <p className="text-slate-900 text-left font-medium">
                                     Il presente Rapporto di Prova in <strong>Revisione {String(previewReportAcc.revisioneCorrente).padStart(2, '0')}</strong> annulla e sostituisce a tutti gli effetti il Rapporto di Prova precedentemente emesso per questo campione (Rev. {String(previewReportAcc.revisioneCorrente - 1).padStart(2, '0')}).
                                   </p>
                                   {previewReportAcc.revisioneMotivo && (
@@ -9751,38 +10032,8 @@ export function AccettazioneSection({
                                     </p>
                                   )}
 
-                                  {/* SEZIONE APPROVAZIONE FORMALE O AVVISO BOZZA */}
-                                  {previewReportAcc.statoRevisione === 'In Bozza' ? (
-                                    <div className="mt-1.5 bg-rose-50/70 border border-rose-300 rounded px-2 py-1 text-left">
-                                      <p className="text-[7px] font-extrabold text-rose-800 uppercase tracking-wider mb-0.5 font-mono">
-                                        BOZZA DI REVISIONE IN LAVORAZIONE (NON ANCORA APPROVATA):
-                                      </p>
-                                      <p className="text-[7px] text-rose-900 leading-snug font-semibold">
-                                        Attenzione: La presente Revisione {String(previewReportAcc.revisioneCorrente).padStart(2, '0')} si trova attualmente in stato di <strong>BOZZA</strong> ed è in attesa di verifica Diff e convalida con PIN da parte del Responsabile autorizzato. Non costituisce emissione ufficiale definitiva.
-                                      </p>
-                                    </div>
-                                  ) : (
-                                    <div className="mt-1.5 bg-green-50/50 border border-green-200/70 rounded px-2 py-1 text-left">
-                                      <p className="text-[7px] font-extrabold text-green-800 uppercase tracking-wider mb-0.5 font-mono">
-                                        Approvazione Formale (ISO/IEC 17025 §7.8.8):
-                                      </p>
-                                      <p className="text-[7px] text-slate-700 leading-snug">
-                                        La presente revisione è stata <strong>approvata e firmata</strong> da{' '}
-                                        <span className="font-mono font-bold text-green-800">
-                                          {previewReportAcc.firmatarioTecnico || 'Responsabile Tecnico'}
-                                        </span>
-                                        {previewReportAcc.ruoloFirmatarioTecnico && (
-                                          <span className="text-slate-500"> ({previewReportAcc.ruoloFirmatarioTecnico})</span>
-                                        )}
-                                        {' '}il{' '}
-                                        <span className="font-mono font-bold">{formatRdpDateIt(previewReportAcc.dataRevisione || printDate)}</span>
-                                        {' '}mediante convalida con PIN personale. L&apos;approvazione sostituisce a tutti gli effetti la versione Rev. {String(previewReportAcc.revisioneCorrente - 1).padStart(2, '0')} che è da considerarsi annullata e sostituita.
-                                      </p>
-                                    </div>
-                                  )}
-
-                                  <p className="mt-1 text-[7px] text-slate-400 font-mono text-left border-t border-slate-200/60 pt-0.5">
-                                    Tracciabilità: ID {previewReportAcc.id}-REV-{previewReportAcc.revisioneCorrente} · Emissione digitale autorizzata da <strong>{previewReportAcc.firmatarioTecnico || 'Responsabile Tecnico'}</strong> il {formatRdpDateIt(previewReportAcc.dataRevisione || printDate)}.
+                                  <p className="mt-1 text-[7px] text-slate-500 font-mono text-left border-t border-slate-200/60 pt-0.5">
+                                    Tracciabilità: ID {previewReportAcc.id}-REV-{previewReportAcc.revisioneCorrente} · Emissione digitale autorizzata da <strong>{previewReportAcc.approvatoDa || previewReportAcc.firmatarioTecnico}</strong> il {formatRdpDateIt(previewReportAcc.dataRevisione || effectiveEmissionDate)}.
                                   </p>
                                 </div>
                               )}
@@ -9796,7 +10047,7 @@ export function AccettazioneSection({
                                 {previewReportAcc.revisioneCorrente !== undefined && previewReportAcc.revisioneCorrente > 0 && (
                                   <span className="font-bold text-slate-700"> Rev. {String(previewReportAcc.revisioneCorrente).padStart(2, '0')}</span>
                                 )}
-                                <span className="text-slate-400"> · Data: {printDate.split('-').reverse().join('/')}</span>
+                                <span className="text-slate-400"> · Data: {effectiveEmissionDate.split('-').reverse().join('/')}</span>
                               </div>
                               <div className="text-slate-400 hidden sm:block text-[7.5px] italic">
                                 La riproduzione parziale del presente documento è vietata senza autorizzazione scritta del laboratorio
@@ -9834,7 +10085,9 @@ export function AccettazioneSection({
                     </button>
 
                     <button
+                      disabled={!isApprovedRdp}
                       onClick={() => {
+                        if (!isApprovedRdp) return;
                         const container = document.getElementById('lims-printable-area');
                         if (container) {
                           const clone = container.cloneNode(true) as HTMLElement;
@@ -9986,10 +10239,19 @@ export function AccettazioneSection({
                           }
                         }
                       }}
-                      className="bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold px-5 py-2.5 text-xs rounded-xl cursor-pointer transition shadow-sm flex items-center gap-2"
+                      className={`font-extrabold px-5 py-2.5 text-xs rounded-xl transition shadow-sm flex items-center gap-2 ${
+                        isApprovedRdp
+                          ? 'bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer'
+                          : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                      }`}
+                      title={
+                        isApprovedRdp
+                          ? 'Stampa o esporta in PDF il Rapporto di Prova ufficialmente approvato'
+                          : 'Bloccato da ACCREDIA DT-09-DL §7.8.1.1: completa Riesame Tecnico e Approvazione con PIN prima di stampare o esportare il PDF'
+                      }
                     >
-                      <Printer className="h-4 w-4" />
-                      <span>Stampa Certificato A4</span>
+                      {isApprovedRdp ? <Printer className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+                      <span>{isApprovedRdp ? 'Stampa Certificato A4' : 'Stampa Bloccata (Non Approvato)'}</span>
                     </button>
                   </div>
                 </div>
@@ -10144,7 +10406,7 @@ export function AccettazioneSection({
                       value={tracingAccCustomOperator}
                       onChange={(e) => setTracingAccCustomOperator(e.target.value)}
                       placeholder="Nome e Cognome operatore..."
-                      className="w-full bg-white border border-slate-250 rounded-xl p-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900 mt-1.5 animate-fadeIn"
+                      className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900 mt-1.5 animate-fadeIn"
                       required
                     />
                   )}
@@ -10163,7 +10425,7 @@ export function AccettazioneSection({
                       setTracingAccError(null);
                     }}
                     placeholder="Digita la password dell&apos;operatore per autorizzare l&apos;operazione..."
-                    className="w-full bg-white border border-slate-250 rounded-xl p-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-950"
+                    className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-950"
                     required
                   />
                 </div>
@@ -10192,7 +10454,7 @@ export function AccettazioneSection({
                     setTracingAccId(null);
                     setTracingAccField(null);
                   }}
-                  className="flex-1 p-2.5 rounded-xl border border-slate-200 text-slate-650 font-bold hover:bg-slate-100 transition text-xs cursor-pointer"
+                  className="flex-1 p-2.5 rounded-xl border border-slate-200 text-slate-700 font-bold hover:bg-slate-100 transition text-xs cursor-pointer"
                 >
                   Annulla
                 </button>
@@ -10370,7 +10632,7 @@ export function AccettazioneSection({
                 <button
                   type="button"
                   onClick={() => setRevModalAcc(null)}
-                  className="px-4 py-2 rounded-xl border border-slate-250 text-slate-600 font-bold text-xs hover:bg-slate-100 transition cursor-pointer"
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-slate-600 font-bold text-xs hover:bg-slate-100 transition cursor-pointer"
                 >
                   Annulla
                 </button>
@@ -10531,7 +10793,7 @@ export function AccettazioneSection({
                         {vClient?.codiceFiscale ? `· C.F.: ${vClient.codiceFiscale}` : ''}
                       </p>
                       {vFattClient && vFattClient.id !== vClient?.id && (
-                        <p className="text-[10px] text-slate-500 pt-1 border-t border-slate-150">
+                        <p className="text-[10px] text-slate-500 pt-1 border-t border-slate-200">
                           Intestatario Fattura: <strong>{vFattClient.denominazione}</strong>
                         </p>
                       )}
@@ -10639,7 +10901,7 @@ export function AccettazioneSection({
                     {vProve.length > 0 ? (
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
                         {vProve.map((p, idx) => (
-                          <div key={p.id} className="flex items-center justify-between text-[11px] py-1 px-2 bg-slate-50 rounded border border-slate-150">
+                          <div key={p.id} className="flex items-center justify-between text-[11px] py-1 px-2 bg-slate-50 rounded border border-slate-200">
                             <span className="font-bold text-slate-800">
                               {idx + 1}. {p.nome} {!p.accreditataAccredia ? '*' : ''}
                             </span>
@@ -10718,6 +10980,25 @@ export function AccettazioneSection({
           );
         })()}
       </AnimatePresence>
+
+      {/* MODALE RIESAME TECNICO & APPROVAZIONE RDP (ACCREDIA DT-09-DL / ISO/IEC 17025 §7.8.1) */}
+      {approvalModalAccId && onCompleteTechnicalReview && onApproveOriginalRdp && (
+        <RdpApprovalModal
+          isOpen={true}
+          onClose={() => setApprovalModalAccId(null)}
+          accettazione={accettazioni.find(a => a.id === approvalModalAccId) || null}
+          operators={operators || []}
+          prove={prove}
+          strumenti={strumenti || []}
+          currentUser={currentUser}
+          onCompleteTechnicalReview={onCompleteTechnicalReview}
+          onApproveOriginalRdp={onApproveOriginalRdp}
+          onOpenPrintRdp={(accId) => {
+            const target = accettazioni.find(a => a.id === accId);
+            if (target) setPreviewReportAcc(target);
+          }}
+        />
+      )}
 
       {/* MODALE PREPARAZIONE EMAIL INVIO RAPPORTO DI PROVA */}
       {emailRdpAcc && (() => {

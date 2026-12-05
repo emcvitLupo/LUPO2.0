@@ -429,6 +429,15 @@ export interface RevisioneRDP {
   firmatarioReparto2?: string;
   firmatarioTecnico?: string;
   ruoloFirmatarioTecnico?: string;
+  // Tracciabilità ACCREDIA DT-09-DL nello snapshot immutabile
+  riesaminatoDa?: string;
+  ruoloRiesaminatore?: string;
+  dataOraRiesame?: string;
+  approvatoDa?: string;
+  ruoloApprovatore?: string;
+  dataOraApprovazione?: string;
+  dataEmissioneRdp?: string;
+  hashIntegritaRdp?: string;
 }
 
 export interface DatiEtichettaNutrizionaleSalvati {
@@ -561,6 +570,18 @@ export interface AccettazioneCampione {
   isLocked?: boolean;                             // Se bloccato dopo emissione (richiede apertura revisione per modifiche)
   dataRevisione?: string;                         // Data e ora dell'ultima revisione
   storicoRevisioni?: RevisioneRDP[];              // Storico delle revisioni passate archiviate
+
+  // ── Flusso ACCREDIA DT-09-DL (UNI CEI EN ISO/IEC 17025 §7.8.1 — Riesame, Approvazione, Data Congelata & Integrità) ──
+  statoEmissioneRdp?: 'In Lavorazione' | 'Riesaminato' | 'Approvato';
+  riesaminatoDa?: string;
+  ruoloRiesaminatore?: string;
+  dataOraRiesame?: string;
+  noteRiesameTecnico?: string;
+  approvatoDa?: string;
+  ruoloApprovatore?: string;
+  dataOraApprovazione?: string;
+  dataEmissioneRdp?: string;                      // Data di emissione ufficiale congelata all'approvazione (YYYY-MM-DD)
+  hashIntegritaRdp?: string;                      // Impronta deterministica integrità documento (es. DT09-XXXX-XXXX-XXXX)
 
   // Dati salvati per Aree Specialistiche
   datiEtichettaNutrizionale?: DatiEtichettaNutrizionaleSalvati;

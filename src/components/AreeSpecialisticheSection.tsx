@@ -459,13 +459,13 @@ export function AreeSpecialisticheSection({
             </div>
           </div>
 
-          <div className="mt-6 pt-5 border-t border-slate-150">
+          <div className="mt-6 pt-5 border-t border-slate-200">
             <button
               onClick={() => {
                 setTargetSampleId(null);
                 setIsNutriModalOpen(true);
               }}
-              className="w-full bg-emerald-650 hover:bg-emerald-700 text-white font-black text-xs uppercase tracking-wider py-3.5 px-6 rounded-2xl transition flex items-center justify-center gap-2 cursor-pointer shadow-sm active:scale-[0.99]"
+              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs uppercase tracking-wider py-3.5 px-6 rounded-2xl transition flex items-center justify-center gap-2 cursor-pointer shadow-sm active:scale-[0.99]"
             >
               <span>Apri Stesura Etichetta Nutrizionale</span>
               <ArrowRight className="h-4 w-4" />
@@ -630,7 +630,7 @@ export function AreeSpecialisticheSection({
             </div>
           </div>
 
-          <div className="mt-6 pt-5 border-t border-slate-150">
+          <div className="mt-6 pt-5 border-t border-slate-200">
             <button
               onClick={() => {
                 setTargetSampleId(null);

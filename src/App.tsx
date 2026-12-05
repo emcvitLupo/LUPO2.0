@@ -171,6 +171,8 @@ export default function App() {
     handleDeleteAccettazione,
     handleUpdateAccettazione,
     handleStartRevisionBozza,
+    handleCompleteTechnicalReview,
+    handleApproveOriginalRdp,
     handleApproveAndEmitRevision,
     handleCancelRevisionBozza,
     handleEmitNewRevision,
@@ -335,7 +337,7 @@ export default function App() {
               className={`w-full px-4 py-3 rounded-xl text-xs font-bold transition flex items-center gap-3 cursor-pointer ${
                 activeTab === 'dashboard'
                   ? 'bg-indigo-500 text-white shadow-sm'
-                  : 'text-slate-650 hover:bg-slate-50 hover:text-slate-900'
+                  : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
               }`}
             >
               <LayoutDashboard className={`h-4 w-4 shrink-0 ${activeTab === 'dashboard' ? 'text-white' : 'text-indigo-500'}`} />
@@ -348,7 +350,7 @@ export default function App() {
                 className={`w-full px-4 py-3 rounded-xl text-xs font-bold transition flex items-center justify-between gap-3 cursor-pointer ${
                   activeTab === 'clienti'
                     ? 'bg-indigo-500 text-white shadow-sm'
-                    : 'text-slate-650 hover:bg-slate-50 hover:text-slate-900'
+                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                 }`}
                 id="sidebar-clienti"
               >
@@ -370,7 +372,7 @@ export default function App() {
                 className={`w-full px-4 py-3 rounded-xl text-xs font-bold transition flex items-center gap-3 cursor-pointer ${
                   activeTab === 'prove'
                     ? 'bg-indigo-500 text-white shadow-sm'
-                    : 'text-slate-650 hover:bg-slate-50 hover:text-slate-900'
+                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                 }`}
                 id="sidebar-prove"
               >
@@ -385,7 +387,7 @@ export default function App() {
                 className={`w-full px-4 py-3 rounded-xl text-xs font-bold transition flex items-center gap-3 cursor-pointer ${
                   activeTab === 'areeSpecialistiche'
                     ? 'bg-indigo-500 text-white shadow-sm'
-                    : 'text-slate-650 hover:bg-slate-50 hover:text-slate-900'
+                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                 }`}
                 id="sidebar-aree-specialistiche"
               >
@@ -400,7 +402,7 @@ export default function App() {
                 className={`w-full px-4 py-3 rounded-xl text-xs font-bold transition flex items-center justify-between gap-3 cursor-pointer ${
                   activeTab === 'preventivi'
                     ? 'bg-indigo-500 text-white shadow-sm'
-                    : 'text-slate-650 hover:bg-slate-50 hover:text-slate-900'
+                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                 }`}
                 id="sidebar-preventivi"
               >
@@ -424,7 +426,7 @@ export default function App() {
                 className={`w-full px-4 py-3 rounded-xl text-xs font-bold transition flex items-center justify-between gap-3 cursor-pointer ${
                   activeTab === 'accettazione'
                     ? 'bg-indigo-500 text-white shadow-sm'
-                    : 'text-slate-650 hover:bg-slate-50 hover:text-slate-900'
+                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                 }`}
                 id="sidebar-accettazione"
               >
@@ -448,7 +450,7 @@ export default function App() {
                 className={`w-full px-4 py-3 rounded-xl text-xs font-bold transition flex items-center justify-between gap-3 cursor-pointer ${
                   activeTab === 'revisioniRdp'
                     ? 'bg-indigo-500 text-white shadow-sm'
-                    : 'text-slate-650 hover:bg-slate-50 hover:text-slate-900'
+                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                 }`}
                 id="sidebar-revisioni-rdp"
               >
@@ -476,7 +478,7 @@ export default function App() {
                 className={`w-full px-4 py-3 rounded-xl text-xs font-bold transition flex items-center justify-between gap-3 cursor-pointer ${
                   activeTab === 'fatturazione'
                     ? 'bg-indigo-500 text-white shadow-sm'
-                    : 'text-slate-650 hover:bg-slate-50 hover:text-slate-900'
+                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                 }`}
                 id="sidebar-fatturazione"
               >
@@ -500,7 +502,7 @@ export default function App() {
                 className={`w-full px-4 py-3 rounded-xl text-xs font-bold transition flex items-center justify-between gap-3 cursor-pointer ${
                   activeTab === 'reagentario'
                     ? 'bg-indigo-500 text-white shadow-sm'
-                    : 'text-slate-650 hover:bg-slate-50 hover:text-slate-900'
+                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                 }`}
                 id="sidebar-reagentario"
               >
@@ -524,7 +526,7 @@ export default function App() {
                 className={`w-full px-4 py-3 rounded-xl text-xs font-bold transition flex items-center gap-3 cursor-pointer ${
                   activeTab === 'strumenti'
                     ? 'bg-indigo-500 text-white shadow-sm'
-                    : 'text-slate-650 hover:bg-slate-50 hover:text-slate-900'
+                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                 }`}
                 id="sidebar-strumenti"
               >
@@ -539,7 +541,7 @@ export default function App() {
                 className={`w-full px-4 py-3 rounded-xl text-xs font-bold transition flex items-center gap-3 cursor-pointer ${
                   activeTab === 'operatori'
                     ? 'bg-indigo-500 text-white shadow-sm'
-                    : 'text-slate-650 hover:bg-slate-50 hover:text-slate-900'
+                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                 }`}
                 id="sidebar-operatori"
               >
@@ -554,7 +556,7 @@ export default function App() {
                 className={`w-full px-4 py-3 rounded-xl text-xs font-bold transition flex items-center gap-3 cursor-pointer ${
                   activeTab === 'audit'
                     ? 'bg-indigo-500 text-white shadow-sm'
-                    : 'text-slate-650 hover:bg-slate-50 hover:text-slate-900'
+                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                 }`}
                 id="sidebar-audit"
               >
@@ -569,7 +571,7 @@ export default function App() {
                 className={`w-full px-4 py-3 rounded-xl text-xs font-bold transition flex items-center gap-3 cursor-pointer ${
                   activeTab === 'statistiche'
                     ? 'bg-indigo-500 text-white shadow-sm'
-                    : 'text-slate-650 hover:bg-slate-50 hover:text-slate-900'
+                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                 }`}
                 id="sidebar-statistiche"
               >
@@ -579,7 +581,7 @@ export default function App() {
             )}
 
             {hasAccessTo('backupDrive') && (
-              <div className="pt-2.5 mt-2 border-t border-slate-150">
+              <div className="pt-2.5 mt-2 border-t border-slate-200">
                 <button
                   onClick={() => setShowBackupModal(true)}
                   className="w-full p-2.5 rounded-2xl text-left transition-all duration-300 flex items-center justify-between gap-2.5 cursor-pointer bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 hover:from-indigo-900 hover:via-indigo-800 hover:to-slate-900 text-white border border-indigo-500/30 shadow-sm hover:shadow-md group"
@@ -599,7 +601,7 @@ export default function App() {
                       </svg>
                       <span
                         className={`absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ring-slate-900 ${
-                          isBackupOverdue ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400'
+                          isBackupOverdue ? 'bg-amber-400' : 'bg-emerald-400'
                         }`}
                       />
                     </div>
@@ -629,16 +631,16 @@ export default function App() {
         </div>
 
         {/* Unified Status & Auth Control Center */}
-        <div className="mx-6 bg-slate-50 border border-slate-205 rounded-2xl divide-y divide-slate-150 overflow-hidden shadow-2xs">
+        <div className="mx-6 bg-slate-50 border border-slate-200 rounded-2xl divide-y divide-slate-200 overflow-hidden shadow-2xs">
           {/* Section A: Database Supabase */}
           <div className="p-4 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] uppercase font-black tracking-wider text-slate-450 flex items-center gap-1.5">
+              <span className="text-[10px] uppercase font-black tracking-wider text-slate-500 flex items-center gap-1.5">
                 <Database className="h-3 w-3 text-emerald-600" /> Database Supabase
               </span>
               <div className="flex items-center gap-1.5">
                 <span className={`h-2 w-2 rounded-full ${
-                  supabaseStatus === 'connected' ? 'bg-emerald-500 animate-pulse' :
+                  supabaseStatus === 'connected' ? 'bg-emerald-500' :
                   supabaseStatus === 'loading' ? 'bg-amber-500 animate-pulse' :
                   supabaseStatus === 'error' ? 'bg-rose-500' :
                   'bg-slate-300'
@@ -689,7 +691,7 @@ export default function App() {
           {/* Section B: User Session */}
           <div className="p-4 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] uppercase font-black tracking-wider text-slate-450 flex items-center gap-1.5">
+              <span className="text-[10px] uppercase font-black tracking-wider text-slate-500 flex items-center gap-1.5">
                 <KeyRound className="h-3 w-3 text-indigo-600" /> Sessione Utente
               </span>
               {currentUser ? (
@@ -702,7 +704,7 @@ export default function App() {
                    userRole === 'admin' ? 'Amministratore' : 'Utente'}
                 </span>
               ) : (
-                <span className="bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider border border-slate-250">
+                <span className="bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider border border-slate-300">
                   Ospite
                 </span>
 
@@ -784,10 +786,10 @@ export default function App() {
 
       {/* MOBILE COMPANION DRAWER MENU */}
       {mobileMenuOpen && (
-        <div className="lg:hidden bg-white border-b border-slate-150 p-4 space-y-2 flex flex-col">
+        <div className="lg:hidden bg-white border-b border-slate-200 p-4 space-y-2 flex flex-col">
           <button
             onClick={() => { setActiveTab('dashboard'); setMobileMenuOpen(false); }}
-            className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'dashboard' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-650'}`}
+            className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'dashboard' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-700'}`}
           >
             <LayoutDashboard className="h-4 w-4 text-indigo-500" />
             <span>Dashboard</span>
@@ -796,7 +798,7 @@ export default function App() {
           {hasAccessTo('clienti') && (
             <button
               onClick={() => { setActiveTab('clienti'); setMobileMenuOpen(false); }}
-              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'clienti' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-650'}`}
+              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'clienti' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-700'}`}
             >
               <Users className="h-4 w-4 text-blue-500" />
               <span>Clienti</span>
@@ -806,7 +808,7 @@ export default function App() {
           {hasAccessTo('prove') && (
             <button
               onClick={() => { setActiveTab('prove'); setMobileMenuOpen(false); }}
-              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'prove' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-650'}`}
+              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'prove' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-700'}`}
             >
               <FlaskConical className="h-4 w-4 text-amber-500" />
               <span>Prove</span>
@@ -816,7 +818,7 @@ export default function App() {
           {hasAccessTo('areeSpecialistiche') && (
             <button
               onClick={() => { setActiveTab('areeSpecialistiche'); setMobileMenuOpen(false); }}
-              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'areeSpecialistiche' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-650'}`}
+              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'areeSpecialistiche' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-700'}`}
             >
               <Scale className="h-4 w-4 text-emerald-600" />
               <span>Aree Specialistiche (Nutrizione & Rifiuti)</span>
@@ -826,7 +828,7 @@ export default function App() {
           {hasAccessTo('preventivi') && (
             <button
               onClick={() => { setActiveTab('preventivi'); setMobileMenuOpen(false); }}
-              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'preventivi' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-650'}`}
+              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'preventivi' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-700'}`}
             >
               <FileSpreadsheet className="h-4 w-4 text-emerald-500" />
               <span>Preventivi</span>
@@ -836,7 +838,7 @@ export default function App() {
           {hasAccessTo('accettazione') && (
             <button
               onClick={() => { setActiveTab('accettazione'); setMobileMenuOpen(false); }}
-              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'accettazione' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-650'}`}
+              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'accettazione' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-700'}`}
             >
               <TestTubeDiagonal className="h-4 w-4 text-indigo-500" />
               <span>Accettazione Campioni</span>
@@ -846,7 +848,7 @@ export default function App() {
           {hasAccessTo('revisioniRdp') && (
             <button
               onClick={() => { setActiveTab('revisioniRdp'); setMobileMenuOpen(false); }}
-              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'revisioniRdp' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-650'}`}
+              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'revisioniRdp' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-700'}`}
             >
               <GitCompare className="h-4 w-4 text-rose-600" />
               <span>Revisioni &amp; Riemissioni RdP</span>
@@ -856,7 +858,7 @@ export default function App() {
           {hasAccessTo('fatturazione') && (
             <button
               onClick={() => { setActiveTab('fatturazione'); setMobileMenuOpen(false); }}
-              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'fatturazione' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-650'}`}
+              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'fatturazione' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-700'}`}
             >
               <Receipt className="h-4 w-4 text-amber-600" />
               <span>Fatturazione</span>
@@ -866,7 +868,7 @@ export default function App() {
           {hasAccessTo('reagentario') && (
             <button
               onClick={() => { setActiveTab('reagentario'); setMobileMenuOpen(false); }}
-              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'reagentario' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-650'}`}
+              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'reagentario' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-700'}`}
             >
               <Beaker className="h-4 w-4 text-purple-500" />
               <span>Reagentario</span>
@@ -876,7 +878,7 @@ export default function App() {
           {hasAccessTo('strumenti') && (
             <button
               onClick={() => { setActiveTab('strumenti'); setMobileMenuOpen(false); }}
-              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'strumenti' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-650'}`}
+              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'strumenti' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-700'}`}
             >
               <Gauge className="h-4 w-4 text-cyan-600" />
               <span>Strumentazione & Tarature</span>
@@ -886,7 +888,7 @@ export default function App() {
           {hasAccessTo('operatori') && (
             <button
               onClick={() => { setActiveTab('operatori'); setMobileMenuOpen(false); }}
-              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'operatori' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-650'}`}
+              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'operatori' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-700'}`}
             >
               <UserCheck className="h-4 w-4 text-slate-700" />
               <span>Gestione Operatori & Firme</span>
@@ -896,7 +898,7 @@ export default function App() {
           {hasAccessTo('audit') && (
             <button
               onClick={() => { setActiveTab('audit'); setMobileMenuOpen(false); }}
-              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'audit' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-650'}`}
+              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'audit' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-700'}`}
             >
               <History className="h-4 w-4 text-indigo-500" />
               <span>Registro Attività / Log</span>
@@ -906,7 +908,7 @@ export default function App() {
           {hasAccessTo('statistiche') && (
             <button
               onClick={() => { setActiveTab('statistiche'); setMobileMenuOpen(false); }}
-              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'statistiche' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-650'}`}
+              className={`px-4 py-2.5 text-xs font-bold rounded-lg text-left flex items-center gap-3 ${activeTab === 'statistiche' ? 'bg-indigo-50 text-indigo-700 border-l-4 border-l-indigo-500' : 'text-slate-700'}`}
             >
               <BarChart3 className="h-4 w-4 text-emerald-600" />
               <span>Statistiche & Analisi</span>
@@ -941,17 +943,17 @@ export default function App() {
 
           {/* Mobile Supabase Status and Auth Widget */}
 
-          <div className="border-t border-slate-150 pt-4 mt-2">
-            <div className="bg-slate-50 border border-slate-200 rounded-2xl divide-y divide-slate-150 overflow-hidden shadow-2xs">
+          <div className="border-t border-slate-200 pt-4 mt-2">
+            <div className="bg-slate-50 border border-slate-200 rounded-2xl divide-y divide-slate-200 overflow-hidden shadow-2xs">
               {/* Database Status */}
               <div className="p-3.5 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[9.5px] uppercase font-black tracking-wider text-slate-450 flex items-center gap-1">
+                  <span className="text-[9.5px] uppercase font-black tracking-wider text-slate-500 flex items-center gap-1">
                     <Database className="h-3 w-3 text-emerald-600" /> Database Supabase
                   </span>
                   <div className="flex items-center gap-1">
                     <span className={`h-1.5 w-1.5 rounded-full ${
-                      supabaseStatus === 'connected' ? 'bg-emerald-500 animate-pulse' :
+                      supabaseStatus === 'connected' ? 'bg-emerald-500' :
                       supabaseStatus === 'loading' ? 'bg-amber-500 animate-pulse' :
                       supabaseStatus === 'error' ? 'bg-rose-500' :
                       'bg-slate-300'
@@ -975,7 +977,7 @@ export default function App() {
               {/* User Session */}
               <div className="p-3.5 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[9.5px] uppercase font-black tracking-wider text-slate-450 flex items-center gap-1">
+                  <span className="text-[9.5px] uppercase font-black tracking-wider text-slate-500 flex items-center gap-1">
                     <KeyRound className="h-3 w-3 text-indigo-600" /> Sessione
                   </span>
                   {currentUser ? (
@@ -996,7 +998,7 @@ export default function App() {
                 </div>
                 {currentUser ? (
                   <div className="space-y-2">
-                    <div className="text-[9px] text-slate-750 font-semibold truncate bg-slate-100/60 p-1 rounded border border-slate-200/50 flex items-center gap-1">
+                    <div className="text-[9px] text-slate-700 font-semibold truncate bg-slate-100/60 p-1 rounded border border-slate-200/50 flex items-center gap-1">
                       <span className="h-1 w-1 rounded-full bg-emerald-500 shrink-0" />
                       <span className="truncate">{currentUser.email}</span>
                     </div>
@@ -1152,82 +1154,39 @@ export default function App() {
           
           {/* A) CHOSEN TAB: DASHBOARD */}
           {activeTab === 'dashboard' && hasAccessTo('dashboard') && (
-            <div className="space-y-8 animate-fadeIn">
+            <div className="space-y-6 animate-fadeIn">
               
-              {/* Titolo Tab + Stato Cloud & Utente Compatto */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              {/* Intestazione Pulita + Ricerca Globale (senza duplicare il pannello Cloud/Utente già nella Sidebar) */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight" id="dashboard-main-title">
+                  <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight" id="dashboard-main-title">
                     Dashboard
                   </h1>
-                  <p className="text-slate-500 mt-1 text-sm sm:text-base">
-                    Benvenuto in LUPO 2.0 — monitora le attività operative in tempo reale o accedi ai moduli del laboratorio.
+                  <p className="text-slate-500 mt-0.5 text-sm">
+                    Panoramica operativa in tempo reale del laboratorio.
                   </p>
                 </div>
 
-                {/* Pillola compatta Stato Cloud & Sessione + Ricerca Globale */}
-                <div className="flex flex-wrap items-center gap-2.5 bg-white border border-slate-200 rounded-2xl px-4 py-2.5 shadow-2xs">
-                  <div className="pr-2.5 border-r border-slate-150">
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setShowGlobalSearch(true)}
+                    className="inline-flex items-center gap-2.5 px-3.5 py-2 bg-white hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 border border-slate-200 hover:border-indigo-200 rounded-xl text-xs font-semibold transition cursor-pointer shadow-2xs"
+                    title="Cerca istantaneamente tra Clienti, Campioni/RdP, Preventivi, Fatture, Prove e Strumenti (Ctrl + K)"
+                  >
+                    <Search className="h-3.5 w-3.5 text-indigo-600" />
+                    <span>Cerca ovunque...</span>
+                    <kbd className="px-1.5 py-0.5 bg-slate-50 border border-slate-200 rounded text-[10px] font-mono text-slate-400">
+                      Ctrl+K
+                    </kbd>
+                  </button>
+                  {supabaseStatus === 'error' && (
                     <button
-                      onClick={() => setShowGlobalSearch(true)}
-                      className="inline-flex items-center gap-2 px-3 py-1.5 bg-slate-50 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 border border-slate-200 hover:border-indigo-200 rounded-xl text-[11px] font-bold transition cursor-pointer"
-                      title="Cerca istantaneamente tra Clienti, Campioni/RdP, Preventivi, Fatture, Prove e Strumenti (Ctrl + K)"
+                      onClick={() => setShowErrorModal(true)}
+                      className="px-3 py-2 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl cursor-pointer transition"
                     >
-                      <Search className="h-3.5 w-3.5 text-indigo-600" />
-                      <span>Cerca ovunque...</span>
-                      <kbd className="px-1.5 py-0.2 bg-white border border-slate-200 rounded text-[9px] font-mono text-slate-400">
-                        Ctrl+K
-                      </kbd>
+                      Errore Cloud · Dettagli
                     </button>
-                  </div>
-                  <div className="flex items-center gap-2 pr-2.5 border-r border-slate-150">
-                    <span className={`h-2 w-2 rounded-full ${
-                      supabaseStatus === 'connected' ? 'bg-emerald-500 animate-pulse' :
-                      supabaseStatus === 'loading' ? 'bg-amber-500 animate-pulse' :
-                      supabaseStatus === 'error' ? 'bg-rose-500' : 'bg-slate-300'
-                    }`} />
-                    <span className="text-[11px] font-bold text-slate-700">
-                      Cloud: {supabaseStatus === 'connected' ? 'Sincronizzato' : supabaseStatus === 'error' ? 'Errore Schema' : 'Locale'}
-                    </span>
-                    {supabaseStatus === 'connected' && (
-                      <button
-                        onClick={handleSyncLocalData}
-                        className="p-1 text-emerald-600 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
-                        title="Sincronizza ora con Supabase"
-                      >
-                        <FolderSync className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                    {supabaseStatus === 'error' && (
-                      <button
-                        onClick={() => setShowErrorModal(true)}
-                        className="text-[10px] text-rose-600 underline font-bold cursor-pointer"
-                      >
-                        Dettagli
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-semibold text-slate-600 truncate max-w-[180px]">
-                      {currentUser ? currentUser.email : 'Modalità Ospite'}
-                    </span>
-                    {currentUser ? (
-                      <button
-                        onClick={handleLogout}
-                        className="text-[10px] font-bold text-slate-500 hover:text-slate-800 bg-slate-100 px-2 py-1 rounded-lg transition cursor-pointer"
-                      >
-                        Esci
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => setShowLoginModal(true)}
-                        className="text-[10px] font-bold text-white bg-indigo-600 hover:bg-indigo-700 px-2.5 py-1 rounded-lg transition cursor-pointer"
-                      >
-                        Accedi
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </div>
               </div>
 
@@ -1316,7 +1275,7 @@ export default function App() {
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                     {/* 1. Scadenze Consegna Campioni (TAT) */}
                     {hasAccessTo('accettazione') && (
-                      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-3xs flex flex-col justify-between">
+                      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs flex flex-col justify-between">
                         <div>
                           <div className="flex justify-between items-center mb-3.5">
                             <div className="flex items-center gap-2">
@@ -1354,7 +1313,7 @@ export default function App() {
                                 </div>
                                 <div className="shrink-0">
                                   {sample.inRitardo ? (
-                                    <span className="px-2 py-0.5 bg-rose-100 text-rose-800 border border-rose-200 text-[9.5px] font-black rounded uppercase animate-pulse">
+                                    <span className="px-2 py-0.5 bg-rose-100 text-rose-800 border border-rose-200 text-[9.5px] font-black rounded uppercase">
                                       Ritardo {Math.abs(sample.daysLeft)} gg
                                     </span>
                                   ) : sample.scadeOggi ? (
@@ -1373,7 +1332,7 @@ export default function App() {
                               <div className="text-center py-5 text-xs text-slate-400 flex flex-col items-center justify-center gap-1.5">
                                 <CheckCircle className="h-6 w-6 text-emerald-500/80" />
                                 <p className="font-bold text-slate-700">Consegne nei tempi</p>
-                                <p className="text-[10px] text-slate-450">Nessun campione in ritardo o in scadenza entro 3 giorni.</p>
+                                <p className="text-[10px] text-slate-500">Nessun campione in ritardo o in scadenza entro 3 giorni.</p>
                               </div>
                             )}
                           </div>
@@ -1383,7 +1342,7 @@ export default function App() {
 
                     {/* 2. Tarature Strumenti (ISO 17025 §6.4.4) */}
                     {hasAccessTo('strumenti') && (
-                      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-3xs flex flex-col justify-between">
+                      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs flex flex-col justify-between">
                         <div>
                           <div className="flex justify-between items-center mb-3.5">
                             <div className="flex items-center gap-2">
@@ -1421,7 +1380,7 @@ export default function App() {
                                 </div>
                                 <div className="shrink-0">
                                   {str.scaduta ? (
-                                    <span className="px-2 py-0.5 bg-rose-100 text-rose-800 border border-rose-200 text-[9.5px] font-black rounded uppercase animate-pulse">
+                                    <span className="px-2 py-0.5 bg-rose-100 text-rose-800 border border-rose-200 text-[9.5px] font-black rounded uppercase">
                                       SCADUTA
                                     </span>
                                   ) : (
@@ -1436,7 +1395,7 @@ export default function App() {
                               <div className="text-center py-5 text-xs text-slate-400 flex flex-col items-center justify-center gap-1.5">
                                 <CheckCircle className="h-6 w-6 text-emerald-500/80" />
                                 <p className="font-bold text-slate-700">Tarature conformi</p>
-                                <p className="text-[10px] text-slate-450">Nessuno strumento scaduto o in scadenza entro 30 giorni.</p>
+                                <p className="text-[10px] text-slate-500">Nessuno strumento scaduto o in scadenza entro 30 giorni.</p>
                               </div>
                             )}
                           </div>
@@ -1446,7 +1405,7 @@ export default function App() {
 
                     {/* 3. Scadenze Reagenti & CRM */}
                     {hasAccessTo('reagentario') && (
-                      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-3xs flex flex-col justify-between">
+                      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs flex flex-col justify-between">
                         <div>
                           <div className="flex justify-between items-center mb-3.5">
                             <div className="flex items-center gap-2">
@@ -1481,7 +1440,7 @@ export default function App() {
                                 </div>
                                 <div className="shrink-0">
                                   {reag.scaduto ? (
-                                    <span className="px-2 py-0.5 bg-red-100 text-red-800 border border-red-200 text-[9.5px] font-black rounded uppercase animate-pulse">
+                                    <span className="px-2 py-0.5 bg-red-100 text-red-800 border border-red-200 text-[9.5px] font-black rounded uppercase">
                                       SCADUTO
                                     </span>
                                   ) : (
@@ -1496,7 +1455,7 @@ export default function App() {
                               <div className="text-center py-5 text-xs text-slate-400 flex flex-col items-center justify-center gap-1.5">
                                 <CheckCircle className="h-6 w-6 text-emerald-500/80" />
                                 <p className="font-bold text-slate-700">Scorte in validità</p>
-                                <p className="text-[10px] text-slate-450">Nessun reagente scaduto o in scadenza entro 30 giorni.</p>
+                                <p className="text-[10px] text-slate-500">Nessun reagente scaduto o in scadenza entro 30 giorni.</p>
                               </div>
                             )}
                           </div>
@@ -1507,290 +1466,263 @@ export default function App() {
                 </div>
               )}
 
-              {/* GRIGLIA FUNZIONALE: CARD CON ICONE GRANDI E COLORI TENUI */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6" id="dashboard-grid-cards">
-                
-                
-{hasAccessTo('clienti') && (
-<div
-                  onClick={() => setActiveTab('clienti')}
-                  className="bg-white rounded-3xl border border-slate-150 p-8 text-center shadow-2xs hover:shadow-xs hover:border-blue-300 group transition-all duration-300 transform hover:-translate-y-1 cursor-pointer"
-                  id="card-dash-clienti"
-                >
-                  <div className="w-20 h-20 rounded-full bg-blue-50/80 border border-blue-100/50 flex items-center justify-center mx-auto mb-6 text-blue-500/90 group-hover:scale-105 transition-transform duration-300">
-                    <Users className="h-9 w-9" />
-                  </div>
-                  <h3 className="text-lg font-bold text-slate-850 tracking-tight group-hover:text-blue-600 transition-colors">
-                    Clienti
-                  </h3>
-                  <p className="text-xs text-slate-400 mt-2 px-3 leading-relaxed">
-                    Anagrafica e archivio storico dei clienti del laboratorio
-                  </p>
+              {/* ACCESSO RAPIDO MODULI (Compatto e pulito, senza occupare l'intera schermata) */}
+              <div className="space-y-2.5" id="dashboard-grid-cards">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Accesso Rapido Moduli
+                </h2>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                  {hasAccessTo('accettazione') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('accettazione')}
+                      id="card-dash-accettazione"
+                      className="bg-white rounded-xl border border-slate-200 hover:border-indigo-300 p-3.5 text-left shadow-2xs hover:bg-indigo-50/30 transition flex items-center gap-3 cursor-pointer group"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                        <TestTubeDiagonal className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold text-slate-900 group-hover:text-indigo-700 truncate">Accettazione &amp; RdP</span>
+                        <span className="block text-[11px] text-slate-500 truncate">Campioni e certificati</span>
+                      </div>
+                    </button>
+                  )}
 
+                  {hasAccessTo('preventivi') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('preventivi')}
+                      id="card-dash-preventivi"
+                      className="bg-white rounded-xl border border-slate-200 hover:border-emerald-300 p-3.5 text-left shadow-2xs hover:bg-emerald-50/30 transition flex items-center gap-3 cursor-pointer group"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                        <FileSpreadsheet className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold text-slate-900 group-hover:text-emerald-700 truncate">Preventivi</span>
+                        <span className="block text-[11px] text-slate-500 truncate">Offerte e pacchetti</span>
+                      </div>
+                    </button>
+                  )}
+
+                  {hasAccessTo('clienti') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('clienti')}
+                      id="card-dash-clienti"
+                      className="bg-white rounded-xl border border-slate-200 hover:border-blue-300 p-3.5 text-left shadow-2xs hover:bg-blue-50/30 transition flex items-center gap-3 cursor-pointer group"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                        <Users className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold text-slate-900 group-hover:text-blue-700 truncate">Clienti</span>
+                        <span className="block text-[11px] text-slate-500 truncate">Anagrafica e archivio</span>
+                      </div>
+                    </button>
+                  )}
+
+                  {hasAccessTo('prove') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('prove')}
+                      id="card-dash-prove"
+                      className="bg-white rounded-xl border border-slate-200 hover:border-amber-300 p-3.5 text-left shadow-2xs hover:bg-amber-50/30 transition flex items-center gap-3 cursor-pointer group"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                        <FlaskConical className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold text-slate-900 group-hover:text-amber-700 truncate">Prove &amp; Tariffario</span>
+                        <span className="block text-[11px] text-slate-500 truncate">Metodi e incertezze</span>
+                      </div>
+                    </button>
+                  )}
+
+                  {hasAccessTo('revisioniRdp') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('revisioniRdp')}
+                      id="card-dash-revisioni-rdp"
+                      className="bg-white rounded-xl border border-slate-200 hover:border-rose-300 p-3.5 text-left shadow-2xs hover:bg-rose-50/30 transition flex items-center justify-between gap-2 cursor-pointer group"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                          <GitCompare className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="block text-xs font-bold text-slate-900 group-hover:text-rose-700 truncate">Revisioni RdP</span>
+                          <span className="block text-[11px] text-slate-500 truncate">Diff e storico §7.8.8</span>
+                        </div>
+                      </div>
+                      {revisioniInBozzaCount > 0 && (
+                        <span className="px-2 py-0.5 bg-amber-100 text-amber-800 border border-amber-200 rounded-full text-[10px] font-bold shrink-0">
+                          {revisioniInBozzaCount}
+                        </span>
+                      )}
+                    </button>
+                  )}
+
+                  {hasAccessTo('fatturazione') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('fatturazione')}
+                      id="card-dash-fatturazione"
+                      className="bg-white rounded-xl border border-slate-200 hover:border-indigo-300 p-3.5 text-left shadow-2xs hover:bg-indigo-50/30 transition flex items-center gap-3 cursor-pointer group"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                        <Receipt className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold text-slate-900 group-hover:text-indigo-700 truncate">Fatturazione</span>
+                        <span className="block text-[11px] text-slate-500 truncate">Pratiche e incassi</span>
+                      </div>
+                    </button>
+                  )}
+
+                  {hasAccessTo('areeSpecialistiche') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('areeSpecialistiche')}
+                      id="card-dash-aree-specialistiche"
+                      className="bg-white rounded-xl border border-slate-200 hover:border-emerald-300 p-3.5 text-left shadow-2xs hover:bg-emerald-50/30 transition flex items-center gap-3 cursor-pointer group"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                        <Scale className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold text-slate-900 group-hover:text-emerald-700 truncate">Aree Specialistiche</span>
+                        <span className="block text-[11px] text-slate-500 truncate">Nutrizione e rifiuti</span>
+                      </div>
+                    </button>
+                  )}
+
+                  {hasAccessTo('strumenti') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('strumenti')}
+                      id="card-dash-strumenti"
+                      className="bg-white rounded-xl border border-slate-200 hover:border-cyan-300 p-3.5 text-left shadow-2xs hover:bg-cyan-50/30 transition flex items-center gap-3 cursor-pointer group"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                        <Gauge className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold text-slate-900 group-hover:text-cyan-700 truncate">Strumenti &amp; Tarature</span>
+                        <span className="block text-[11px] text-slate-500 truncate">Scadenze metrologiche</span>
+                      </div>
+                    </button>
+                  )}
+
+                  {hasAccessTo('reagentario') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('reagentario')}
+                      id="card-dash-reagentario"
+                      className="bg-white rounded-xl border border-slate-200 hover:border-purple-300 p-3.5 text-left shadow-2xs hover:bg-purple-50/30 transition flex items-center gap-3 cursor-pointer group"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                        <Beaker className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold text-slate-900 group-hover:text-purple-700 truncate">Reagentario</span>
+                        <span className="block text-[11px] text-slate-500 truncate">Lotti e scorte</span>
+                      </div>
+                    </button>
+                  )}
+
+                  {hasAccessTo('operatori') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('operatori')}
+                      id="card-dash-operatori"
+                      className="bg-white rounded-xl border border-slate-200 hover:border-slate-400 p-3.5 text-left shadow-2xs hover:bg-slate-50 transition flex items-center gap-3 cursor-pointer group"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                        <UserCheck className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold text-slate-900 truncate">Operatori &amp; Firme</span>
+                        <span className="block text-[11px] text-slate-500 truncate">Qualifiche e PIN</span>
+                      </div>
+                    </button>
+                  )}
+
+                  {hasAccessTo('audit') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('audit')}
+                      id="card-dash-audit"
+                      className="bg-white rounded-xl border border-slate-200 hover:border-indigo-300 p-3.5 text-left shadow-2xs hover:bg-slate-50 transition flex items-center gap-3 cursor-pointer group"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                        <History className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold text-slate-900 truncate">Audit Log</span>
+                        <span className="block text-[11px] text-slate-500 truncate">Tracciabilità ISO 17025</span>
+                      </div>
+                    </button>
+                  )}
+
+                  {hasAccessTo('statistiche') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('statistiche')}
+                      id="card-dash-statistiche"
+                      className="bg-white rounded-xl border border-slate-200 hover:border-emerald-300 p-3.5 text-left shadow-2xs hover:bg-slate-50 transition flex items-center gap-3 cursor-pointer group"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                        <BarChart3 className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold text-slate-900 truncate">Statistiche &amp; Riesame</span>
+                        <span className="block text-[11px] text-slate-500 truncate">KPI e report §8.9</span>
+                      </div>
+                    </button>
+                  )}
                 </div>
-)}
-
-                {/* 2) Tariffario Prove */}
-{hasAccessTo('prove') && (
-<div
-                  onClick={() => setActiveTab('prove')}
-                  className="bg-white rounded-3xl border border-slate-150 p-8 text-center shadow-2xs hover:shadow-xs hover:border-amber-300 group transition-all duration-300 transform hover:-translate-y-1 cursor-pointer"
-                  id="card-dash-prove"
-                >
-                  <div className="w-20 h-20 rounded-full bg-amber-50/80 border border-amber-100/50 flex items-center justify-center mx-auto mb-6 text-amber-500/90 group-hover:scale-105 transition-transform duration-300">
-                    <FlaskConical className="h-9 w-9" />
-                  </div>
-                  <h3 className="text-lg font-bold text-slate-850 tracking-tight group-hover:text-amber-600 transition-colors">
-                    Prove
-                  </h3>
-                  <p className="text-xs text-slate-400 mt-2 px-3 leading-relaxed">
-                    Tariffario analitico delle prove e dei pacchetti chimici
-                  </p>
-
-                </div>
-)}
-
-
-                {/* 3) Aree Specialistiche (Etichetta Nutrizionale & Rifiuti) */}
-                {hasAccessTo('areeSpecialistiche') && (
-                  <div
-                    onClick={() => setActiveTab('areeSpecialistiche')}
-                    className="bg-white rounded-3xl border border-slate-150 p-8 text-center shadow-2xs hover:shadow-xs hover:border-emerald-300 group transition-all duration-300 transform hover:-translate-y-1 cursor-pointer"
-                    id="card-dash-aree-specialistiche"
-                  >
-                    <div className="w-20 h-20 rounded-full bg-emerald-50/80 border border-emerald-100/50 flex items-center justify-center mx-auto mb-6 text-emerald-600 group-hover:scale-105 transition-transform duration-300">
-                      <Scale className="h-9 w-9" />
-                    </div>
-                    <h3 className="text-lg font-bold text-slate-850 tracking-tight group-hover:text-emerald-700 transition-colors">
-                      Aree Specialistiche
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-2 px-3 leading-relaxed">
-                      Stesura etichetta nutrizionale (Reg. UE 1169) e classificazione rifiuto
-                    </p>
-                  </div>
-                )}
-
-                {/* 4) Preventivi */}
-{hasAccessTo('preventivi') && (
-<div
-                  onClick={() => setActiveTab('preventivi')}
-                  className="bg-white rounded-3xl border border-slate-150 p-8 text-center shadow-2xs hover:shadow-xs hover:border-emerald-300 group transition-all duration-300 transform hover:-translate-y-1 cursor-pointer"
-                  id="card-dash-preventivi"
-                >
-                  <div className="w-20 h-20 rounded-full bg-emerald-50/80 border border-emerald-100/50 flex items-center justify-center mx-auto mb-6 text-emerald-500/90 group-hover:scale-105 transition-transform duration-300">
-                    <FileSpreadsheet className="h-9 w-9" />
-                  </div>
-                  <h3 className="text-lg font-bold text-slate-850 tracking-tight group-hover:text-emerald-600 transition-colors">
-                    Preventivi
-                  </h3>
-                  <p className="text-xs text-slate-400 mt-2 px-3 leading-relaxed">
-                    Creazione, stampa e consultazione dei preventivi emessi
-                  </p>
-
-                </div>
-)}
-
-                
-{hasAccessTo('accettazione') && (
-<div
-                  onClick={() => setActiveTab('accettazione')}
-                  className="bg-white rounded-3xl border border-slate-150 p-8 text-center shadow-2xs hover:shadow-xs hover:border-indigo-300 group transition-all duration-300 transform hover:-translate-y-1 cursor-pointer"
-                  id="card-dash-accettazione"
-                >
-                  <div className="w-20 h-20 rounded-full bg-indigo-50/80 border border-indigo-100/50 flex items-center justify-center mx-auto mb-6 text-indigo-500/95 group-hover:scale-105 transition-transform duration-300">
-                    <TestTubeDiagonal className="h-9 w-9" />
-                  </div>
-                  <h3 className="text-lg font-bold text-slate-850 tracking-tight group-hover:text-indigo-600 transition-colors">
-                    Accettazione Campioni
-                  </h3>
-                  <p className="text-xs text-slate-400 mt-2 px-3 leading-relaxed">
-                    Registro accettazione campioni in arrivo
-                  </p>
-
-                </div>
-)}
-
-                {/* 5b) Revisioni & Riemissioni RdP */}
-                {hasAccessTo('revisioniRdp') && (
-                  <div
-                    onClick={() => setActiveTab('revisioniRdp')}
-                    className="bg-white rounded-3xl border border-slate-150 p-8 text-center shadow-2xs hover:shadow-xs hover:border-rose-300 group transition-all duration-300 transform hover:-translate-y-1 cursor-pointer relative"
-                    id="card-dash-revisioni-rdp"
-                  >
-                    {revisioniInBozzaCount > 0 && (
-                      <span className="absolute top-4 right-4 px-2.5 py-1 bg-amber-100 text-amber-800 border border-amber-300 rounded-full text-[10px] font-extrabold animate-pulse">
-                        {revisioniInBozzaCount} in bozza
-                      </span>
-                    )}
-                    <div className="w-20 h-20 rounded-full bg-rose-50/80 border border-rose-100/50 flex items-center justify-center mx-auto mb-6 text-rose-600 group-hover:scale-105 transition-transform duration-300">
-                      <GitCompare className="h-9 w-9" />
-                    </div>
-                    <h3 className="text-lg font-bold text-slate-850 tracking-tight group-hover:text-rose-600 transition-colors">
-                      Revisioni &amp; Riemissioni RdP
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-2 px-3 leading-relaxed">
-                      Gestione controllata delle revisioni dei Rapporti di Prova, confronto Diff e storico (ISO/IEC 17025 §7.8.8)
-                    </p>
-                  </div>
-                )}
-
-
-                {/* 6) Fatturazione */}
-{hasAccessTo('fatturazione') && (
-<div
-                  onClick={() => setActiveTab('fatturazione')}
-                  className="bg-white rounded-3xl border border-slate-150 p-8 text-center shadow-2xs hover:shadow-xs hover:border-indigo-300 group transition-all duration-300 transform hover:-translate-y-1 cursor-pointer"
-                  id="card-dash-fatturazione"
-                >
-                  <div className="w-20 h-20 rounded-full bg-indigo-50/80 border border-indigo-100/50 flex items-center justify-center mx-auto mb-6 text-indigo-600/95 group-hover:scale-105 transition-transform duration-300">
-                    <Receipt className="h-9 w-9" />
-                  </div>
-                  <h3 className="text-lg font-bold text-slate-850 tracking-tight group-hover:text-indigo-600 transition-colors">
-                    Fatturazione
-                  </h3>
-                  <p className="text-xs text-slate-400 mt-2 px-3 leading-relaxed">
-                    Gestione delle pratiche contabili, delle offerte approvate e delle fatture emesse
-                  </p>
-
-                </div>
-)}
-
-                {/* 7) Reagentario */}
-{hasAccessTo('reagentario') && (
-<div
-                  onClick={() => setActiveTab('reagentario')}
-                  className="bg-white rounded-3xl border border-slate-150 p-8 text-center shadow-2xs hover:shadow-xs hover:border-purple-300 group transition-all duration-300 transform hover:-translate-y-1 cursor-pointer"
-                  id="card-dash-reagentario"
-                >
-                  <div className="w-20 h-20 rounded-full bg-purple-50/80 border border-purple-100/50 flex items-center justify-center mx-auto mb-6 text-purple-500/95 group-hover:scale-105 transition-transform duration-300">
-                    <Beaker className="h-9 w-9" />
-                  </div>
-                  <h3 className="text-lg font-bold text-slate-850 tracking-tight group-hover:text-purple-600 transition-colors">
-                    Reagentario
-                  </h3>
-                  <p className="text-xs text-slate-400 mt-2 px-3 leading-relaxed">
-                    Tracciamento scorte reagenti chimici, scadenze e lotti di laboratorio
-                  </p>
-
-                </div>
-)}
-
-                {/* 8) Strumentazione & Tarature */}
-                {hasAccessTo('strumenti') && (
-                  <div
-                    onClick={() => setActiveTab('strumenti')}
-                    className="bg-white rounded-3xl border border-slate-150 p-8 text-center shadow-2xs hover:shadow-xs hover:border-cyan-300 group transition-all duration-300 transform hover:-translate-y-1 cursor-pointer"
-                    id="card-dash-strumenti"
-                  >
-                    <div className="w-20 h-20 rounded-full bg-cyan-50/80 border border-cyan-100/50 flex items-center justify-center mx-auto mb-6 text-cyan-600 group-hover:scale-105 transition-transform duration-300">
-                      <Gauge className="h-9 w-9" />
-                    </div>
-                    <h3 className="text-lg font-bold text-slate-850 tracking-tight group-hover:text-cyan-600 transition-colors">
-                      Strumenti & Tarature
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-2 px-3 leading-relaxed">
-                      Registro della strumentazione di laboratorio, verifica tarature e manutenzioni
-                    </p>
-                  </div>
-                )}
-
-                {/* 9) Gestione Operatori & Password */}
-                {hasAccessTo('operatori') && (
-                  <div
-                    onClick={() => setActiveTab('operatori')}
-                    className="bg-white rounded-3xl border border-slate-150 p-8 text-center shadow-2xs hover:shadow-xs hover:border-slate-800 group transition-all duration-300 transform hover:-translate-y-1 cursor-pointer"
-                    id="card-dash-operatori"
-                  >
-                    <div className="w-20 h-20 rounded-full bg-slate-50 border border-slate-250 flex items-center justify-center mx-auto mb-6 text-slate-800 group-hover:scale-105 transition-transform duration-300">
-                      <UserCheck className="h-9 w-9" />
-                    </div>
-                    <h3 className="text-lg font-bold text-slate-850 tracking-tight group-hover:text-slate-950 transition-colors">
-                      Gestione Operatori & Password
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-2 px-3 leading-relaxed">
-                      Aggiungi, modifica e rimuovi operatori accreditati, le loro qualifiche o le password della firma
-                    </p>
-                  </div>
-                )}
-
-                {/* 10) Registro Attività / Log */}
-                {hasAccessTo('audit') && (
-                  <div
-                    onClick={() => setActiveTab('audit')}
-                    className="bg-white rounded-3xl border border-slate-150 p-8 text-center shadow-2xs hover:shadow-xs hover:border-indigo-300 group transition-all duration-300 transform hover:-translate-y-1 cursor-pointer"
-                    id="card-dash-audit"
-                  >
-                    <div className="w-20 h-20 rounded-full bg-indigo-50 border border-indigo-100 flex items-center justify-center mx-auto mb-6 text-indigo-600 group-hover:scale-105 transition-transform duration-300">
-                      <History className="h-9 w-9" />
-                    </div>
-                    <h3 className="text-lg font-bold text-slate-850 tracking-tight group-hover:text-indigo-600 transition-colors">
-                      Registro Attività & Log
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-2 px-3 leading-relaxed">
-                      Consultazione e ricerca storica di tutte le operazioni e modifiche effettuate a norma ISO 17025
-                    </p>
-                  </div>
-                )}
-
-                {/* 11) Statistiche & Report */}
-                {hasAccessTo('statistiche') && (
-                  <div
-                    onClick={() => setActiveTab('statistiche')}
-                    className="bg-white rounded-3xl border border-slate-150 p-8 text-center shadow-2xs hover:shadow-xs hover:border-emerald-300 group transition-all duration-300 transform hover:-translate-y-1 cursor-pointer"
-                    id="card-dash-statistiche"
-                  >
-                  <div className="w-20 h-20 rounded-full bg-emerald-50/80 border border-emerald-100/50 flex items-center justify-center mx-auto mb-6 text-emerald-600/95 group-hover:scale-105 transition-transform duration-300">
-                    <BarChart3 className="h-9 w-9" />
-                  </div>
-                  <h3 className="text-lg font-bold text-slate-850 tracking-tight group-hover:text-emerald-600 transition-colors">
-                    Statistiche & Analytics
-                  </h3>
-                  <p className="text-xs text-slate-400 mt-2 px-3 leading-relaxed">
-                    Visualizzazione fatturati, reportistiche e monitoraggio dei tempi d&apos;analisi
-                  </p>
-
-                </div>
-                )}
               </div>
 
               {/* STATS SUMMARY CON ICONE TENUI E DESIGN MINIMALE */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 
                 {/* Stat 1: Totale Clienti */}
-                <div className="bg-white rounded-2xl border border-slate-150 p-6 shadow-2xs flex justify-between items-center">
+                <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs flex justify-between items-center">
                   <div>
                     <span className="text-[11px] font-bold text-slate-400 block tracking-wider uppercase">Totale Clienti</span>
-                    <span className="text-3xl font-extrabold text-slate-850 block mt-1.5 leading-none">
+                    <span className="text-3xl font-extrabold text-slate-900 block mt-1.5 leading-none">
                       {totaleClienti}
                     </span>
                   </div>
-                  <div className="w-11 h-11 bg-blue-50 text-blue-550 rounded-xl flex items-center justify-center border border-blue-100/50">
+                  <div className="w-11 h-11 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center border border-blue-100/50">
                     <Users className="h-5 w-5" />
                   </div>
                 </div>
 
                 {/* Stat 2: Fatturazione Totale */}
-                <div className="bg-white rounded-2xl border border-slate-150 p-6 shadow-2xs flex justify-between items-center">
+                <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs flex justify-between items-center">
                   <div>
                     <span className="text-[11px] font-bold text-slate-400 block tracking-wider uppercase">Fatturazione Totale</span>
-                    <span className="text-2xl font-extrabold text-slate-850 block mt-1.5 leading-none">
+                    <span className="text-2xl font-extrabold text-slate-900 block mt-1.5 leading-none">
                       € {fatturatoTotale.toLocaleString('it-IT', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
                     </span>
                   </div>
-                  <div className="w-11 h-11 bg-amber-50 text-amber-550 rounded-xl flex items-center justify-center border border-amber-100/50">
+                  <div className="w-11 h-11 bg-amber-50 text-amber-500 rounded-xl flex items-center justify-center border border-amber-100/50">
                     <BadgeEuro className="h-5 w-5" />
                   </div>
                 </div>
 
                 {/* Stat 3: Fatturazione Media */}
-                <div className="bg-white rounded-2xl border border-slate-150 p-6 shadow-2xs flex justify-between items-center">
+                <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs flex justify-between items-center">
                   <div>
                     <span className="text-[11px] font-bold text-slate-400 block tracking-wider uppercase">Fatturazione Media</span>
-                    <span className="text-2xl font-extrabold text-slate-850 block mt-1.5 leading-none">
+                    <span className="text-2xl font-extrabold text-slate-900 block mt-1.5 leading-none">
                       € {fatturatoMedio.toLocaleString('it-IT', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
                     </span>
                   </div>
-                  <div className="w-11 h-11 bg-emerald-50 text-emerald-550 rounded-xl flex items-center justify-center border border-emerald-100/50">
+                  <div className="w-11 h-11 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center border border-emerald-100/50">
                     <TrendingUp className="h-5 w-5" />
                   </div>
                 </div>
@@ -1801,11 +1733,11 @@ export default function App() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 
                 {/* Box Left: Top Categorie */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-3xs">
+                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
                   <div className="flex justify-between items-center mb-4">
                     <div className="flex items-center gap-2">
                       <FolderDot className="h-5 w-5 text-slate-400" />
-                      <h3 className="font-extrabold text-base text-slate-850 tracking-tight">Top Categorie Prove</h3>
+                      <h3 className="font-extrabold text-base text-slate-900 tracking-tight">Top Categorie Prove</h3>
                     </div>
                     {hasAccessTo('prove') && (
                       <button
@@ -1836,12 +1768,12 @@ export default function App() {
                 </div>
 
                 {/* Box Center: Ultimi Clienti */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-3xs flex flex-col justify-between">
+                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs flex flex-col justify-between">
                   <div>
                     <div className="flex justify-between items-center mb-4">
                       <div className="flex items-center gap-2">
                         <Users className="h-5 w-5 text-slate-400" />
-                        <h3 className="font-extrabold text-base text-slate-850 tracking-tight">Ultimi Clienti</h3>
+                        <h3 className="font-extrabold text-base text-slate-900 tracking-tight">Ultimi Clienti</h3>
                       </div>
                       <button
                         onClick={() => setActiveTab('clienti')}
@@ -2038,6 +1970,9 @@ export default function App() {
               onGoToAreeSpecialistiche={handleGoToAreeSpecialistiche}
               onGoToFatturazione={handleGoToFatturazione}
               onStartRevisionBozza={handleStartRevisionBozza}
+              onCompleteTechnicalReview={handleCompleteTechnicalReview}
+              onApproveOriginalRdp={handleApproveOriginalRdp}
+              currentUser={userProfileName || undefined}
               pendingPrintRdpAccId={pendingPrintRdpAccId}
               onClearPendingPrintRdpAccId={() => setPendingPrintRdpAccId(null)}
               onOpenDiffModal={(accId) => {
@@ -2085,7 +2020,7 @@ export default function App() {
           
           {activeTab === 'operatori' && hasAccessTo('operatori') && (
             actualRole === 'AM' ? (
-              <div className="bg-white rounded-3xl border border-slate-150 p-12 text-center max-w-md mx-auto mt-12 shadow-sm">
+              <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center max-w-md mx-auto mt-12 shadow-sm">
                 <div className="w-16 h-16 bg-rose-50 rounded-full flex items-center justify-center mx-auto mb-4 text-rose-500">
                   <KeyRound className="h-8 w-8" />
                 </div>
@@ -2135,7 +2070,7 @@ export default function App() {
 
       {showRestoreModal && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-150 animate-scaleIn">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 animate-scaleIn">
             <h3 className="text-base font-black text-slate-900 tracking-tight">
               Ripristino Dati Dimostrativi
             </h3>
@@ -2151,7 +2086,7 @@ export default function App() {
               </button>
               <button
                 onClick={handleRestoreDefaults}
-                className="px-4 py-2 bg-red-650 hover:bg-red-700 text-white rounded-lg text-xs font-bold transition cursor-pointer shadow-sm"
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold transition cursor-pointer shadow-sm"
               >
                 Sì, Ripristina
               </button>

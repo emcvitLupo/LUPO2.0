@@ -912,7 +912,7 @@ export function ClientiSection({
                 L&apos;anagrafica di <strong>{saveSuccessNotice.clientName}</strong> è stata salvata correttamente in archivio.
               </p>
               {saveSuccessNotice.warning && (
-                <div className="mt-2 text-xs font-bold text-amber-900 bg-amber-100/90 border border-amber-250 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
+                <div className="mt-2 text-xs font-bold text-amber-900 bg-amber-100/90 border border-amber-300 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
                   <span>{saveSuccessNotice.warning}</span>
                 </div>
               )}
@@ -1017,7 +1017,7 @@ export function ClientiSection({
             </div>
 
             {/* Ricerca e Filtri */}
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-3xs flex items-center">
+            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex items-center">
               <div className="relative w-full">
                 <Search className="absolute left-3 top-2.5 h-4.5 w-4.5 text-slate-400" />
                 <input
@@ -1025,7 +1025,7 @@ export function ClientiSection({
                   placeholder="Cerca cliente per denominazione, p.iva, mail o nome referente..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-550 focus:bg-white transition"
+                  className="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition"
                   id="search-clienti-archivio"
                 />
               </div>
@@ -1034,7 +1034,7 @@ export function ClientiSection({
             {/* Elenco Clienti Card Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {filteredClients.length === 0 ? (
-                <div className="col-span-full bg-white border border-slate-150 rounded-2xl p-16 text-center text-slate-400 text-sm">
+                <div className="col-span-full bg-white border border-slate-200 rounded-2xl p-16 text-center text-slate-400 text-sm">
                   Nessun cliente corrisponde ai criteri di ricerca.
                 </div>
               ) : (
@@ -1045,7 +1045,7 @@ export function ClientiSection({
                   return (
                     <div 
                       key={client.id}
-                      className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-3xs hover:shadow-xs hover:border-blue-500/50 transition duration-200 flex flex-col justify-between"
+                      className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs hover:shadow-xs hover:border-blue-500/50 transition duration-200 flex flex-col justify-between"
                       id={`client-card-${client.id}`}
                     >
                       <div>
@@ -1199,7 +1199,7 @@ export function ClientiSection({
                       const bStats = ltvVal >= 2500 
                         ? { label: '💎 CLIENTE PLATINUM KEY', style: 'bg-teal-50 border-teal-200 text-teal-800' }
                         : ltvVal >= 500 
-                          ? { label: '⭐ PARTNER GOLD', style: 'bg-amber-50 border-amber-250 text-amber-850' }
+                          ? { label: '⭐ PARTNER GOLD', style: 'bg-amber-50 border-amber-300 text-amber-800' }
                           : { label: '💼 CLIENTE SILVER', style: 'bg-slate-100 border-slate-200 text-slate-700' };
                       return (
                         <span className={`text-[9.5px] font-extrabold px-2.5 py-0.5 rounded-full border tracking-wider ${bStats.style}`}>
@@ -1211,7 +1211,7 @@ export function ClientiSection({
                       ID: {selectedClient.id}
                     </span>
                   </div>
-                  <h2 className="text-2xl font-black text-slate-850 tracking-tight">
+                  <h2 className="text-2xl font-black text-slate-900 tracking-tight">
                     {selectedClient.denominazione}
                   </h2>
                   <div className="text-xs text-slate-400 font-mono flex items-center gap-x-4 gap-y-1.5 flex-wrap">
@@ -1221,7 +1221,7 @@ export function ClientiSection({
                       {selectedClient.partitaIva && (
                         <button
                           onClick={() => copyToClipboard(selectedClient.partitaIva, 'piva')}
-                          className="p-1 hover:bg-slate-150 rounded transition text-slate-400 hover:text-slate-600 cursor-pointer flex items-center gap-1"
+                          className="p-1 hover:bg-slate-200 rounded transition text-slate-400 hover:text-slate-600 cursor-pointer flex items-center gap-1"
                           title="Copia negli appunti"
                         >
                           <Copy className="h-3 w-3" />
@@ -1232,11 +1232,11 @@ export function ClientiSection({
 
                     {selectedClient.codiceFiscale && (
                       <div className="flex items-center gap-1.5">
-                        <span className="text-slate-450">Codice Fiscale:</span>
+                        <span className="text-slate-500">Codice Fiscale:</span>
                         <span className="font-bold text-slate-600 block uppercase">{selectedClient.codiceFiscale}</span>
                         <button
                           onClick={() => copyToClipboard(selectedClient.codiceFiscale || '', 'cf')}
-                          className="p-1 hover:bg-slate-150 rounded transition text-slate-400 hover:text-slate-600 cursor-pointer flex items-center gap-1"
+                          className="p-1 hover:bg-slate-200 rounded transition text-slate-400 hover:text-slate-600 cursor-pointer flex items-center gap-1"
                           title="Copia negli appunti"
                         >
                           <Copy className="h-3 w-3" />
@@ -1246,12 +1246,12 @@ export function ClientiSection({
                     )}
 
                     <div className="flex items-center gap-1.5">
-                      <span className="text-slate-450">Codice Destinatario (SDI):</span>
+                      <span className="text-slate-500">Codice Destinatario (SDI):</span>
                       <span className="font-bold text-slate-600 block uppercase">{selectedClient.codiceDestinatario || 'Non specificato'}</span>
                       {selectedClient.codiceDestinatario && (
                         <button
                           onClick={() => copyToClipboard(selectedClient.codiceDestinatario || '', 'sdi')}
-                          className="p-1 hover:bg-slate-150 rounded transition text-slate-400 hover:text-slate-600 cursor-pointer flex items-center gap-1"
+                          className="p-1 hover:bg-slate-200 rounded transition text-slate-400 hover:text-slate-600 cursor-pointer flex items-center gap-1"
                           title="Copia negli appunti"
                         >
                           <Copy className="h-3 w-3" />
@@ -1264,19 +1264,19 @@ export function ClientiSection({
 
                 {/* Main Client Stats Widgets */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 w-full lg:w-auto">
-                  <div className="bg-slate-50 border border-slate-150 p-3 rounded-xl min-w-[130px]">
+                  <div className="bg-slate-50 border border-slate-200 p-3 rounded-xl min-w-[130px]">
                     <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">FATTURATO LTV</span>
                     <span className="text-sm font-extrabold text-slate-800 block mt-0.5 font-sans">
                       €{(Object.values(computedFinancialData.fatturatoAnnuo) as number[]).reduce((sum: number, curr: number) => sum + curr, 0).toLocaleString('it-IT')}
                     </span>
                   </div>
-                  <div className="bg-slate-50 border border-slate-150 p-3 rounded-xl min-w-[130px]">
+                  <div className="bg-slate-50 border border-slate-200 p-3 rounded-xl min-w-[130px]">
                     <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">PREVENTIVI EMESSI</span>
                     <span className="text-sm font-extrabold text-blue-600 block mt-0.5">
                       {preventivi.filter(p => p.clienteId === selectedClient.id).length} documenti
                     </span>
                   </div>
-                  <div className="col-span-2 sm:col-span-1 bg-slate-50 border border-slate-150 p-3 rounded-xl min-w-[130px] flex flex-col justify-center">
+                  <div className="col-span-2 sm:col-span-1 bg-slate-50 border border-slate-200 p-3 rounded-xl min-w-[130px] flex flex-col justify-center">
                     <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">REFERENTE</span>
                     <span className="text-xs font-bold text-slate-700 mt-0.5 truncate max-w-[150px]">
                       {selectedClient.nome || selectedClient.cognome ? (
@@ -1298,7 +1298,7 @@ export function ClientiSection({
                     className={`px-4 py-2 rounded-lg font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
                       activeDetailTab === 'info' 
                         ? 'bg-white text-slate-800 shadow-xs' 
-                        : 'text-slate-500 hover:text-slate-850'
+                        : 'text-slate-500 hover:text-slate-900'
                     }`}
                   >
                     <User className="h-3.5 w-3.5" /> Dati & Note Commerciali
@@ -1308,7 +1308,7 @@ export function ClientiSection({
                     className={`px-4 py-2 rounded-lg font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
                       activeDetailTab === 'financial' 
                         ? 'bg-white text-slate-800 shadow-xs' 
-                        : 'text-slate-500 hover:text-slate-850'
+                        : 'text-slate-500 hover:text-slate-900'
                     }`}
                   >
                     <TrendingUp className="h-3.5 w-3.5" /> Analisi Fatturati ({Object.keys(computedFinancialData.fatturatoAnnuo).length})
@@ -1318,7 +1318,7 @@ export function ClientiSection({
                     className={`px-4 py-2 rounded-lg font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
                       activeDetailTab === 'preventivi' 
                         ? 'bg-white text-slate-800 shadow-xs' 
-                        : 'text-slate-500 hover:text-slate-850'
+                        : 'text-slate-500 hover:text-slate-900'
                     }`}
                   >
                     <FileText className="h-3.5 w-3.5" /> Storico Preventivi ({preventivi.filter(p => p.clienteId === selectedClient.id).length})
@@ -1429,7 +1429,7 @@ export function ClientiSection({
                       )}
                     </>
                   ) : (
-                    <div className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-xs font-bold shadow-3xs">
+                    <div className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-xs font-bold shadow-2xs">
                       <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
                       <span>Sola Lettura</span>
                     </div>
@@ -1452,7 +1452,7 @@ export function ClientiSection({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {/* Referente Nom/Cognome */}
-                    <div className="col-span-2 bg-slate-50 p-3.5 rounded-xl border border-slate-150/60">
+                    <div className="col-span-2 bg-slate-50 p-3.5 rounded-xl border border-slate-200/60">
                       <span className="text-slate-400 font-bold block text-[9px] uppercase tracking-wider">Referente d&apos;Azienda</span>
                       <span className="text-slate-800 font-extrabold text-sm flex items-center gap-2 mt-1">
                         <User className="h-4 w-4 text-blue-500 shrink-0" />
@@ -1569,7 +1569,7 @@ export function ClientiSection({
                       {selectedClient.indirizzo ? (
                         <div className="flex items-start justify-between gap-2 pt-1 font-sans">
                           <span className="text-slate-700 text-xs flex items-start gap-2 font-semibold leading-relaxed">
-                            <MapPin className="h-4 w-4 text-slate-450 shrink-0 mt-0.5" />
+                            <MapPin className="h-4 w-4 text-slate-500 shrink-0 mt-0.5" />
                             <span>{selectedClient.indirizzo}{selectedClient.comune ? `, ${selectedClient.comune}` : ''}</span>
                           </span>
                           <button
@@ -1641,9 +1641,9 @@ export function ClientiSection({
                         </div>
                       </div>
                     ) : (
-                      <div className="mt-4 p-4 bg-white border border-amber-100 rounded-xl leading-relaxed text-slate-750 text-xs min-h-[90px] shadow-2xs">
+                      <div className="mt-4 p-4 bg-white border border-amber-100 rounded-xl leading-relaxed text-slate-700 text-xs min-h-[90px] shadow-2xs">
                         {selectedClient.note ? (
-                          <p className="whitespace-pre-line font-medium text-slate-850 italic">
+                          <p className="whitespace-pre-line font-medium text-slate-900 italic">
                             &ldquo;{selectedClient.note}&rdquo;
                           </p>
                         ) : (
@@ -1677,7 +1677,7 @@ export function ClientiSection({
               <div className="space-y-6">
                 
                 {/* Banner di stato Sincronizzazione Automatica */}
-                <div className="bg-emerald-50/70 border border-emerald-150 p-4 rounded-xl flex items-start gap-3 bg">
+                <div className="bg-emerald-50/70 border border-emerald-200 p-4 rounded-xl flex items-start gap-3 bg">
                   <div className="p-2 bg-emerald-100 rounded-lg text-emerald-700 shrink-0">
                     <CheckCircle2 className="h-5 w-5" />
                   </div>
@@ -1693,9 +1693,9 @@ export function ClientiSection({
 
                 {/* KPI Cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="bg-white p-4.5 rounded-xl border border-slate-200 shadow-3xs">
+                  <div className="bg-white p-4.5 rounded-xl border border-slate-200 shadow-2xs">
                     <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Fatturato LTV Totale</span>
-                    <span className="text-xl font-black text-slate-850 block mt-1 font-sans">
+                    <span className="text-xl font-black text-slate-900 block mt-1 font-sans">
                       € {(Object.values(computedFinancialData.fatturatoAnnuo) as number[]).reduce((sum: number, v: number) => sum + v, 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                     <p className="text-[10px] text-slate-400 mt-1 leading-normal">
@@ -1703,7 +1703,7 @@ export function ClientiSection({
                     </p>
                   </div>
 
-                  <div className="bg-white p-4.5 rounded-xl border border-slate-200 shadow-3xs">
+                  <div className="bg-white p-4.5 rounded-xl border border-slate-200 shadow-2xs">
                     <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Rapporti di Prova Emessi</span>
                     <span className="text-xl font-black text-blue-600 block mt-1">
                       {computedFinancialData.totalReportsByYear.reduce((sum: number, item: { total: number }) => sum + item.total, 0)} rapporti
@@ -1713,7 +1713,7 @@ export function ClientiSection({
                     </p>
                   </div>
 
-                  <div className="bg-white p-4.5 rounded-xl border border-slate-200 shadow-3xs">
+                  <div className="bg-white p-4.5 rounded-xl border border-slate-200 shadow-2xs">
                     <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Canale Predominante</span>
                     <span className="text-xl font-black text-emerald-600 block mt-1 truncate">
                       {(() => {
@@ -1751,7 +1751,7 @@ export function ClientiSection({
 
                     <div className="h-64 w-full pt-2">
                       {computedFinancialData.totalByYear.length === 0 ? (
-                        <div className="h-full flex items-center justify-center text-xs text-slate-400 border border-dashed border-slate-150 rounded-xl">
+                        <div className="h-full flex items-center justify-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">
                           Nessun dato finanziario consolidato per questo cliente.
                         </div>
                       ) : (
@@ -1784,7 +1784,7 @@ export function ClientiSection({
 
                     <div className="h-64 w-full pt-2">
                       {computedFinancialData.categoryByYear.length === 0 ? (
-                        <div className="h-full flex items-center justify-center text-xs text-slate-400 border border-dashed border-slate-150 rounded-xl">
+                        <div className="h-full flex items-center justify-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">
                           Nessun record di spesa diviso per categorie merceologiche.
                         </div>
                       ) : (
@@ -1844,7 +1844,7 @@ export function ClientiSection({
 
                     <div className="h-64 w-full pt-2">
                       {computedFinancialData.reportsByCategoryAndYear.length === 0 || computedFinancialData.totalReportsByYear.reduce((s: number, x: { total: number }) => s + x.total, 0) === 0 ? (
-                        <div className="h-full flex items-center justify-center text-xs text-slate-400 border border-dashed border-slate-150 rounded-xl text-center p-4">
+                        <div className="h-full flex items-center justify-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl text-center p-4">
                           Nessun rapporto di prova registrato o emesso per conto del cliente. I campioni compariranno contestualmente alle accettazioni.
                         </div>
                       ) : (
@@ -1900,7 +1900,7 @@ export function ClientiSection({
 
                     <div className="h-64 w-full pt-2">
                       {computedFinancialData.totalReportsByYear.length === 0 || computedFinancialData.totalReportsByYear.reduce((s: number, x: { total: number }) => s + x.total, 0) === 0 ? (
-                        <div className="h-full flex items-center justify-center text-xs text-slate-400 border border-dashed border-slate-150 rounded-xl">
+                        <div className="h-full flex items-center justify-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">
                           Nessun campione di prova censito per questo cliente.
                         </div>
                       ) : (
@@ -1935,7 +1935,7 @@ export function ClientiSection({
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead>
-                        <tr className="border-b border-slate-150 text-slate-400 font-extrabold uppercase text-[9px] tracking-wider bg-slate-50">
+                        <tr className="border-b border-slate-200 text-slate-400 font-extrabold uppercase text-[9px] tracking-wider bg-slate-50">
                           <th className="py-2.5 px-3 rounded-l-lg">Anno d&apos;Esercizio</th>
                           <th className="py-2.5 px-3 text-right">Fatturato Sincronizzato (€)</th>
                           <th className="py-2.5 px-3 text-right">Certificati Emessi (RDP)</th>
@@ -1970,7 +1970,7 @@ export function ClientiSection({
                                   {rdpCount} rdp
                                 </td>
                                 <td className="py-3 px-3 text-slate-500 text-[10px] truncate max-w-xs sm:max-w-md">
-                                  {canaliString || <span className="text-slate-350 italic">Nessun canale merceologico registrato</span>}
+                                  {canaliString || <span className="text-slate-300 italic">Nessun canale merceologico registrato</span>}
                                 </td>
                               </tr>
                             );
@@ -2039,7 +2039,7 @@ export function ClientiSection({
                                   <td className="py-3 px-3 font-semibold text-slate-600">
                                     {totVoci} {totVoci === 1 ? 'prova del tariffario' : 'prove del tariffario'}
                                   </td>
-                                  <td className="py-3 px-3 font-bold text-slate-850 font-mono">
+                                  <td className="py-3 px-3 font-bold text-slate-900 font-mono">
                                     €{prev.totale.toLocaleString('it-IT', { minimumFractionDigits: 2 })}
                                     {prev.scontoPercentuale && prev.scontoPercentuale > 0 ? (
                                       <span className="text-[9px] font-bold text-rose-600 bg-rose-50 px-1.5 py-0.2 rounded border border-rose-100 ml-1.5 inline-block">
@@ -2048,7 +2048,7 @@ export function ClientiSection({
                                     ) : null}
                                   </td>
                                   <td className="py-3 px-3 text-center">
-                                    <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-extrabold shadow-3xs uppercase tracking-wide border ${
+                                    <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-extrabold shadow-2xs uppercase tracking-wide border ${
                                       prev.stato === 'Approvato' 
                                         ? 'bg-emerald-50 text-emerald-700 border-emerald-100'
                                         : prev.stato === 'Rifiutato'
@@ -2087,13 +2087,13 @@ export function ClientiSection({
                                 {isExpanded && (
                                   <tr className="bg-slate-50/40">
                                     <td colSpan={6} className="p-4 border-b border-slate-100">
-                                      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-3xs space-y-4 text-xs animate-fadeIn">
+                                      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-4 text-xs animate-fadeIn">
                                         <div className="flex justify-between items-center pb-2 border-b border-slate-100">
                                           <span className="font-extrabold text-slate-800 text-[11px] uppercase tracking-wider flex items-center gap-1.5">
                                             <FileText className="h-4 w-4 text-slate-500" /> Articoli inclusi nel preventivo {prev.codice}
                                           </span>
                                           {prev.nascondiPrezziSingoli && prev.proveSelezionate.length > 1 && (
-                                            <span className="text-[10px] text-indigo-700 bg-indigo-50 border border-indigo-150 px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1 shadow-3xs">
+                                            <span className="text-[10px] text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1 shadow-2xs">
                                               <EyeOff className="h-3 w-3" /> Prezzi singoli delle prove nascosti
                                             </span>
                                           )}
@@ -2107,10 +2107,10 @@ export function ClientiSection({
                                                 <span>🔬 Prove Analitiche Selezionate</span>
                                                 <span className="text-[9px] bg-slate-100 text-slate-500 px-1.5 py-0.2 rounded font-bold font-mono">({prev.proveSelezionate.length})</span>
                                               </div>
-                                              <div className="border border-slate-150/80 rounded-lg overflow-hidden bg-slate-50/15">
+                                              <div className="border border-slate-200/80 rounded-lg overflow-hidden bg-slate-50/15">
                                                 <table className="w-full text-left border-collapse text-[11px]">
                                                   <thead>
-                                                    <tr className="bg-slate-50 border-b border-slate-150/70 font-bold text-slate-500">
+                                                    <tr className="bg-slate-50 border-b border-slate-200/70 font-bold text-slate-500">
                                                       <th className="py-2 px-3">Prova / Parametro</th>
                                                       <th className="py-2 px-3">Metodo</th>
                                                       <th className="py-2 px-3 text-center">Quantità Campioni</th>
@@ -2126,7 +2126,7 @@ export function ClientiSection({
                                                     {prev.proveSelezionate.map(item => {
                                                       const info = getProvaInfo(item.provaId);
                                                       return (
-                                                        <tr key={item.provaId} className="text-slate-650 hover:bg-slate-50/20">
+                                                        <tr key={item.provaId} className="text-slate-700 hover:bg-slate-50/20">
                                                           <td className="py-1.5 px-3 font-semibold text-slate-800">{info?.nome || 'Parametro Chimico'}</td>
                                                           <td className="py-1.5 px-3 text-slate-400 font-mono text-[9px]">{info?.metodoAnalitico || 'Generale'}</td>
                                                           <td className="py-1.5 px-3 text-center font-bold text-slate-705">{item.quantita}</td>
@@ -2152,10 +2152,10 @@ export function ClientiSection({
                                                 <span>📦 Pacchetti Bundle Commerciali</span>
                                                 <span className="text-[9px] bg-slate-100 text-slate-500 px-1.5 py-0.2 rounded font-bold font-mono">({prev.pacchettiSelezionati.length})</span>
                                               </div>
-                                              <div className="border border-slate-150/80 rounded-lg overflow-hidden bg-slate-50/15">
+                                              <div className="border border-slate-200/80 rounded-lg overflow-hidden bg-slate-50/15">
                                                 <table className="w-full text-left border-collapse text-[11px]">
                                                   <thead>
-                                                    <tr className="bg-slate-50 border-b border-slate-150/70 font-bold text-purple-705">
+                                                    <tr className="bg-slate-50 border-b border-slate-200/70 font-bold text-purple-705">
                                                       <th className="py-2 px-3">Pacchetto Commerciale</th>
                                                       <th className="py-2 px-3 text-center">Quantità ordinata</th>
                                                       <th className="py-2 px-3 text-right">Tariffa Standard</th>
@@ -2166,8 +2166,8 @@ export function ClientiSection({
                                                     {prev.pacchettiSelezionati.map(item => {
                                                       const info = getPacchettoInfo(item.pacchettoId);
                                                       return (
-                                                        <tr key={item.pacchettoId} className="text-slate-650 hover:bg-slate-50/20">
-                                                          <td className="py-1.5 px-3 font-semibold text-slate-850">{info?.nome || 'Pacchetto Speciale'}</td>
+                                                        <tr key={item.pacchettoId} className="text-slate-700 hover:bg-slate-50/20">
+                                                          <td className="py-1.5 px-3 font-semibold text-slate-900">{info?.nome || 'Pacchetto Speciale'}</td>
                                                           <td className="py-1.5 px-3 text-center font-bold text-slate-705">{item.quantita}</td>
                                                           <td className="py-1.5 px-3 text-right font-mono text-slate-500">€{item.prezzoApplicato.toFixed(2)}</td>
                                                           <td className="py-1.5 px-3 text-right font-mono font-bold text-purple-700">€{(item.quantita * item.prezzoApplicato).toFixed(2)}</td>
@@ -2183,14 +2183,14 @@ export function ClientiSection({
 
                                         {/* Note di preventivo */}
                                         {prev.note && (
-                                          <div className="py-2 px-3 bg-slate-50 border border-slate-150 rounded-lg text-slate-500 font-medium">
+                                          <div className="py-2 px-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-500 font-medium">
                                             <span className="font-bold text-slate-600 block uppercase text-[8.5px] tracking-wider mb-0.5">Note commerciali preventivatore:</span>
                                             <p className="leading-relaxed text-[11px] italic">"{prev.note}"</p>
                                           </div>
                                         )}
 
                                         {/* Totali Riassunti */}
-                                        <div className="pt-2 border-t border-slate-150 flex flex-col items-end space-y-1">
+                                        <div className="pt-2 border-t border-slate-200 flex flex-col items-end space-y-1">
                                           {prev.scontoPercentuale && prev.scontoPercentuale > 0 ? (
                                             <>
                                               <div className="text-slate-500 font-medium text-[10.5px]">
@@ -2201,7 +2201,7 @@ export function ClientiSection({
                                               </div>
                                             </>
                                           ) : null}
-                                          <div className="bg-slate-50 border border-slate-150 rounded-lg px-3 py-1.5 flex items-baseline gap-2 mt-1 shadow-2xs">
+                                          <div className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 flex items-baseline gap-2 mt-1 shadow-2xs">
                                             <span className="text-[9.5px] font-black text-slate-500 uppercase tracking-wider">Totale Netto:</span>
                                             <span className="text-sm font-black text-slate-900 font-mono">€{prev.totale.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                                           </div>
@@ -2219,7 +2219,7 @@ export function ClientiSection({
                 )}
 
                 {/* Storico Campioni & Rapporti di Prova (RdP) del Cliente */}
-                <div className="pt-6 border-t border-slate-150 space-y-3">
+                <div className="pt-6 border-t border-slate-200 space-y-3">
                   <div className="flex items-center justify-between">
                     <div>
                       <h3 className="font-extrabold text-xs text-slate-400 tracking-wider uppercase">
@@ -2356,7 +2356,7 @@ export function ClientiSection({
                         placeholder="es. AgriLab S.r.l. o Dott. Rossi Agronomo"
                         value={denominazione}
                         onChange={(e) => setDenominazione(e.target.value)}
-                        className="w-full px-3 py-1.5 text-sm border border-slate-250 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
                       />
                     </div>
                     <div>
@@ -2366,7 +2366,7 @@ export function ClientiSection({
                       <select
                         value={tipologiaCliente}
                         onChange={(e) => setTipologiaCliente(e.target.value as any)}
-                        className="w-full px-3 py-1.5 text-sm border border-slate-250 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white font-medium"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white font-medium"
                       >
                         <option value="Diretto">Diretto (Azienda / Privato)</option>
                         <option value="Libero Professionista / Studio Tecnico">Libero Professionista / Studio Tecnico</option>
@@ -2383,7 +2383,7 @@ export function ClientiSection({
                         placeholder="es. 01234567890 (opzionale)"
                         value={partitaIva}
                         onChange={(e) => setPartitaIva(e.target.value)}
-                        className="w-full px-3 py-1.5 text-sm border border-slate-250 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
                       />
                     </div>
                     <div>
@@ -2395,14 +2395,14 @@ export function ClientiSection({
                         placeholder="es. RSSMRA80A01H501U (opzionale)"
                         value={codiceFiscale}
                         onChange={(e) => setCodiceFiscale(e.target.value)}
-                        className="w-full px-3 py-1.5 text-sm border border-slate-250 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none uppercase"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none uppercase"
                         maxLength={16}
                       />
                     </div>
                   </div>
 
                   {(!partitaIva.trim() || !codiceFiscale.trim()) && (
-                    <div className="p-2.5 bg-amber-50/90 border border-amber-200/90 rounded-lg text-[11px] text-amber-850 flex items-center gap-2 mt-2">
+                    <div className="p-2.5 bg-amber-50/90 border border-amber-200/90 rounded-lg text-[11px] text-amber-800 flex items-center gap-2 mt-2">
                       <Info className="h-4 w-4 text-amber-600 shrink-0" />
                       <span>
                         {!partitaIva.trim() && !codiceFiscale.trim()
@@ -2431,7 +2431,7 @@ export function ClientiSection({
                         placeholder="es. Mario (opzionale)"
                         value={nome}
                         onChange={(e) => setNome(e.target.value)}
-                        className="w-full px-3 py-1.5 text-sm border border-slate-250 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
                       />
                     </div>
                     <div>
@@ -2443,7 +2443,7 @@ export function ClientiSection({
                         placeholder="es. Rossi (opzionale)"
                         value={cognome}
                         onChange={(e) => setCognome(e.target.value)}
-                        className="w-full px-3 py-1.5 text-sm border border-slate-250 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
                       />
                     </div>
                   </div>
@@ -2465,7 +2465,7 @@ export function ClientiSection({
                         placeholder="es. qualita@azienda.it (opzionale)"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        className="w-full px-3 py-1.5 text-sm border border-slate-250 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
                       />
                     </div>
                     <div>
@@ -2477,7 +2477,7 @@ export function ClientiSection({
                         placeholder="es. azienda@legalmail.it"
                         value={pec}
                         onChange={(e) => setPec(e.target.value)}
-                        className="w-full px-3 py-1.5 text-sm border border-slate-250 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
                       />
                     </div>
                     <div>
@@ -2489,7 +2489,7 @@ export function ClientiSection({
                         placeholder="es. SUBM70N"
                         value={codiceDestinatario}
                         onChange={(e) => setCodiceDestinatario(e.target.value)}
-                        className="w-full px-3 py-1.5 text-sm border border-slate-250 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none uppercase"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none uppercase"
                         maxLength={7}
                       />
                     </div>
@@ -2502,7 +2502,7 @@ export function ClientiSection({
                         placeholder="es. +39 051-123456 (opzionale)"
                         value={telefono}
                         onChange={(e) => setTelefono(e.target.value)}
-                        className="w-full px-3 py-1.5 text-sm border border-slate-250 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
                       />
                     </div>
                   </div>
@@ -2524,7 +2524,7 @@ export function ClientiSection({
                         placeholder="es. Via dell'Artigianato 10 (opzionale)"
                         value={indirizzo}
                         onChange={(e) => setIndirizzo(e.target.value)}
-                        className="w-full px-3 py-1.5 text-sm border border-slate-250 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
                       />
                     </div>
                     <div>
@@ -2536,20 +2536,20 @@ export function ClientiSection({
                         placeholder="es. Imola (BO) (opzionale)"
                         value={comune}
                         onChange={(e) => setComune(e.target.value)}
-                        className="w-full px-3 py-1.5 text-sm border border-slate-250 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
                       />
                     </div>
                   </div>
                 </div>
 
                   {/* Informativa Automazione Fatturati Sincronizzati */}
-                  <div className="bg-emerald-50/60 border border-emerald-150 p-4 rounded-xl flex items-start gap-2.5">
+                  <div className="bg-emerald-50/60 border border-emerald-200 p-4 rounded-xl flex items-start gap-2.5">
                     <span className="text-emerald-600 text-base">📊</span>
                     <div>
                       <h4 className="text-xs font-black text-emerald-800 uppercase tracking-wider">
                         Aggiornamento Fatturato Automatico Attivo
                       </h4>
-                      <p className="text-[10.5px] text-emerald-650 mt-0.5 leading-relaxed font-semibold">
+                      <p className="text-[10.5px] text-emerald-600 mt-0.5 leading-relaxed font-semibold">
                         L&apos;andamento del fatturato annuale, la mappatura merceologica e i certificati analitici emessi vengono aggiornati in tempo reale per questo cliente in base ai flussi contabili e di laboratorio. Non occorre compilare o registrare le annualità manualmente.
                       </p>
                     </div>
@@ -2568,7 +2568,7 @@ export function ClientiSection({
                     placeholder="Esempio: Applicare 15% di sconto sul pacchetto Vini. Spedire preventivi sempre con copia a amministrazione@... Scadenza pagamenti a 60 giorni d.f."
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
-                    className="w-full px-3 py-2 text-xs border border-amber-250 bg-white rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none placeholder-slate-400"
+                    className="w-full px-3 py-2 text-xs border border-amber-300 bg-white rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none placeholder-slate-400"
                   ></textarea>
                 </div>
 
@@ -2606,7 +2606,7 @@ export function ClientiSection({
               exit={{ opacity: 0, scale: 0.95 }}
               className="bg-white rounded-2xl shadow-xl w-full max-w-3xl overflow-hidden flex flex-col max-h-[90vh]"
             >
-              <div className="flex items-center justify-between p-4 border-b border-slate-150 bg-slate-50/50">
+              <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-slate-50/50">
                 <div className="flex items-center gap-2">
                   <div className="h-8 w-8 rounded-lg bg-emerald-100 flex items-center justify-center text-emerald-600">
                     <Download className="h-5 w-5" />
@@ -2628,7 +2628,7 @@ export function ClientiSection({
                 <div className="bg-blue-50 text-blue-800 p-4 rounded-xl text-xs">
                   <div className="flex items-center justify-between mb-1.5">
                     <strong className="block font-bold">Struttura riconosciuta automaticamente:</strong>
-                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white text-blue-700 hover:bg-blue-100 rounded-lg border border-blue-200 cursor-pointer font-bold transition text-[11px] shadow-3xs">
+                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white text-blue-700 hover:bg-blue-100 rounded-lg border border-blue-200 cursor-pointer font-bold transition text-[11px] shadow-2xs">
                       <Download className="h-3.5 w-3.5" />
                       <span>Carica File (.xlsx / .csv / .txt)</span>
                       <input 
@@ -2705,7 +2705,7 @@ export function ClientiSection({
                 )}
               </div>
 
-              <div className="p-4 border-t border-slate-150 bg-slate-50 flex justify-between items-center">
+              <div className="p-4 border-t border-slate-200 bg-slate-50 flex justify-between items-center">
                 <span className="text-[11px] text-slate-400">
                   {isImporting ? 'Elaborazione anagrafiche in corso...' : ''}
                 </span>
@@ -2718,7 +2718,7 @@ export function ClientiSection({
                       setImportSuccessCount(0);
                       setImportSuccessMsg(null);
                     }}
-                    className="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-200 bg-slate-150 rounded-xl transition-colors cursor-pointer"
+                    className="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-200 bg-slate-200 rounded-xl transition-colors cursor-pointer"
                   >
                     {importSuccessCount > 0 ? 'Chiudi' : 'Annulla'}
                   </button>

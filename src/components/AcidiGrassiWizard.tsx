@@ -354,7 +354,7 @@ export const AcidiGrassiWizard: React.FC<AcidiGrassiWizardProps> = ({
           <button
             type="button"
             onClick={handleClearSampleAreas}
-            className="px-3 py-1.5 text-xs font-bold text-slate-200 hover:text-white bg-slate-800/80 hover:bg-slate-700/80 border border-slate-600 rounded-lg transition flex items-center gap-1.5 cursor-pointer shadow-3xs"
+            className="px-3 py-1.5 text-xs font-bold text-slate-200 hover:text-white bg-slate-800/80 hover:bg-slate-700/80 border border-slate-600 rounded-lg transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
             title="Azzera tutte le aree del campione per una nuova determinazione"
           >
             <RotateCcw className="h-3.5 w-3.5" />
@@ -363,7 +363,7 @@ export const AcidiGrassiWizard: React.FC<AcidiGrassiWizardProps> = ({
           <button
             type="button"
             onClick={handleLoadSampleDefaults}
-            className="px-3 py-1.5 text-xs font-bold text-indigo-100 hover:text-white bg-indigo-900/60 hover:bg-indigo-800/80 border border-indigo-700 rounded-lg transition flex items-center gap-1.5 cursor-pointer shadow-3xs"
+            className="px-3 py-1.5 text-xs font-bold text-indigo-100 hover:text-white bg-indigo-900/60 hover:bg-indigo-800/80 border border-indigo-700 rounded-lg transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
             title="Carica dati di esempio per verificare le formule e i totali"
           >
             <Sparkles className="h-3.5 w-3.5 text-amber-300" />
@@ -391,7 +391,7 @@ export const AcidiGrassiWizard: React.FC<AcidiGrassiWizardProps> = ({
 
       {/* KPI Cards: Risultati Nutrizionali Calcolati */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-3.5 bg-rose-50/70 border border-rose-200 rounded-xl shadow-3xs">
+        <div className="p-3.5 bg-rose-50/70 border border-rose-200 rounded-xl shadow-2xs">
           <span className="text-[10px] font-black text-rose-800 uppercase tracking-wide block">
             Acidi Grassi Saturi (SFA)
           </span>
@@ -406,7 +406,7 @@ export const AcidiGrassiWizard: React.FC<AcidiGrassiWizardProps> = ({
           <span className="text-[10px] text-rose-600 font-medium">Somma C4:0 ... C24:0</span>
         </div>
 
-        <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl shadow-3xs">
+        <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl shadow-2xs">
           <span className="text-[10px] font-black text-amber-800 uppercase tracking-wide block">
             Monoinsaturi (MUFA)
           </span>
@@ -421,7 +421,7 @@ export const AcidiGrassiWizard: React.FC<AcidiGrassiWizardProps> = ({
           <span className="text-[10px] text-amber-700 font-medium">Somma C14:1 ... C24:1</span>
         </div>
 
-        <div className="p-3.5 bg-sky-50/70 border border-sky-200 rounded-xl shadow-3xs">
+        <div className="p-3.5 bg-sky-50/70 border border-sky-200 rounded-xl shadow-2xs">
           <span className="text-[10px] font-black text-sky-800 uppercase tracking-wide block">
             Polinsaturi (PUFA)
           </span>
@@ -436,7 +436,7 @@ export const AcidiGrassiWizard: React.FC<AcidiGrassiWizardProps> = ({
           <span className="text-[10px] text-sky-700 font-medium">Somma C18:2, EPA, DHA...</span>
         </div>
 
-        <div className="p-3.5 bg-slate-900 text-white rounded-xl shadow-3xs border border-slate-800 flex flex-col justify-between">
+        <div className="p-3.5 bg-slate-900 text-white rounded-xl shadow-2xs border border-slate-800 flex flex-col justify-between">
           <div>
             <span className="text-[10px] font-black text-emerald-300 uppercase tracking-wide block">
               Somma Percentuali Totali
@@ -509,19 +509,19 @@ export const AcidiGrassiWizard: React.FC<AcidiGrassiWizardProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
             <div className="bg-white p-2 rounded border border-amber-200">
               <span className="text-slate-500 block">Totale mi Std:</span>
-              <strong className="font-mono text-slate-850">{result.totaleMiStd.toFixed(1)} µg/mL</strong>
+              <strong className="font-mono text-slate-900">{result.totaleMiStd.toFixed(1)} µg/mL</strong>
             </div>
             <div className="bg-white p-2 rounded border border-amber-200">
               <span className="text-slate-500 block">Totale Aree Std:</span>
-              <strong className="font-mono text-slate-850">{result.totaleAreaStd.toLocaleString('it-IT')}</strong>
+              <strong className="font-mono text-slate-900">{result.totaleAreaStd.toLocaleString('it-IT')}</strong>
             </div>
             <div className="bg-white p-2 rounded border border-amber-200">
               <span className="text-slate-500 block">Composti tarati:</span>
-              <strong className="font-mono text-slate-850">37 Esteri Metilici</strong>
+              <strong className="font-mono text-slate-900">37 Esteri Metilici</strong>
             </div>
             <div className="bg-white p-2 rounded border border-amber-200">
               <span className="text-slate-500 block">Metodo GC-FID:</span>
-              <strong className="font-mono text-slate-850">ISO 12966-2/4</strong>
+              <strong className="font-mono text-slate-900">ISO 12966-2/4</strong>
             </div>
           </div>
         </div>
@@ -539,7 +539,7 @@ export const AcidiGrassiWizard: React.FC<AcidiGrassiWizardProps> = ({
           </span>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-3xs">
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
           <div className="max-h-[500px] overflow-y-auto overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead className="sticky top-0 bg-slate-100 border-b border-slate-200 text-slate-700 font-bold z-10 text-[11px]">
@@ -555,7 +555,7 @@ export const AcidiGrassiWizard: React.FC<AcidiGrassiWizardProps> = ({
                   <th className="p-2.5 w-32 text-right bg-slate-50 font-black">Valore %</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-150">
+              <tbody className="divide-y divide-slate-200">
                 {result.items.map((item) => {
                   const isQuantified = item.areaCampione > 0;
                   return (
@@ -587,7 +587,7 @@ export const AcidiGrassiWizard: React.FC<AcidiGrassiWizardProps> = ({
                           value={item.areaCampione || ''}
                           onChange={(e) => handleUpdateSampleArea(item.numero, e.target.value === '' ? 0 : parseFloat(e.target.value))}
                           placeholder="0"
-                          className="w-full bg-white border border-slate-300 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 rounded px-2.5 py-1 text-right font-mono font-bold text-xs text-slate-900 focus:outline-none transition shadow-3xs"
+                          className="w-full bg-white border border-slate-300 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 rounded px-2.5 py-1 text-right font-mono font-bold text-xs text-slate-900 focus:outline-none transition shadow-2xs"
                         />
                       </td>
                       <td className="p-2 text-right font-mono text-[11px] text-slate-700">
@@ -642,35 +642,35 @@ export const AcidiGrassiWizard: React.FC<AcidiGrassiWizardProps> = ({
             <button
               type="button"
               onClick={() => handleSetReportPreset('all')}
-              className="px-2 py-1 text-[10px] font-bold rounded-md bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-900 transition shadow-3xs cursor-pointer"
+              className="px-2 py-1 text-[10px] font-bold rounded-md bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-900 transition shadow-2xs cursor-pointer"
             >
               Tutti e 3
             </button>
             <button
               type="button"
               onClick={() => handleSetReportPreset('saturi')}
-              className="px-2 py-1 text-[10px] font-bold rounded-md bg-white hover:bg-rose-50 border border-rose-200 text-rose-900 transition shadow-3xs cursor-pointer"
+              className="px-2 py-1 text-[10px] font-bold rounded-md bg-white hover:bg-rose-50 border border-rose-200 text-rose-900 transition shadow-2xs cursor-pointer"
             >
               Solo Saturi
             </button>
             <button
               type="button"
               onClick={() => handleSetReportPreset('mono')}
-              className="px-2 py-1 text-[10px] font-bold rounded-md bg-white hover:bg-amber-50 border border-amber-200 text-amber-900 transition shadow-3xs cursor-pointer"
+              className="px-2 py-1 text-[10px] font-bold rounded-md bg-white hover:bg-amber-50 border border-amber-200 text-amber-900 transition shadow-2xs cursor-pointer"
             >
               Solo Monoinsaturi
             </button>
             <button
               type="button"
               onClick={() => handleSetReportPreset('poli')}
-              className="px-2 py-1 text-[10px] font-bold rounded-md bg-white hover:bg-sky-50 border border-sky-200 text-sky-900 transition shadow-3xs cursor-pointer"
+              className="px-2 py-1 text-[10px] font-bold rounded-md bg-white hover:bg-sky-50 border border-sky-200 text-sky-900 transition shadow-2xs cursor-pointer"
             >
               Solo Polinsaturi
             </button>
             <button
               type="button"
               onClick={() => handleSetReportPreset('insaturi')}
-              className="px-2 py-1 text-[10px] font-bold rounded-md bg-white hover:bg-teal-50 border border-teal-200 text-teal-900 transition shadow-3xs cursor-pointer"
+              className="px-2 py-1 text-[10px] font-bold rounded-md bg-white hover:bg-teal-50 border border-teal-200 text-teal-900 transition shadow-2xs cursor-pointer"
             >
               Mono + Poli
             </button>
@@ -682,7 +682,7 @@ export const AcidiGrassiWizard: React.FC<AcidiGrassiWizardProps> = ({
           {/* Card 1: Saturi */}
           <div
             onClick={() => setReportSaturi(!reportSaturi)}
-            className={`p-3.5 rounded-xl border-2 transition-all cursor-pointer select-none flex flex-col justify-between gap-2 shadow-3xs ${
+            className={`p-3.5 rounded-xl border-2 transition-all cursor-pointer select-none flex flex-col justify-between gap-2 shadow-2xs ${
               reportSaturi
                 ? 'bg-rose-50/90 border-rose-400 ring-2 ring-rose-200 text-rose-950'
                 : 'bg-slate-50 border-slate-200 text-slate-400 hover:bg-slate-100/80 opacity-70'
@@ -719,7 +719,7 @@ export const AcidiGrassiWizard: React.FC<AcidiGrassiWizardProps> = ({
           {/* Card 2: Monoinsaturi */}
           <div
             onClick={() => setReportMonoinsaturi(!reportMonoinsaturi)}
-            className={`p-3.5 rounded-xl border-2 transition-all cursor-pointer select-none flex flex-col justify-between gap-2 shadow-3xs ${
+            className={`p-3.5 rounded-xl border-2 transition-all cursor-pointer select-none flex flex-col justify-between gap-2 shadow-2xs ${
               reportMonoinsaturi
                 ? 'bg-amber-50/90 border-amber-400 ring-2 ring-amber-200 text-amber-950'
                 : 'bg-slate-50 border-slate-200 text-slate-400 hover:bg-slate-100/80 opacity-70'
@@ -756,7 +756,7 @@ export const AcidiGrassiWizard: React.FC<AcidiGrassiWizardProps> = ({
           {/* Card 3: Polinsaturi */}
           <div
             onClick={() => setReportPolinsaturi(!reportPolinsaturi)}
-            className={`p-3.5 rounded-xl border-2 transition-all cursor-pointer select-none flex flex-col justify-between gap-2 shadow-3xs ${
+            className={`p-3.5 rounded-xl border-2 transition-all cursor-pointer select-none flex flex-col justify-between gap-2 shadow-2xs ${
               reportPolinsaturi
                 ? 'bg-sky-50/90 border-sky-400 ring-2 ring-sky-200 text-sky-950'
                 : 'bg-slate-50 border-slate-200 text-slate-400 hover:bg-slate-100/80 opacity-70'

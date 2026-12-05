@@ -657,7 +657,7 @@ export const RevisioniRdpSection: React.FC<RevisioniRdpSectionProps> = ({
                             </span>
 
                             {isBozza ? (
-                              <span className="px-2.5 py-0.5 bg-amber-100 text-amber-800 border border-amber-300 rounded-full text-[11px] font-extrabold animate-pulse">
+                              <span className="px-2.5 py-0.5 bg-amber-100 text-amber-800 border border-amber-300 rounded-full text-[11px] font-extrabold">
                                 IN BOZZA — Rev. {String(acc.revisioneCorrente || 0).padStart(2, '0')} (Sbloccato)
                               </span>
                             ) : (

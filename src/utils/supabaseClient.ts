@@ -171,6 +171,35 @@ interface AccettazioneInvioMeta {
   rdpInviatoIl?: string;
   rdpInviatoCanale?: AccettazioneCampione['rdpInviatoCanale'];
   rdpInviatoDestinatario?: string;
+  // Metadati ACCREDIA DT-09-DL (Riesame Tecnico, Approvazione, Data Congelata & Integrità)
+  statoEmissioneRdp?: AccettazioneCampione['statoEmissioneRdp'];
+  riesaminatoDa?: string;
+  ruoloRiesaminatore?: string;
+  dataOraRiesame?: string;
+  noteRiesameTecnico?: string;
+  approvatoDa?: string;
+  ruoloApprovatore?: string;
+  dataOraApprovazione?: string;
+  dataEmissioneRdp?: string;
+  hashIntegritaRdp?: string;
+}
+
+function extractAccettazioneExtMeta(a: AccettazioneCampione): AccettazioneInvioMeta | null {
+  const meta: AccettazioneInvioMeta = {};
+  if (a.rdpInviatoIl) meta.rdpInviatoIl = a.rdpInviatoIl;
+  if (a.rdpInviatoCanale) meta.rdpInviatoCanale = a.rdpInviatoCanale;
+  if (a.rdpInviatoDestinatario) meta.rdpInviatoDestinatario = a.rdpInviatoDestinatario;
+  if (a.statoEmissioneRdp) meta.statoEmissioneRdp = a.statoEmissioneRdp;
+  if (a.riesaminatoDa) meta.riesaminatoDa = a.riesaminatoDa;
+  if (a.ruoloRiesaminatore) meta.ruoloRiesaminatore = a.ruoloRiesaminatore;
+  if (a.dataOraRiesame) meta.dataOraRiesame = a.dataOraRiesame;
+  if (a.noteRiesameTecnico) meta.noteRiesameTecnico = a.noteRiesameTecnico;
+  if (a.approvatoDa) meta.approvatoDa = a.approvatoDa;
+  if (a.ruoloApprovatore) meta.ruoloApprovatore = a.ruoloApprovatore;
+  if (a.dataOraApprovazione) meta.dataOraApprovazione = a.dataOraApprovazione;
+  if (a.dataEmissioneRdp) meta.dataEmissioneRdp = a.dataEmissioneRdp;
+  if (a.hashIntegritaRdp) meta.hashIntegritaRdp = a.hashIntegritaRdp;
+  return Object.keys(meta).length > 0 ? meta : null;
 }
 
 function extractProvaExtMeta(p: Prova): ProvaExtMeta | null {
@@ -252,12 +281,9 @@ async function syncAllProveExtMeta(proveList: Prova[]): Promise<void> {
 async function syncSingleAccettazioneInvioMeta(a: AccettazioneCampione): Promise<void> {
   if (!supabase) return;
   const metaMap = await fetchJsonMetaFromImpostazioni<AccettazioneInvioMeta>(ACCETTAZIONI_INVIO_META_KEY);
-  if (a.rdpInviatoIl || a.rdpInviatoCanale || a.rdpInviatoDestinatario) {
-    metaMap[a.id] = {
-      rdpInviatoIl: a.rdpInviatoIl,
-      rdpInviatoCanale: a.rdpInviatoCanale,
-      rdpInviatoDestinatario: a.rdpInviatoDestinatario
-    };
+  const extracted = extractAccettazioneExtMeta(a);
+  if (extracted) {
+    metaMap[a.id] = extracted;
   } else {
     delete metaMap[a.id];
   }
@@ -268,12 +294,9 @@ async function syncAllAccettazioniInvioMeta(accList: AccettazioneCampione[]): Pr
   if (!supabase) return;
   const metaMap = await fetchJsonMetaFromImpostazioni<AccettazioneInvioMeta>(ACCETTAZIONI_INVIO_META_KEY);
   for (const a of accList) {
-    if (a.rdpInviatoIl || a.rdpInviatoCanale || a.rdpInviatoDestinatario) {
-      metaMap[a.id] = {
-        rdpInviatoIl: a.rdpInviatoIl,
-        rdpInviatoCanale: a.rdpInviatoCanale,
-        rdpInviatoDestinatario: a.rdpInviatoDestinatario
-      };
+    const extracted = extractAccettazioneExtMeta(a);
+    if (extracted) {
+      metaMap[a.id] = extracted;
     } else {
       delete metaMap[a.id];
     }
@@ -956,6 +979,16 @@ export async function fetchAccettazioniFromSupabase(): Promise<AccettazioneCampi
       mapped.rdpInviatoIl = row.rdp_inviato_il || meta.rdpInviatoIl || mapped.rdpInviatoIl;
       mapped.rdpInviatoCanale = row.rdp_inviato_canale || meta.rdpInviatoCanale || mapped.rdpInviatoCanale;
       mapped.rdpInviatoDestinatario = row.rdp_inviato_destinatario || meta.rdpInviatoDestinatario || mapped.rdpInviatoDestinatario;
+      mapped.statoEmissioneRdp = row.stato_emissione_rdp || meta.statoEmissioneRdp || mapped.statoEmissioneRdp;
+      mapped.riesaminatoDa = row.riesaminato_da || meta.riesaminatoDa || mapped.riesaminatoDa;
+      mapped.ruoloRiesaminatore = row.ruolo_riesaminatore || meta.ruoloRiesaminatore || mapped.ruoloRiesaminatore;
+      mapped.dataOraRiesame = row.data_ora_riesame || meta.dataOraRiesame || mapped.dataOraRiesame;
+      mapped.noteRiesameTecnico = row.note_riesame_tecnico || meta.noteRiesameTecnico || mapped.noteRiesameTecnico;
+      mapped.approvatoDa = row.approvato_da || meta.approvatoDa || mapped.approvatoDa;
+      mapped.ruoloApprovatore = row.ruolo_approvatore || meta.ruoloApprovatore || mapped.ruoloApprovatore;
+      mapped.dataOraApprovazione = row.data_ora_approvazione || meta.dataOraApprovazione || mapped.dataOraApprovazione;
+      mapped.dataEmissioneRdp = row.data_emissione_rdp || meta.dataEmissioneRdp || mapped.dataEmissioneRdp;
+      mapped.hashIntegritaRdp = row.hash_integrita_rdp || meta.hashIntegritaRdp || mapped.hashIntegritaRdp;
     }
     return mapped;
   });

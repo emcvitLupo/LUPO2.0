@@ -323,7 +323,7 @@ export function OperatoriSection({ operators, onUpdateOperators }: OperatoriSect
       {showForm && (
         <div className="p-5 md:p-6 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-4 animate-fadeIn">
           <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-            <h3 className="text-sm font-extrabold text-slate-850 uppercase tracking-wider flex items-center gap-1.5">
+            <h3 className="text-sm font-extrabold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
               {editingIndex !== null ? '✏️ Modifica Operatore Registrato' : '✨ Registra Nuovo Operatore LIMS'}
             </h3>
             <button
@@ -754,7 +754,7 @@ export function OperatoriSection({ operators, onUpdateOperators }: OperatoriSect
           return (
             <div 
               key={idx}
-              className={`bg-white border rounded-3xl p-6 shadow-3xs hover:shadow-2xs transition-all relative flex flex-col justify-between space-y-4 text-left ${
+              className={`bg-white border rounded-3xl p-6 shadow-2xs hover:shadow-2xs transition-all relative flex flex-col justify-between space-y-4 text-left ${
                 op.attivo === false ? 'opacity-65 border-slate-200 bg-slate-50/55' : 'border-slate-200'
               }`}
             >
@@ -775,7 +775,7 @@ export function OperatoriSection({ operators, onUpdateOperators }: OperatoriSect
                           Disattivato
                         </span>
                       ) : (
-                        <span className="px-1.5 py-0.2 bg-emerald-50 text-emerald-800 border border-emerald-150 text-[8px] font-black uppercase rounded tracking-wider">
+                        <span className="px-1.5 py-0.2 bg-emerald-50 text-emerald-800 border border-emerald-200 text-[8px] font-black uppercase rounded tracking-wider">
                           Attivo
                         </span>
                       )}
@@ -833,7 +833,7 @@ export function OperatoriSection({ operators, onUpdateOperators }: OperatoriSect
                           );
                         }
                         return quals.map(q => (
-                          <span key={q} className="px-2 py-0.5 bg-amber-50 text-amber-850 border border-amber-200 rounded text-[9.5px] font-bold">
+                          <span key={q} className="px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 rounded text-[9.5px] font-bold">
                             ✍️ {q}
                           </span>
                         ));
@@ -863,7 +863,7 @@ export function OperatoriSection({ operators, onUpdateOperators }: OperatoriSect
                     op.areeCompetenza.map(areaId => {
                       const areaLabel = AREE_DISPONIBILI.find(a => a.id === areaId)?.label || areaId;
                       return (
-                        <span key={areaId} className="px-1.5 py-0.5 bg-white border border-slate-200 text-slate-600 rounded text-[8.5px] font-bold shadow-3xs">
+                        <span key={areaId} className="px-1.5 py-0.5 bg-white border border-slate-200 text-slate-600 rounded text-[8.5px] font-bold shadow-2xs">
                           {areaLabel}
                         </span>
                       );
@@ -882,20 +882,20 @@ export function OperatoriSection({ operators, onUpdateOperators }: OperatoriSect
               <div className="bg-slate-50 rounded-xl p-3 border border-slate-100 flex justify-between items-center text-xs gap-2">
                 <div className="flex items-center gap-1.5">
                   <Lock className="h-3.5 w-3.5 text-slate-400" />
-                  <span className="font-semibold text-slate-450">Password Firma:</span>
+                  <span className="font-semibold text-slate-500">Password Firma:</span>
                 </div>
                 
                 <div className="flex items-center gap-1.5">
                   {(op.password || '').startsWith('lims_h1:') ? (
                     <span
-                      className="font-mono font-extrabold text-emerald-800 text-[10.5px] bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md shadow-3xs"
+                      className="font-mono font-extrabold text-emerald-800 text-[10.5px] bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md shadow-2xs"
                       title={isShowPassword ? op.password : 'Password protetta con Hash Crittografico ISO/IEC 17025'}
                     >
                       {isShowPassword ? `${op.password.slice(0, 18)}…` : '🔐 Hash Protetto'}
                     </span>
                   ) : (
                     <>
-                      <span className="font-mono font-black text-slate-800 text-[12px] bg-white border border-slate-150 px-2.5 py-1 rounded-md shadow-3xs">
+                      <span className="font-mono font-black text-slate-800 text-[12px] bg-white border border-slate-200 px-2.5 py-1 rounded-md shadow-2xs">
                         {isShowPassword ? op.password : '••••••••'}
                       </span>
                       <button
@@ -914,7 +914,7 @@ export function OperatoriSection({ operators, onUpdateOperators }: OperatoriSect
                   )}
                   <button
                     onClick={() => togglePasswordVisibility(idx)}
-                    className="p-1 text-slate-450 hover:text-slate-850 cursor-pointer"
+                    className="p-1 text-slate-500 hover:text-slate-900 cursor-pointer"
                     title={isShowPassword ? "Nascondi Password" : "Mostra Password"}
                   >
                     {isShowPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -973,11 +973,11 @@ export function OperatoriSection({ operators, onUpdateOperators }: OperatoriSect
                 <p className="text-[10px] text-rose-100 font-medium mt-0.5">Operazione non revocabile</p>
               </div>
 
-              <div className="p-5 space-y-3 text-xs leading-relaxed text-slate-650">
+              <div className="p-5 space-y-3 text-xs leading-relaxed text-slate-700">
                 <p>
                   Sei sicuro di voler eliminare l'operatore <strong className="text-slate-900">"{operators[deletingIndex]?.nome}"</strong>?
                 </p>
-                <p className="text-[10.5px] text-slate-450 bg-slate-50 border border-slate-100 p-2.5 rounded-lg">
+                <p className="text-[10.5px] text-slate-500 bg-slate-50 border border-slate-100 p-2.5 rounded-lg">
                   L'operazione non influirà sui vecchi record storici di audit trail, ma l'operatore non potrà più autenticarsi o validare nuove misure.
                 </p>
               </div>
@@ -986,7 +986,7 @@ export function OperatoriSection({ operators, onUpdateOperators }: OperatoriSect
                 <button
                   type="button"
                   onClick={() => setDeletingIndex(null)}
-                  className="flex-1 p-2.5 rounded-xl border border-slate-200 text-slate-650 font-bold hover:bg-slate-100 transition text-xs cursor-pointer text-center"
+                  className="flex-1 p-2.5 rounded-xl border border-slate-200 text-slate-700 font-bold hover:bg-slate-100 transition text-xs cursor-pointer text-center"
                 >
                   Annulla
                 </button>
@@ -1025,7 +1025,7 @@ export function OperatoriSection({ operators, onUpdateOperators }: OperatoriSect
                 <p className="text-[10px] text-slate-400 font-medium mt-0.5">Vincolo di integrità del LIMS</p>
               </div>
 
-              <div className="p-5 text-xs leading-relaxed text-slate-650">
+              <div className="p-5 text-xs leading-relaxed text-slate-700">
                 {customAlert}
               </div>
 

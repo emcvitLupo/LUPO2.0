@@ -1015,7 +1015,7 @@ export function ReagentarioSection({
         </div>
       </div>
       {/* Selettore Vista Principale: Inventario Attivo vs Storico Ritirati */}
-      <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-250 self-start gap-1 max-w-md">
+      <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-300 self-start gap-1 max-w-md">
         <button
           onClick={() => {
             setCurrentView('attivo');
@@ -1042,7 +1042,7 @@ export function ReagentarioSection({
           }`}
           id="btn-view-storico-ritirati"
         >
-          <Archive className="h-3.5 w-3.5 text-emerald-500 animate-pulse" />
+          <Archive className="h-3.5 w-3.5 text-emerald-500" />
           Storico Reagenti Ritirati ({reagentiRitirati.length})
         </button>
       </div>
@@ -2087,7 +2087,7 @@ export function ReagentarioSection({
             className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
           >
             {filteredReagenti.length === 0 ? (
-              <div className="col-span-3 text-center py-20 bg-white border border-slate-150 rounded-xl text-slate-400">
+              <div className="col-span-3 text-center py-20 bg-white border border-slate-200 rounded-xl text-slate-400">
                 Nessun reagente soddisfa i criteri di ricerca corrente.
               </div>
             ) : (
@@ -2104,7 +2104,7 @@ export function ReagentarioSection({
                         ? 'border-red-200 bg-red-50/15 shadow-red-50/20'
                         : status.sottoScorta
                         ? 'border-amber-200 bg-amber-50/10'
-                        : 'border-slate-150'
+                        : 'border-slate-200'
                     }`}
                   >
                     <div>
@@ -2255,7 +2255,7 @@ export function ReagentarioSection({
 
                         {/* Rivalidazione (se presente) */}
                         {(reag.dataUltimaRivalidazione || reag.dataNuovaScadenza) && (
-                          <div className="col-span-2 bg-indigo-50/70 p-2 rounded-lg border border-indigo-150">
+                          <div className="col-span-2 bg-indigo-50/70 p-2 rounded-lg border border-indigo-200">
                             <strong className="text-indigo-900 block tracking-wide uppercase text-[8.5px] font-black flex items-center gap-1">
                               <RefreshCw className="h-3 w-3 text-indigo-600" /> Dati Rivalidazione
                             </strong>
@@ -2352,7 +2352,7 @@ export function ReagentarioSection({
                         ) : (
                           <button
                             onClick={() => { setAdjustQtyId(reag.id); setAdjustAmount(''); }}
-                            className="w-full text-center py-1 bg-white border border-slate-250 hover:bg-slate-100 text-[10px] font-bold text-slate-700 rounded transition"
+                            className="w-full text-center py-1 bg-white border border-slate-300 hover:bg-slate-100 text-[10px] font-bold text-slate-700 rounded transition"
                           >
                             Aggiorna Stock / Rabbocca o Consuma
                           </button>
@@ -2544,7 +2544,7 @@ export function ReagentarioSection({
 
           {/* 3. FILTRO & LISTA COMPLETA RIGHE RITIRATE */}
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-            <div className="p-4 bg-slate-50 border-b border-slate-150 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+            <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
               <div>
                 <h4 className="font-extrabold text-xs text-slate-800 uppercase tracking-wide">
                   Registro Storico dei Reagenti Ritiranti negli Anni
@@ -2559,7 +2559,7 @@ export function ReagentarioSection({
                   placeholder="Cerca per nome, lotto, formula o motivo..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-8 pr-3 py-1 px-3 text-xs bg-white border border-slate-250 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className="w-full pl-8 pr-3 py-1 px-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
               </div>
             </div>
@@ -2582,7 +2582,7 @@ export function ReagentarioSection({
                       <th className="p-3 text-center">Azioni Correzione</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-150 text-slate-700">
+                  <tbody className="divide-y divide-slate-200 text-slate-700">
                     {filteredRitirati.map(rr => (
                       <tr key={rr.id} className="hover:bg-slate-50/50 transition">
                         <td className="p-3 whitespace-nowrap">
@@ -2619,12 +2619,12 @@ export function ReagentarioSection({
                         <td className="p-3">
                           <span className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-bold ${
                             rr.motivo === 'Consumato'
-                              ? 'bg-emerald-150 text-emerald-800'
+                              ? 'bg-emerald-200 text-emerald-800'
                               : rr.motivo === 'Scaduto'
                               ? 'bg-amber-150 text-amber-800'
                               : rr.motivo === 'Danneggiato'
                               ? 'bg-rose-150 text-rose-800'
-                              : 'bg-slate-150 text-slate-800'
+                              : 'bg-slate-200 text-slate-800'
                           }`}>
                             {rr.motivo}
                           </span>

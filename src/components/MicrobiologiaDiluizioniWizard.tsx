@@ -422,7 +422,7 @@ export const MicrobiologiaDiluizioniWizard: React.FC<MicrobiologiaDiluizioniWiza
                 <span>{calc.notaISO}</span>
               </p>
               {calc.incertezzaPoissonIndicativa && (
-                <div className="text-[10px] font-mono text-slate-500 bg-slate-50 rounded px-2 py-1 border border-slate-150">
+                <div className="text-[10px] font-mono text-slate-500 bg-slate-50 rounded px-2 py-1 border border-slate-200">
                   Rif. Poisson (solo Quaderno): <strong className="text-slate-700">{calc.incertezzaPoissonIndicativa}</strong>
                 </div>
               )}

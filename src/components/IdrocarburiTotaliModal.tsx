@@ -239,7 +239,7 @@ export const IdrocarburiTotaliModal: React.FC<IdrocarburiTotaliModalProps> = ({
         {/* ========================================================================= */}
         {/* SCHEDA GRAFICA FORMULA MATEMATICA SCIENTIFICA (Visual Equation Card)      */}
         {/* ========================================================================= */}
-        <div className="bg-gradient-to-br from-slate-900 via-slate-850 to-teal-950 text-white p-4 sm:p-5 border-b border-slate-800 shadow-inner">
+        <div className="bg-gradient-to-br from-slate-900 via-slate-900 to-teal-950 text-white p-4 sm:p-5 border-b border-slate-800 shadow-inner">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             
             {/* Box Equazione Grafica */}
@@ -379,7 +379,7 @@ export const IdrocarburiTotaliModal: React.FC<IdrocarburiTotaliModalProps> = ({
                   onClick={() => setViewMode('cards')}
                   className={`px-3 py-1 text-xs font-bold rounded-md transition flex items-center gap-1.5 cursor-pointer ${
                     viewMode === 'cards'
-                      ? 'bg-white text-teal-800 shadow-3xs'
+                      ? 'bg-white text-teal-800 shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -390,7 +390,7 @@ export const IdrocarburiTotaliModal: React.FC<IdrocarburiTotaliModalProps> = ({
                   onClick={() => setViewMode('table')}
                   className={`px-3 py-1 text-xs font-bold rounded-md transition flex items-center gap-1.5 cursor-pointer ${
                     viewMode === 'table'
-                      ? 'bg-white text-teal-800 shadow-3xs'
+                      ? 'bg-white text-teal-800 shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -489,7 +489,7 @@ export const IdrocarburiTotaliModal: React.FC<IdrocarburiTotaliModalProps> = ({
                             onClick={() => handleSetBelowLoqState(idx, true)}
                             className={`py-1.5 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                               c.isBelowLoq
-                                ? 'bg-amber-500 text-white shadow-3xs'
+                                ? 'bg-amber-500 text-white shadow-2xs'
                                 : 'text-slate-600 hover:text-slate-900'
                             }`}
                           >
@@ -501,7 +501,7 @@ export const IdrocarburiTotaliModal: React.FC<IdrocarburiTotaliModalProps> = ({
                             onClick={() => handleSetBelowLoqState(idx, false)}
                             className={`py-1.5 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                               !c.isBelowLoq
-                                ? 'bg-emerald-600 text-white shadow-3xs'
+                                ? 'bg-emerald-600 text-white shadow-2xs'
                                 : 'text-slate-600 hover:text-slate-900'
                             }`}
                           >
@@ -647,7 +647,7 @@ export const IdrocarburiTotaliModal: React.FC<IdrocarburiTotaliModalProps> = ({
                           <button
                             type="button"
                             onClick={() => handleToggleBelowLoq(idx)}
-                            className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-3xs ${
+                            className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs ${
                               c.isBelowLoq
                                 ? 'bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200'
                                 : 'bg-emerald-100 text-emerald-900 border border-emerald-300 hover:bg-emerald-200'

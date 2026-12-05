@@ -141,7 +141,7 @@ export const AcidiGrassiStandardEditor: React.FC<AcidiGrassiStandardEditorProps>
             <button
               type="button"
               onClick={handleResetToNominal}
-              className="px-3 py-1.5 text-xs font-bold text-slate-200 hover:text-white bg-slate-800/80 hover:bg-slate-700/80 border border-slate-600 rounded-lg transition flex items-center gap-1.5 cursor-pointer shadow-3xs"
+              className="px-3 py-1.5 text-xs font-bold text-slate-200 hover:text-white bg-slate-800/80 hover:bg-slate-700/80 border border-slate-600 rounded-lg transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
               title="Ripristina valori standard nominali da scheda tecnica MR 552"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -180,7 +180,7 @@ export const AcidiGrassiStandardEditor: React.FC<AcidiGrassiStandardEditorProps>
 
       {/* KPI Cards della Calibrazione Standard */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-xl shadow-3xs">
+        <div className="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-xl shadow-2xs">
           <span className="text-[10px] font-black text-indigo-700 uppercase tracking-wide block">
             Somma Conc. Standard (Sm)
           </span>
@@ -190,7 +190,7 @@ export const AcidiGrassiStandardEditor: React.FC<AcidiGrassiStandardEditorProps>
           <span className="text-[10px] text-indigo-600 font-medium">37 composti analizzati</span>
         </div>
 
-        <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl shadow-3xs">
+        <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl shadow-2xs">
           <span className="text-[10px] font-black text-amber-800 uppercase tracking-wide block">
             Somma Aree Standard (SA)
           </span>
@@ -200,7 +200,7 @@ export const AcidiGrassiStandardEditor: React.FC<AcidiGrassiStandardEditorProps>
           <span className="text-[10px] text-amber-700 font-medium">Conteggio integrale GC-FID</span>
         </div>
 
-        <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-xl shadow-3xs">
+        <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-xl shadow-2xs">
           <span className="text-[10px] font-black text-emerald-800 uppercase tracking-wide block">
             Fattore Palmitico (F_C16)
           </span>
@@ -210,7 +210,7 @@ export const AcidiGrassiStandardEditor: React.FC<AcidiGrassiStandardEditorProps>
           <span className="text-[10px] text-emerald-700 font-medium">Riferimento di normalizzazione</span>
         </div>
 
-        <div className="p-3.5 bg-slate-100 border border-slate-200 rounded-xl shadow-3xs">
+        <div className="p-3.5 bg-slate-100 border border-slate-200 rounded-xl shadow-2xs">
           <span className="text-[10px] font-black text-slate-700 uppercase tracking-wide block">
             Fattore Relativo Normalizzato
           </span>
@@ -235,7 +235,7 @@ export const AcidiGrassiStandardEditor: React.FC<AcidiGrassiStandardEditorProps>
       </div>
 
       {/* Tabella 37 Componenti Standard */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-3xs">
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
         <div className="max-h-[520px] overflow-y-auto overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead className="sticky top-0 bg-slate-100 border-b border-slate-200 text-slate-700 font-bold z-10 text-[11px]">
@@ -257,7 +257,7 @@ export const AcidiGrassiStandardEditor: React.FC<AcidiGrassiStandardEditorProps>
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-150">
+            <tbody className="divide-y divide-slate-200">
               {calcResult.items.map((item) => {
                 const isPalmitico = item.numero === 12;
                 return (
@@ -293,7 +293,7 @@ export const AcidiGrassiStandardEditor: React.FC<AcidiGrassiStandardEditorProps>
                           step="any"
                           value={item.mi || ''}
                           onChange={(e) => handleUpdateField(item.numero, 'mi', e.target.value === '' ? 0 : parseFloat(e.target.value))}
-                          className="w-full bg-white border border-slate-300 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 rounded px-2 py-1 text-right font-mono font-bold text-xs text-slate-900 focus:outline-none transition shadow-3xs"
+                          className="w-full bg-white border border-slate-300 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 rounded px-2 py-1 text-right font-mono font-bold text-xs text-slate-900 focus:outline-none transition shadow-2xs"
                         />
                       )}
                     </td>
@@ -309,7 +309,7 @@ export const AcidiGrassiStandardEditor: React.FC<AcidiGrassiStandardEditorProps>
                           step="any"
                           value={item.areaStd || ''}
                           onChange={(e) => handleUpdateField(item.numero, 'areaStd', e.target.value === '' ? 0 : parseFloat(e.target.value))}
-                          className="w-full bg-white border border-slate-300 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 rounded px-2 py-1 text-right font-mono font-bold text-xs text-slate-900 focus:outline-none transition shadow-3xs"
+                          className="w-full bg-white border border-slate-300 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 rounded px-2 py-1 text-right font-mono font-bold text-xs text-slate-900 focus:outline-none transition shadow-2xs"
                         />
                       )}
                     </td>

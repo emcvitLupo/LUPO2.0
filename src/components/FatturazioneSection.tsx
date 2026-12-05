@@ -1027,7 +1027,7 @@ export function FatturazioneSection({
       </div>
 
       {/* MONITORAGGIO AMMINISTRATIVO PAGAMENTI PER CLIENTE */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-3xs space-y-4">
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4">
         <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-slate-100 pb-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
@@ -1178,7 +1178,7 @@ export function FatturazioneSection({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 
                 {/* Stat 1: Total */}
-                <div className="p-4 bg-slate-50/50 border border-slate-150 rounded-2xl">
+                <div className="p-4 bg-slate-50/50 border border-slate-200 rounded-2xl">
                   <span className="text-[8.5px] uppercase font-bold text-slate-400 block tracking-wider font-mono">Totale Campioni Ordinati</span>
                   <div className="flex justify-between items-baseline mt-1.5">
                     <span className="text-2xl font-black font-mono text-slate-800">{totalCampioni}</span>
@@ -1219,8 +1219,8 @@ export function FatturazioneSection({
 
               {/* Specific client breakdown logs */}
               {selectedMonitorClient !== 'Tutti' && (
-                <div className="bg-slate-50/50 rounded-xl border border-slate-150 p-4">
-                  <h4 className="text-[8.5px] font-black uppercase tracking-widest text-slate-500 pb-2 border-b border-slate-250 block">
+                <div className="bg-slate-50/50 rounded-xl border border-slate-200 p-4">
+                  <h4 className="text-[8.5px] font-black uppercase tracking-widest text-slate-500 pb-2 border-b border-slate-300 block">
                     ⏱️ Registro Scadenze e Dettaglio Campioni per "{selectedMonitorClient}"
                   </h4>
                   <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1 mt-2.5">
@@ -1252,14 +1252,14 @@ export function FatturazioneSection({
                         const curr = new Date();
                         const delay = Math.ceil((curr.getTime() - fDate.getTime()) / (1000 * 3600 * 24));
                         badgeText = `In sofferenza da ${delay} gg`;
-                        badge = 'bg-rose-50 text-rose-800 border-rose-200 font-extrabold animate-pulse';
+                        badge = 'bg-rose-50 text-rose-800 border-rose-200 font-extrabold';
                       } else {
                         badgeText = 'In attesa di fatturazione';
-                        badge = 'bg-indigo-50 text-indigo-800 border-indigo-150';
+                        badge = 'bg-indigo-50 text-indigo-800 border-indigo-200';
                       }
 
                       return (
-                        <div key={p.id} className="flex justify-between items-center py-2 px-3 bg-white border border-slate-205 rounded-xl hover:border-slate-300 text-2xs transition">
+                        <div key={p.id} className="flex justify-between items-center py-2 px-3 bg-white border border-slate-200 rounded-xl hover:border-slate-300 text-2xs transition">
                           <div className="flex items-center gap-2">
                             <span className="font-extrabold text-slate-800 font-mono">{p.numeroCampione}</span>
                             <span className="text-slate-300">|</span>
@@ -1294,7 +1294,7 @@ export function FatturazioneSection({
       </div>
 
       {/* Main Grid: Search and Advanced Filters */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-3xs space-y-4">
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
         <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest block border-b border-slate-100 pb-2.5">
           🔍 Strumenti di Ricerca ed Excel-filters avanzati
         </h3>
@@ -1308,7 +1308,7 @@ export function FatturazioneSection({
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Cerca campione, cliente, fattura, preventivo..."
-              className="w-full bg-slate-50/50 border border-slate-200 hover:border-slate-350 focus:border-slate-950 rounded-xl py-2.5 pl-10 pr-4 text-xs font-medium text-slate-800 focus:outline-none focus:ring-0 transition"
+              className="w-full bg-slate-50/50 border border-slate-200 hover:border-slate-300 focus:border-slate-950 rounded-xl py-2.5 pl-10 pr-4 text-xs font-medium text-slate-800 focus:outline-none focus:ring-0 transition"
             />
           </div>
 
@@ -1317,7 +1317,7 @@ export function FatturazioneSection({
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as any)}
-              className="w-full bg-slate-50/50 border border-slate-200 hover:border-slate-350 focus:border-slate-950 rounded-xl py-2.5 px-3.5 text-xs font-semibold text-slate-800 focus:outline-none transition"
+              className="w-full bg-slate-50/50 border border-slate-200 hover:border-slate-300 focus:border-slate-950 rounded-xl py-2.5 px-3.5 text-xs font-semibold text-slate-800 focus:outline-none transition"
             >
               <option value="Tutti">📁 Fatturazione: Tutti</option>
               <option value="Da fatturare">⏳ Da fatturare</option>
@@ -1331,7 +1331,7 @@ export function FatturazioneSection({
             <select
               value={paymentFilter}
               onChange={(e) => setPaymentFilter(e.target.value as any)}
-              className="w-full bg-slate-50/50 border border-slate-200 hover:border-slate-350 focus:border-slate-950 rounded-xl py-2.5 px-3.5 text-xs font-semibold text-slate-800 focus:outline-none transition"
+              className="w-full bg-slate-50/50 border border-slate-200 hover:border-slate-300 focus:border-slate-950 rounded-xl py-2.5 px-3.5 text-xs font-semibold text-slate-800 focus:outline-none transition"
             >
               <option value="Tutti">💳 Pagamento: Tutti</option>
               <option value="Pagati">✅ Saldati / Pagati</option>
@@ -1347,7 +1347,7 @@ export function FatturazioneSection({
             <select
               value={amountFilter}
               onChange={(e) => setAmountFilter(e.target.value as any)}
-              className="w-full bg-slate-50/50 border border-slate-200 hover:border-slate-350 focus:border-slate-950 rounded-xl py-2.5 px-3.5 text-xs font-semibold text-slate-800 focus:outline-none transition"
+              className="w-full bg-slate-50/50 border border-slate-200 hover:border-slate-300 focus:border-slate-950 rounded-xl py-2.5 px-3.5 text-xs font-semibold text-slate-800 focus:outline-none transition"
             >
               <option value="Tutti">🪙 Importo: Tutti</option>
               <option value="Zero">⚠️ Solo a zero/mancanti</option>
@@ -1500,7 +1500,7 @@ export function FatturazioneSection({
       </div>
 
       {/* Main Excel-styled interactive Grid Table */}
-      <div className="bg-white rounded-2xl border border-slate-205 shadow-md overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-md overflow-hidden">
         <div className="overflow-x-auto print:overflow-visible">
           <table className="w-full text-left border-collapse table-excel">
             <thead>
@@ -1583,7 +1583,7 @@ export function FatturazioneSection({
                 <th className="py-3 px-6 text-center select-none print:hidden font-medium">Azioni</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-150 text-xs">
+            <tbody className="divide-y divide-slate-200 text-xs">
               {sortedPratiche.map((p, idx) => {
                 const isZero = p.importo === 0;
                 const isAnnullato = p.statoFatturazione === 'Annullato';
@@ -1714,7 +1714,7 @@ export function FatturazioneSection({
                               onViewPreventivo(p.numeroPreventivo);
                             }
                           }}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 hover:text-indigo-900 border border-indigo-200 hover:border-indigo-300 font-mono font-bold text-[11px] transition shadow-3xs cursor-pointer group"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 hover:text-indigo-900 border border-indigo-200 hover:border-indigo-300 font-mono font-bold text-[11px] transition shadow-2xs cursor-pointer group"
                           title={`Apri offerta ${p.numeroPreventivo}`}
                         >
                           <FileText className="h-3 w-3 text-indigo-500 group-hover:scale-110 transition-transform" />
@@ -1744,7 +1744,7 @@ export function FatturazioneSection({
                         </div>
                       ) : isZero ? (
                         <div className="space-y-1 text-right">
-                          <div className="inline-flex items-center gap-1 text-[10px] bg-amber-50 border border-amber-200 text-amber-800 px-1.5 py-0.5 rounded animate-pulse">
+                          <div className="inline-flex items-center gap-1 text-[10px] bg-amber-50 border border-amber-200 text-amber-800 px-1.5 py-0.5 rounded">
                             <AlertTriangle className="h-3 w-3 text-amber-600 block" />
                             € 0,00!
                           </div>
@@ -1753,7 +1753,7 @@ export function FatturazioneSection({
                               <button
                                 type="button"
                                 onClick={() => handleAlignImportoToPreventivo(p, matchedPrev.totale)}
-                                className="text-[9px] font-sans font-black text-white bg-amber-600 hover:bg-amber-700 px-2 py-0.5 rounded shadow-3xs transition cursor-pointer"
+                                className="text-[9px] font-sans font-black text-white bg-amber-600 hover:bg-amber-700 px-2 py-0.5 rounded shadow-2xs transition cursor-pointer"
                                 title={`Allinea l'importo netto della pratica al totale netto del preventivo ${matchedPrev.codice} (€ ${matchedPrev.totale.toFixed(2)})`}
                               >
                                 🔄 Allinea a € {matchedPrev.totale.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -1782,7 +1782,7 @@ export function FatturazioneSection({
                               <button
                                 type="button"
                                 onClick={() => handleAlignImportoToPreventivo(p, matchedPrev.totale)}
-                                className="text-[9px] font-sans font-black text-white bg-amber-600 hover:bg-amber-700 px-2 py-0.5 rounded shadow-3xs transition cursor-pointer"
+                                className="text-[9px] font-sans font-black text-white bg-amber-600 hover:bg-amber-700 px-2 py-0.5 rounded shadow-2xs transition cursor-pointer"
                                 title={`Allinea l'importo netto della pratica al totale netto del preventivo ${matchedPrev.codice} (€ ${matchedPrev.totale.toFixed(2)})`}
                               >
                                 🔄 Allinea a € {matchedPrev.totale.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -1796,12 +1796,12 @@ export function FatturazioneSection({
                     {/* Stato Fatturazione */}
                     <td className="py-3.5 px-3 border-r border-slate-155 text-center">
                       <div className="flex flex-col items-center gap-1">
-                        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border tracking-wide shadow-3xs ${
+                        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border tracking-wide shadow-2xs ${
                           p.statoFatturazione === 'Fatturato'
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-150'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                             : isAnnullato
                             ? 'bg-rose-50 text-rose-700 border-rose-200'
-                            : 'bg-indigo-50 text-indigo-700 border-indigo-150'
+                            : 'bg-indigo-50 text-indigo-700 border-indigo-200'
                         }`}>
                           {p.statoFatturazione === 'Fatturato' ? (
                             <CheckCircle className="h-3 w-3 text-emerald-600" />
@@ -1906,7 +1906,7 @@ export function FatturazioneSection({
                         <button
                           type="button"
                           onClick={() => openEditModal(p)}
-                          className="p-1 px-2 py-1 bg-indigo-400 border-0 hover:bg-indigo-500 text-white rounded-lg text-2xs font-extrabold shadow-3xs transition flex items-center justify-center gap-1 cursor-pointer"
+                          className="p-1 px-2 py-1 bg-indigo-400 border-0 hover:bg-indigo-500 text-white rounded-lg text-2xs font-extrabold shadow-2xs transition flex items-center justify-center gap-1 cursor-pointer"
                           title={isAnnullato ? 'Visualizza dettagli annullamento o ripristina pratica con password' : 'Gestisci stato fatturazione, protocollo RdP e pagamento'}
                         >
                           {isAnnullato ? <RotateCcw className="h-2.5 w-2.5" /> : <Lock className="h-2.5 w-2.5" />}

@@ -776,7 +776,7 @@ export function EtichettaNutrizionaleModal({
       <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[94vh] flex flex-col overflow-hidden animate-fadeIn">
         
         {/* Header Modal */}
-        <div className="px-6 py-5 border-b border-slate-150 flex items-center justify-between bg-slate-50">
+        <div className="px-6 py-5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-xl bg-emerald-100 text-emerald-700">
               <Scale className="h-6 w-6" />
@@ -952,7 +952,7 @@ export function EtichettaNutrizionaleModal({
             
             {/* Colonna Sinistra: Inserimento / Modifica Diretta Valori */}
             <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-4 shadow-xs">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-150">
+              <div className="flex items-center justify-between pb-2 border-b border-slate-200">
                 <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-2">
                   <FileText className="h-4 w-4 text-emerald-600" /> 
                   Parametri e Prove Nutrizionali
@@ -1570,7 +1570,7 @@ export function EtichettaNutrizionaleModal({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 bg-slate-50 border-t border-slate-150 flex items-center justify-between">
+        <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
           <span className="text-xs text-slate-500 flex items-center gap-1.5 font-medium">
             <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Conformità garantita secondo Regolamento UE n. 1169/2011
           </span>

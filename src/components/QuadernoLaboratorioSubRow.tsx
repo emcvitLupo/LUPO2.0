@@ -680,7 +680,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
               </span>
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-extrabold text-slate-850 text-xs uppercase tracking-wide">
+                  <span className="font-extrabold text-slate-900 text-xs uppercase tracking-wide">
                     📒 Quaderno di Laboratorio LIMS • Registro Calcoli
                   </span>
                   <span className="text-[10.5px] px-2.5 py-0.5 bg-indigo-50 text-indigo-900 border border-indigo-200/60 rounded-full font-bold">
@@ -703,7 +703,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                 <button
                   type="button"
                   onClick={onOpenIdrocarburiWizard}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-300 rounded-lg shadow-3xs transition cursor-pointer"
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-300 rounded-lg shadow-2xs transition cursor-pointer"
                   title="Apri Assistente Idrocarburi Totali (Somma 4 composti con LOQ/2 e propagazione incertezze)"
                 >
                   <FlaskConical className="h-3.5 w-3.5 text-teal-600" />
@@ -713,7 +713,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
               <button
                 type="button"
                 onClick={onClose}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 hover:text-slate-900 border border-slate-300 rounded-lg shadow-3xs transition cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 hover:text-slate-900 border border-slate-300 rounded-lg shadow-2xs transition cursor-pointer"
                 title="Chiudi Quaderno di Laboratorio"
               >
                 <X className="h-3.5 w-3.5 text-slate-500" />
@@ -739,7 +739,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
               <button
                 type="button"
                 onClick={onOpenIdrocarburiWizard}
-                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg shadow-3xs transition shrink-0 cursor-pointer flex items-center justify-center gap-1.5"
+                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg shadow-2xs transition shrink-0 cursor-pointer flex items-center justify-center gap-1.5"
               >
                 <Sparkles className="h-3.5 w-3.5" /> Apri Assistente Dedicato
               </button>
@@ -792,7 +792,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                 onClick={() => setActiveTab('acidi_grassi_wizard')}
                 className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
                   activeTab === 'acidi_grassi_wizard'
-                    ? 'bg-gradient-to-r from-indigo-700 via-indigo-800 to-amber-700 text-white shadow-3xs'
+                    ? 'bg-gradient-to-r from-indigo-700 via-indigo-800 to-amber-700 text-white shadow-2xs'
                     : 'text-indigo-800 hover:text-indigo-950 hover:bg-indigo-100/50'
                 }`}
               >
@@ -805,7 +805,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                 onClick={() => setActiveTab('microbiologia_wizard')}
                 className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
                   activeTab === 'microbiologia_wizard'
-                    ? 'bg-gradient-to-r from-purple-700 to-indigo-700 text-white shadow-3xs'
+                    ? 'bg-gradient-to-r from-purple-700 to-indigo-700 text-white shadow-2xs'
                     : 'text-purple-800 hover:text-purple-950 hover:bg-purple-100/60'
                 }`}
               >
@@ -822,7 +822,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                 }}
                 className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
                   activeTab === 'kjeldahl_wizard'
-                    ? 'bg-indigo-600 text-white shadow-3xs'
+                    ? 'bg-indigo-600 text-white shadow-2xs'
                     : 'text-indigo-800 hover:text-indigo-950 hover:bg-indigo-100/50'
                 }`}
               >
@@ -836,7 +836,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                 onClick={() => setActiveTab('idrocarburi_wizard')}
                 className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
                   activeTab === 'idrocarburi_wizard'
-                    ? 'bg-gradient-to-r from-teal-700 to-emerald-700 text-white shadow-3xs'
+                    ? 'bg-gradient-to-r from-teal-700 to-emerald-700 text-white shadow-2xs'
                     : 'text-teal-800 hover:text-teal-950 hover:bg-teal-100/50'
                 }`}
               >
@@ -852,7 +852,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
               }}
               className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'standard'
-                  ? 'bg-white text-slate-900 shadow-3xs border border-slate-200'
+                  ? 'bg-white text-slate-900 shadow-2xs border border-slate-200'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -864,7 +864,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
               onClick={() => setActiveTab('tracciabilita_qc')}
               className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'tracciabilita_qc'
-                  ? 'bg-indigo-700 text-white shadow-3xs'
+                  ? 'bg-indigo-700 text-white shadow-2xs'
                   : 'text-indigo-700 hover:text-indigo-900 hover:bg-indigo-100/50'
               }`}
             >
@@ -930,7 +930,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
           ) : activeTab === 'kjeldahl_wizard' && isKjeldahlOrProteine ? (
             <div className="space-y-4 pt-1">
               {/* Banner Metodo */}
-              <div className="bg-slate-900 text-white p-3.5 rounded-xl shadow-3xs flex flex-col md:flex-row md:items-center justify-between gap-2 border border-slate-700">
+              <div className="bg-slate-900 text-white p-3.5 rounded-xl shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-2 border border-slate-700">
                 <div>
                   <span className="text-[10px] font-black text-amber-300 uppercase tracking-widest block">
                     ISO 1871 • Reg. UE 1169/2011 • Metodo Kjeldahl
@@ -952,7 +952,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
               {/* Griglia a 4 Fasi */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {/* FASE 1: Titolo NaOH */}
-                <div className="bg-white p-3.5 rounded-xl border border-sky-200 shadow-3xs space-y-2.5 flex flex-col justify-between">
+                <div className="bg-white p-3.5 rounded-xl border border-sky-200 shadow-2xs space-y-2.5 flex flex-col justify-between">
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-black text-sky-800 uppercase tracking-wide flex items-center gap-1">
@@ -1021,7 +1021,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                 </div>
 
                 {/* FASE 2: Titolo HCl */}
-                <div className="bg-white p-3.5 rounded-xl border border-purple-200 shadow-3xs space-y-2.5 flex flex-col justify-between">
+                <div className="bg-white p-3.5 rounded-xl border border-purple-200 shadow-2xs space-y-2.5 flex flex-col justify-between">
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-black text-purple-800 uppercase tracking-wide flex items-center gap-1">
@@ -1104,7 +1104,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                 </div>
 
                 {/* FASE 3: Volume Bianco e Campione */}
-                <div className="bg-white p-3.5 rounded-xl border border-amber-200 shadow-3xs space-y-2.5 flex flex-col justify-between">
+                <div className="bg-white p-3.5 rounded-xl border border-amber-200 shadow-2xs space-y-2.5 flex flex-col justify-between">
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-black text-amber-800 uppercase tracking-wide flex items-center gap-1">
@@ -1160,7 +1160,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                 </div>
 
                 {/* FASE 4: Calcolo Finale Proteine */}
-                <div className="bg-white p-3.5 rounded-xl border border-emerald-300 shadow-3xs space-y-2.5 flex flex-col justify-between">
+                <div className="bg-white p-3.5 rounded-xl border border-emerald-300 shadow-2xs space-y-2.5 flex flex-col justify-between">
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-black text-emerald-800 uppercase tracking-wide flex items-center gap-1">
@@ -1226,7 +1226,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
               </div>
 
               {/* RIEPILOGO & TRASFERIMENTO RISULTATO KJELDAHL */}
-              <div className="bg-white p-3.5 rounded-xl border border-indigo-200 shadow-3xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="bg-white p-3.5 rounded-xl border border-indigo-200 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div className="space-y-1">
                   <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest block">
                     Risultato Sintetico Calcolato
@@ -1286,7 +1286,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
 
                       onApplyResult(formattedValue, completeKjeldahlQuad);
                     }}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-lg transition shadow-3xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-lg transition shadow-2xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                   >
                     <Check className="h-4 w-4" /> 📤 Invia Risultato Proteine al RdP & Salva Quaderno
                   </button>
@@ -1300,7 +1300,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
             <div className="space-y-4 pt-1">
               
               {/* Header Metodo e Riferimento Normativo */}
-              <div className="bg-gradient-to-r from-slate-900 via-teal-950 to-slate-900 text-white p-4 rounded-xl shadow-3xs flex flex-col md:flex-row md:items-center justify-between gap-3 border border-teal-800/60">
+              <div className="bg-gradient-to-r from-slate-900 via-teal-950 to-slate-900 text-white p-4 rounded-xl shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3 border border-teal-800/60">
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-[10px] font-black text-emerald-400 uppercase tracking-widest block">
@@ -1330,7 +1330,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
               {/* ========================================================================= */}
               {/* SCHEDA GRAFICA EQUAZIONE SCIENTIFICA (Visual Formula & Distribution)     */}
               {/* ========================================================================= */}
-              <div className="bg-gradient-to-br from-slate-900 via-slate-850 to-teal-950 text-white p-4 rounded-2xl border border-slate-800 shadow-md space-y-3">
+              <div className="bg-gradient-to-br from-slate-900 via-slate-900 to-teal-950 text-white p-4 rounded-2xl border border-slate-800 shadow-md space-y-3">
                 
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   {/* Equazione formattata ad alto contrasto */}
@@ -1456,7 +1456,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                       onClick={() => setIdroViewMode('cards')}
                       className={`px-3 py-1 text-xs font-bold rounded-md transition flex items-center gap-1.5 cursor-pointer ${
                         idroViewMode === 'cards'
-                          ? 'bg-teal-700 text-white shadow-3xs'
+                          ? 'bg-teal-700 text-white shadow-2xs'
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
@@ -1467,7 +1467,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                       onClick={() => setIdroViewMode('table')}
                       className={`px-3 py-1 text-xs font-bold rounded-md transition flex items-center gap-1.5 cursor-pointer ${
                         idroViewMode === 'table'
-                          ? 'bg-teal-700 text-white shadow-3xs'
+                          ? 'bg-teal-700 text-white shadow-2xs'
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
@@ -1541,7 +1541,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                               onClick={() => handleIdroSetBelowLoq(idx, true)}
                               className={`py-1 px-1.5 rounded-md text-[11px] font-bold transition flex items-center justify-center gap-1 cursor-pointer ${
                                 c.isBelowLoq
-                                  ? 'bg-amber-500 text-white shadow-3xs'
+                                  ? 'bg-amber-500 text-white shadow-2xs'
                                   : 'text-slate-600 hover:text-slate-900'
                               }`}
                             >
@@ -1553,7 +1553,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                               onClick={() => handleIdroSetBelowLoq(idx, false)}
                               className={`py-1 px-1.5 rounded-md text-[11px] font-bold transition flex items-center justify-center gap-1 cursor-pointer ${
                                 !c.isBelowLoq
-                                  ? 'bg-emerald-600 text-white shadow-3xs'
+                                  ? 'bg-emerald-600 text-white shadow-2xs'
                                   : 'text-slate-600 hover:text-slate-900'
                               }`}
                             >
@@ -1772,7 +1772,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                   <button
                     type="button"
                     onClick={onClose}
-                    className="px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-lg border border-slate-300 transition shadow-3xs cursor-pointer"
+                    className="px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-lg border border-slate-300 transition shadow-2xs cursor-pointer"
                   >
                     Chiudi
                   </button>
@@ -1813,7 +1813,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                         }
                       }
                     }}
-                    className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white font-extrabold text-xs rounded-lg transition shadow-3xs cursor-pointer flex items-center gap-1.5"
+                    className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white font-extrabold text-xs rounded-lg transition shadow-2xs cursor-pointer flex items-center gap-1.5"
                   >
                     <Check className="h-4 w-4" /> 📤 Invia Risultato Idrocarburi al RdP & Salva Quaderno
                   </button>
@@ -1828,7 +1828,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
           {/* ========================================================================= */}
           {activeTab === 'tracciabilita_qc' && (
             <div className="space-y-4 pt-1 text-xs">
-              <div className="bg-slate-900 text-white p-3.5 rounded-xl shadow-3xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 border border-slate-700">
+              <div className="bg-slate-900 text-white p-3.5 rounded-xl shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 border border-slate-700">
                 <div>
                   <span className="text-[10px] font-black text-amber-300 uppercase tracking-widest block">
                     ISO/IEC 17025 §6.4 & §6.6 • Tracciabilità Analitica & QC
@@ -2338,7 +2338,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
           {activeTab === 'standard' && (
             <div className="space-y-4 pt-1">
               {/* RIGA 1: FORMULA EDITABILE DAL VIVO */}
-              <div className="bg-slate-50/80 p-3.5 rounded-xl border border-indigo-150 shadow-2xs space-y-3">
+              <div className="bg-slate-50/80 p-3.5 rounded-xl border border-indigo-200 shadow-2xs space-y-3">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
                   <div className="flex items-center gap-2">
                     <Calculator className="h-4 w-4 text-indigo-700 shrink-0" />
@@ -2387,7 +2387,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                   <button
                     type="button"
                     onClick={handleSyncVariablesFromFormula}
-                    className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 rounded-lg text-xs font-bold shadow-3xs transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                    className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 rounded-lg text-xs font-bold shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
                     title="Estrae automaticamente tutte le variabili dalla formula senza cancellare i valori già inseriti"
                   >
                     <RefreshCw className="h-3.5 w-3.5 text-indigo-600" />
@@ -2423,7 +2423,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                       <button
                         type="button"
                         onClick={onOpenIdrocarburiWizard}
-                        className="flex items-center gap-1 text-[10px] font-bold text-teal-900 bg-teal-100 hover:bg-teal-200 px-2.5 py-1 rounded-lg border border-teal-300 transition cursor-pointer shadow-3xs"
+                        className="flex items-center gap-1 text-[10px] font-bold text-teal-900 bg-teal-100 hover:bg-teal-200 px-2.5 py-1 rounded-lg border border-teal-300 transition cursor-pointer shadow-2xs"
                         title="Apri Assistente Calcolo Idrocarburi Totali"
                       >
                         <FlaskConical className="h-3 w-3 text-teal-700" />
@@ -2441,7 +2441,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                 </div>
 
                 {isIdrocarburiOrTHM && (
-                  <div className="p-2.5 bg-gradient-to-r from-teal-50 to-emerald-50 border border-teal-200 rounded-xl flex items-center justify-between gap-3 text-teal-950 text-xs shadow-3xs">
+                  <div className="p-2.5 bg-gradient-to-r from-teal-50 to-emerald-50 border border-teal-200 rounded-xl flex items-center justify-between gap-3 text-teal-950 text-xs shadow-2xs">
                     <div className="flex items-center gap-2">
                       <Sparkles className="h-4 w-4 text-teal-600 shrink-0" />
                       <div>
@@ -2460,7 +2460,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                           return v;
                         }));
                       }}
-                      className="px-2.5 py-1 text-[11px] font-bold text-teal-800 bg-white hover:bg-teal-100 border border-teal-300 rounded-lg shadow-3xs transition shrink-0 cursor-pointer"
+                      className="px-2.5 py-1 text-[11px] font-bold text-teal-800 bg-white hover:bg-teal-100 border border-teal-300 rounded-lg shadow-2xs transition shrink-0 cursor-pointer"
                       title="Ricarica i valori aggiornati dai risultati dei singoli idrocarburi"
                     >
                       ⚡ Ricarica Valori
@@ -2479,10 +2479,10 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                       const compData = compKey ? getHydrocarbonValueForCompound(compKey) : null;
 
                       return (
-                        <div key={v.id || v.simbolo + vIdx} className={`flex flex-col gap-1.5 bg-white p-3 rounded-xl border shadow-3xs transition-colors ${compData ? 'border-teal-200 hover:border-teal-400' : 'border-slate-200 hover:border-indigo-300'}`}>
+                        <div key={v.id || v.simbolo + vIdx} className={`flex flex-col gap-1.5 bg-white p-3 rounded-xl border shadow-2xs transition-colors ${compData ? 'border-teal-200 hover:border-teal-400' : 'border-slate-200 hover:border-indigo-300'}`}>
                           <div className="flex items-center justify-between gap-1.5">
                             <div className="flex items-center gap-1.5 flex-1 min-w-0">
-                              <span className={`font-mono font-black px-2 py-0.5 rounded border text-xs ${compData ? 'text-teal-950 bg-teal-50 border-teal-200' : 'text-indigo-950 bg-indigo-50 border-indigo-150'}`}>
+                              <span className={`font-mono font-black px-2 py-0.5 rounded border text-xs ${compData ? 'text-teal-950 bg-teal-50 border-teal-200' : 'text-indigo-950 bg-indigo-50 border-indigo-200'}`}>
                                 {v.simbolo}
                               </span>
                               <input
@@ -2531,7 +2531,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
               </div>
 
               {/* RIGA 4: RISULTATO COMPUTAZIONE E INVIO AL RDP */}
-              <div className="bg-white p-4 rounded-xl border border-indigo-150 shadow-3xs space-y-2.5">
+              <div className="bg-white p-4 rounded-xl border border-indigo-200 shadow-2xs space-y-2.5">
                 <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest block">
                   Risultato Calcolatore LIMS
                 </span>
@@ -2550,7 +2550,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                     <button
                       type="button"
                       onClick={onClose}
-                      className="px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-lg border border-slate-300 transition shadow-3xs cursor-pointer flex items-center justify-center gap-1 self-end sm:self-auto"
+                      className="px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-lg border border-slate-300 transition shadow-2xs cursor-pointer flex items-center justify-center gap-1 self-end sm:self-auto"
                     >
                       <X className="h-4 w-4 text-slate-500" /> Chiudi Quaderno
                     </button>
@@ -2572,7 +2572,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                       <button
                         type="button"
                         onClick={onClose}
-                        className="px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-lg border border-slate-300 transition shadow-3xs cursor-pointer flex items-center justify-center gap-1"
+                        className="px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-lg border border-slate-300 transition shadow-2xs cursor-pointer flex items-center justify-center gap-1"
                       >
                         <X className="h-4 w-4 text-slate-500" /> Chiudi
                       </button>
@@ -2598,7 +2598,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
 
                           onApplyResult(formattedValue, finalQuad);
                         }}
-                        className="w-full sm:w-auto px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-lg transition shadow-3xs cursor-pointer flex items-center justify-center gap-1.5"
+                        className="w-full sm:w-auto px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-lg transition shadow-2xs cursor-pointer flex items-center justify-center gap-1.5"
                         title="Trasferisce il valore calcolato nella riga della prova del campione"
                       >
                         <Check className="h-4 w-4" /> 📤 Invia Risultato al Rapporto di Prova
@@ -2613,7 +2613,7 @@ export const QuadernoLaboratorioSubRow: React.FC<QuadernoLaboratorioSubRowProps>
                     <button
                       type="button"
                       onClick={onClose}
-                      className="px-3.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-lg border border-slate-300 transition shadow-3xs cursor-pointer flex items-center justify-center gap-1 self-end sm:self-auto"
+                      className="px-3.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-lg border border-slate-300 transition shadow-2xs cursor-pointer flex items-center justify-center gap-1 self-end sm:self-auto"
                     >
                       <X className="h-4 w-4 text-slate-500" /> Chiudi Quaderno
                     </button>

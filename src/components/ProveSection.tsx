@@ -272,7 +272,7 @@ function NormaCombobox({
       {isOpen && (
         <div className="absolute z-50 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden max-h-72 flex flex-col animate-in fade-in zoom-in-95 duration-100">
           {/* Intestazione archivio */}
-          <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-150 flex items-center justify-between text-[10px] text-slate-500 font-bold uppercase tracking-wider">
+          <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-[10px] text-slate-500 font-bold uppercase tracking-wider">
             <span>Archivio Normative ({options.length})</span>
             {value && !isExactMatch && (
               <span className="text-emerald-700 normal-case font-bold">Nuova voce non salvata</span>
@@ -281,7 +281,7 @@ function NormaCombobox({
 
           {/* Salvataggio Rapido del Testo Digitato */}
           {value.trim() && !isExactMatch && (
-            <div className="p-1.5 bg-emerald-50/80 border-b border-emerald-150">
+            <div className="p-1.5 bg-emerald-50/80 border-b border-emerald-200">
               <button
                 type="button"
                 onClick={handleSaveCurrentValue}
@@ -607,7 +607,7 @@ function UnitaCombobox({
       {isOpen && (
         <div className="absolute z-50 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden max-h-72 flex flex-col animate-in fade-in zoom-in-95 duration-100">
           {/* Intestazione archivio */}
-          <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-150 flex items-center justify-between text-[10px] text-slate-500 font-bold uppercase tracking-wider">
+          <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-[10px] text-slate-500 font-bold uppercase tracking-wider">
             <span>Archivio Unità di Misura ({options.length})</span>
             {value && !isExactMatch && (
               <span className="text-emerald-700 normal-case font-bold">Nuova unità</span>
@@ -616,7 +616,7 @@ function UnitaCombobox({
 
           {/* Salvataggio Rapido del Testo Digitato */}
           {value.trim() && !isExactMatch && (
-            <div className="p-1.5 bg-emerald-50/80 border-b border-emerald-150">
+            <div className="p-1.5 bg-emerald-50/80 border-b border-emerald-200">
               <button
                 type="button"
                 onClick={handleSaveCurrentValue}
@@ -1951,7 +1951,7 @@ export function ProveSection({
                 );
               })}
             </select>
-            <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-450">
+            <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-500">
               <ChevronDown className="h-4 w-4" />
             </div>
           </div>
@@ -1965,7 +1965,7 @@ export function ProveSection({
           onClick={() => handleFilterCategory('Tutte')}
           className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition cursor-pointer shrink-0 ${
             selectedCategory === 'Tutte'
-              ? 'bg-emerald-600 border-emerald-600 text-white shadow-3xs'
+              ? 'bg-emerald-600 border-emerald-600 text-white shadow-2xs'
               : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
           }`}
         >
@@ -1980,7 +1980,7 @@ export function ProveSection({
               onClick={() => handleFilterCategory(cat)}
               className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition cursor-pointer shrink-0 ${
                 selectedCategory === cat
-                  ? 'bg-emerald-600 border-emerald-600 text-white shadow-3xs'
+                  ? 'bg-emerald-600 border-emerald-600 text-white shadow-2xs'
                   : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
               }`}
             >
@@ -2251,9 +2251,9 @@ export function ProveSection({
                 ></textarea>
               </div>
 
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-150 flex items-center justify-between">
+              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 flex items-center justify-between">
                 <div>
-                  <h5 className="text-xs font-black text-slate-850 tracking-tight flex items-center gap-1.5">
+                  <h5 className="text-xs font-black text-slate-900 tracking-tight flex items-center gap-1.5">
                     🛡️ Accreditamento ACCREDIA
                   </h5>
                   <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
@@ -2273,13 +2273,13 @@ export function ProveSection({
               </div>
 
               {/* Relazione Incertezza - Concentrazione (Richiesta Utente) */}
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-150 space-y-4">
+              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-4">
                 <div 
                   className="flex justify-between items-center gap-2 cursor-pointer select-none"
                   onClick={() => setIncertezzaExpanded(!incertezzaExpanded)}
                 >
                   <div className="flex-1">
-                    <h5 className="text-xs font-black text-slate-850 tracking-tight flex items-center gap-1.5 uppercase">
+                    <h5 className="text-xs font-black text-slate-900 tracking-tight flex items-center gap-1.5 uppercase">
                       📈 Relazione Concentrazione / Incertezza
                     </h5>
                     <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
@@ -2322,7 +2322,7 @@ export function ProveSection({
                         <button
                           type="button"
                           onClick={handleAddPunto}
-                          className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-1.5 text-xs font-bold transition flex items-center gap-1 shrink-0 h-[32px] cursor-pointer shadow-3xs"
+                          className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-1.5 text-xs font-bold transition flex items-center gap-1 shrink-0 h-[32px] cursor-pointer shadow-2xs"
                         >
                           <Plus className="h-4 w-4" /> Aggiungi
                         </button>
@@ -2378,7 +2378,7 @@ export function ProveSection({
                                         <button
                                           type="button"
                                           onClick={() => setEditingPuntoIdx(null)}
-                                          className="text-slate-400 hover:text-slate-650 transition p-1 cursor-pointer"
+                                          className="text-slate-400 hover:text-slate-700 transition p-1 cursor-pointer"
                                           title="Annulla"
                                         >
                                           <X className="h-4 w-4" />
@@ -2423,13 +2423,13 @@ export function ProveSection({
                         return (
                           <div className="h-full flex flex-col justify-between">
                             <div className="flex justify-between items-center mb-1">
-                              <span className="text-[11px] font-black uppercase tracking-wider text-slate-650 flex items-center gap-1">
+                              <span className="text-[11px] font-black uppercase tracking-wider text-slate-700 flex items-center gap-1">
                                 <TrendingUp className="h-4 w-4 text-emerald-600" /> Curva di Taratura Incertezza
                               </span>
                             </div>
                             
                             {regression && (
-                              <div className="bg-white/80 backdrop-blur-xs border border-slate-200 shadow-3xs p-2 rounded-lg text-[10px] space-y-0.5 font-mono mb-2 text-slate-705">
+                              <div className="bg-white/80 backdrop-blur-xs border border-slate-200 shadow-2xs p-2 rounded-lg text-[10px] space-y-0.5 font-mono mb-2 text-slate-705">
                                 <div className="flex justify-between items-center text-slate-700">
                                   <span className="font-bold text-slate-500">Equazione Regressione:</span>
                                   <span className="font-extrabold text-teal-800">
@@ -2533,13 +2533,13 @@ export function ProveSection({
               </div>
 
               {/* Relazione Concentrazione / Ripetibilità (Richiesta Utente) */}
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-150 space-y-4">
+              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-4">
                 <div 
                   className="flex justify-between items-center gap-2 cursor-pointer select-none"
                   onClick={() => setRipetibilitaExpanded(!ripetibilitaExpanded)}
                 >
                   <div className="flex-1">
-                    <h5 className="text-xs font-black text-slate-850 tracking-tight flex items-center gap-1.5 uppercase">
+                    <h5 className="text-xs font-black text-slate-900 tracking-tight flex items-center gap-1.5 uppercase">
                       📈 Relazione Concentrazione / Ripetibilità
                     </h5>
                     <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
@@ -2582,7 +2582,7 @@ export function ProveSection({
                         <button
                           type="button"
                           onClick={handleAddPuntoRip}
-                          className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-1.5 text-xs font-bold transition flex items-center gap-1 shrink-0 h-[32px] cursor-pointer shadow-3xs"
+                          className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-1.5 text-xs font-bold transition flex items-center gap-1 shrink-0 h-[32px] cursor-pointer shadow-2xs"
                         >
                           <Plus className="h-4 w-4" /> Aggiungi
                         </button>
@@ -2638,7 +2638,7 @@ export function ProveSection({
                                         <button
                                           type="button"
                                           onClick={() => setEditingPuntoRipIdx(null)}
-                                          className="text-slate-400 hover:text-slate-650 transition p-1 cursor-pointer"
+                                          className="text-slate-400 hover:text-slate-700 transition p-1 cursor-pointer"
                                           title="Annulla"
                                         >
                                           <X className="h-4 w-4" />
@@ -2683,13 +2683,13 @@ export function ProveSection({
                         return (
                           <div className="h-full flex flex-col justify-between">
                             <div className="flex justify-between items-center mb-1">
-                              <span className="text-[11px] font-black uppercase tracking-wider text-slate-650 flex items-center gap-1">
+                              <span className="text-[11px] font-black uppercase tracking-wider text-slate-700 flex items-center gap-1">
                                 <TrendingUp className="h-4 w-4 text-indigo-600" /> Curva di Taratura Ripetibilità
                               </span>
                             </div>
                             
                             {regression && (
-                              <div className="bg-white/80 backdrop-blur-xs border border-slate-200 shadow-3xs p-2 rounded-lg text-[10px] space-y-0.5 font-mono mb-2 text-slate-705">
+                              <div className="bg-white/80 backdrop-blur-xs border border-slate-200 shadow-2xs p-2 rounded-lg text-[10px] space-y-0.5 font-mono mb-2 text-slate-705">
                                 <div className="flex justify-between items-center text-slate-700">
                                   <span className="font-bold text-slate-500">Equazione Regressione:</span>
                                   <span className="font-extrabold text-indigo-850">
@@ -2762,13 +2762,13 @@ export function ProveSection({
                   </div>
                 )}
               </div>                {/* Gestione Limiti di Riferimento e Normativa legislativa */}
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-150 space-y-4">
+              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-4">
                 <div 
                   className="flex justify-between items-center gap-2 cursor-pointer select-none"
                   onClick={() => setLimitiExpanded(!limitiExpanded)}
                 >
                   <div className="flex-1">
-                    <h5 className="text-xs font-black text-slate-850 tracking-tight flex items-center gap-1.5 uppercase">
+                    <h5 className="text-xs font-black text-slate-900 tracking-tight flex items-center gap-1.5 uppercase">
                       ⚖️ Limiti di Riferimento & Normativa Applicabile
                     </h5>
                     <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
@@ -2857,7 +2857,7 @@ export function ProveSection({
                         <button
                           type="button"
                           onClick={handleAddLimiteRiferimento}
-                          className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-1.5 text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-3xs"
+                          className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-1.5 text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-2xs"
                         >
                           <Plus className="h-4 w-4" /> Aggiungi Limite a Prova
                         </button>
@@ -2942,7 +2942,7 @@ export function ProveSection({
                                         <button
                                           type="button"
                                           onClick={() => setEditingLimiteId(null)}
-                                          className="text-slate-400 hover:text-slate-650 px-1 py-0.5 rounded transition cursor-pointer"
+                                          className="text-slate-400 hover:text-slate-700 px-1 py-0.5 rounded transition cursor-pointer"
                                           title="Annulla"
                                         >
                                           X
@@ -2953,7 +2953,7 @@ export function ProveSection({
                                 ) : (
                                   <>
                                     <td className="py-2.5 px-3 font-mono font-bold text-slate-800">{l.valore}</td>
-                                    <td className="py-2.5 px-3 font-mono text-slate-650">{l.unitaMisura}</td>
+                                    <td className="py-2.5 px-3 font-mono text-slate-700">{l.unitaMisura}</td>
                                     <td className="py-2.5 px-3 text-slate-700 font-semibold">{l.norma}</td>
                                     <td className="py-2.5 px-3 text-slate-550 italic">{l.note || 'Qualsiasi condizione'}</td>
                                     <td className="py-2.5 px-3 text-center">
@@ -3014,7 +3014,7 @@ export function ProveSection({
                           </span>
                         )}
                         {tipoMetodoCalcolo === 'acidi_grassi' && (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-850 text-[10px] font-bold border border-amber-300">
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold border border-amber-300">
                             🧮 FAME 37 (Acidi Grassi)
                           </span>
                         )}
@@ -3057,13 +3057,13 @@ export function ProveSection({
                           onClick={() => handleSelectTipoMetodo('acidi_grassi')}
                           className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-1 ${
                             tipoMetodoCalcolo === 'acidi_grassi'
-                              ? 'bg-amber-50 border-amber-500 ring-2 ring-amber-200 shadow-3xs'
+                              ? 'bg-amber-50 border-amber-500 ring-2 ring-amber-200 shadow-2xs'
                               : 'bg-white border-slate-200 hover:border-amber-300 hover:bg-slate-50'
                           }`}
                         >
                           <div className="flex items-center gap-2">
                             <FlaskConical className={`h-4 w-4 ${tipoMetodoCalcolo === 'acidi_grassi' ? 'text-amber-700' : 'text-slate-500'}`} />
-                            <span className="font-bold text-xs text-slate-850">🧮 Profilo Acidi Grassi (FAME 37)</span>
+                            <span className="font-bold text-xs text-slate-900">🧮 Profilo Acidi Grassi (FAME 37)</span>
                           </div>
                           <p className="text-[10px] text-slate-500 leading-tight">
                             GC-FID UNI EN ISO 12966: correzione con standard su acido palmitico C16:0 e calcolo automatico Saturi, Monoinsaturi, Polinsaturi.
@@ -3075,13 +3075,13 @@ export function ProveSection({
                           onClick={() => handleSelectTipoMetodo('kjeldahl')}
                           className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-1 ${
                             tipoMetodoCalcolo === 'kjeldahl'
-                              ? 'bg-indigo-50 border-indigo-500 ring-2 ring-indigo-200 shadow-3xs'
+                              ? 'bg-indigo-50 border-indigo-500 ring-2 ring-indigo-200 shadow-2xs'
                               : 'bg-white border-slate-200 hover:border-indigo-300 hover:bg-slate-50'
                           }`}
                         >
                           <div className="flex items-center gap-2">
                             <FlaskConical className={`h-4 w-4 ${tipoMetodoCalcolo === 'kjeldahl' ? 'text-indigo-700' : 'text-slate-500'}`} />
-                            <span className="font-bold text-xs text-slate-850">🔬 Metodo Kjeldahl (Proteine)</span>
+                            <span className="font-bold text-xs text-slate-900">🔬 Metodo Kjeldahl (Proteine)</span>
                           </div>
                           <p className="text-[10px] text-slate-500 leading-tight">
                             4 Fasi integrate: Titolo NaOH con ftalato KHP, Titolo HCl, Titolazione distillato e calcolo % proteine con fattore F.
@@ -3093,13 +3093,13 @@ export function ProveSection({
                           onClick={() => handleSelectTipoMetodo('idrocarburi_totali')}
                           className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-1 ${
                             tipoMetodoCalcolo === 'idrocarburi_totali'
-                              ? 'bg-teal-50 border-teal-500 ring-2 ring-teal-200 shadow-3xs'
+                              ? 'bg-teal-50 border-teal-500 ring-2 ring-teal-200 shadow-2xs'
                               : 'bg-white border-slate-200 hover:border-teal-300 hover:bg-slate-50'
                           }`}
                         >
                           <div className="flex items-center gap-2">
                             <FlaskConical className={`h-4 w-4 ${tipoMetodoCalcolo === 'idrocarburi_totali' ? 'text-teal-700' : 'text-slate-500'}`} />
-                            <span className="font-bold text-xs text-slate-850">🧪 Idrocarburi Totali (LOQ/2)</span>
+                            <span className="font-bold text-xs text-slate-900">🧪 Idrocarburi Totali (LOQ/2)</span>
                           </div>
                           <p className="text-[10px] text-slate-500 leading-tight">
                             Somma composti alogenati con regola normata ≤ LOQ → LOQ/2 e propagazione differenziata incertezze.
@@ -3111,13 +3111,13 @@ export function ProveSection({
                           onClick={() => handleSelectTipoMetodo('microbiologia_diluizioni')}
                           className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-1 ${
                             tipoMetodoCalcolo === 'microbiologia_diluizioni'
-                              ? 'bg-purple-50 border-purple-500 ring-2 ring-purple-200 shadow-3xs'
+                              ? 'bg-purple-50 border-purple-500 ring-2 ring-purple-200 shadow-2xs'
                               : 'bg-white border-slate-200 hover:border-purple-300 hover:bg-slate-50'
                           }`}
                         >
                           <div className="flex items-center gap-2">
                             <FlaskConical className={`h-4 w-4 ${tipoMetodoCalcolo === 'microbiologia_diluizioni' ? 'text-purple-700' : 'text-slate-500'}`} />
-                            <span className="font-bold text-xs text-slate-850">🧫 Microbiologia (Diluizioni + G²)</span>
+                            <span className="font-bold text-xs text-slate-900">🧫 Microbiologia (Diluizioni + G²)</span>
                           </div>
                           <p className="text-[10px] text-slate-500 leading-tight">
                             Conta colonie su diluizioni decimali seriali (ISO 7218): media ponderata, arrotondamento a 2 cifre significative e funzione G² di proporzionalità.
@@ -3129,13 +3129,13 @@ export function ProveSection({
                           onClick={() => handleSelectTipoMetodo('personalizzato')}
                           className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-1 ${
                             tipoMetodoCalcolo === 'personalizzato'
-                              ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-200 shadow-3xs'
+                              ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-200 shadow-2xs'
                               : 'bg-white border-slate-200 hover:border-emerald-300 hover:bg-slate-50'
                           }`}
                         >
                           <div className="flex items-center gap-2">
                             <Calculator className={`h-4 w-4 ${tipoMetodoCalcolo === 'personalizzato' ? 'text-emerald-700' : 'text-slate-500'}`} />
-                            <span className="font-bold text-xs text-slate-850">📐 Formula Aritmetica</span>
+                            <span className="font-bold text-xs text-slate-900">📐 Formula Aritmetica</span>
                           </div>
                           <p className="text-[10px] text-slate-500 leading-tight">
                             Definisci una formula matematica libera con variabili (es. Acidità, Perossidi, Umidità, ecc.).
@@ -3147,13 +3147,13 @@ export function ProveSection({
                           onClick={() => handleSelectTipoMetodo('nessuno')}
                           className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-1 ${
                             tipoMetodoCalcolo === 'nessuno'
-                              ? 'bg-slate-100 border-slate-400 ring-2 ring-slate-200 shadow-3xs'
+                              ? 'bg-slate-100 border-slate-400 ring-2 ring-slate-200 shadow-2xs'
                               : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
                           }`}
                         >
                           <div className="flex items-center gap-2">
                             <span className="h-4 w-4 rounded-full border border-slate-400 flex items-center justify-center text-[10px] font-bold text-slate-500">—</span>
-                            <span className="font-bold text-xs text-slate-850">⚪ Nessun Calcolo Automatico</span>
+                            <span className="font-bold text-xs text-slate-900">⚪ Nessun Calcolo Automatico</span>
                           </div>
                           <p className="text-[10px] text-slate-500 leading-tight">
                             Il valore analitico viene digitato direttamente dall&apos;operatore.
@@ -3474,7 +3474,7 @@ export function ProveSection({
                           {variabiliCalcolo.length > 0 ? (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                               {variabiliCalcolo.map((v, i) => (
-                                <div key={i} className="flex items-center justify-between bg-white border border-indigo-150 rounded-lg p-2 text-xs">
+                                <div key={i} className="flex items-center justify-between bg-white border border-indigo-200 rounded-lg p-2 text-xs">
                                   <div className="flex items-center gap-2 overflow-hidden">
                                     <span className="font-mono font-black text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded shrink-0">
                                       {v.simbolo}
@@ -3557,7 +3557,7 @@ export function ProveSection({
                           <button
                             type="button"
                             onClick={() => handleRenameConfirm(catMerceologica)}
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer transition whitespace-nowrap shadow-3xs"
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer transition whitespace-nowrap shadow-2xs"
                           >
                             Salva
                           </button>
@@ -3576,7 +3576,7 @@ export function ProveSection({
                             <button
                               type="button"
                               onClick={() => handleDeleteConfirm(catMerceologica)}
-                              className="bg-rose-650 hover:bg-rose-700 text-white rounded px-2.5 py-1 text-[10px] font-bold cursor-pointer transition shadow-3xs"
+                              className="bg-rose-650 hover:bg-rose-700 text-white rounded px-2.5 py-1 text-[10px] font-bold cursor-pointer transition shadow-2xs"
                             >
                               Sì, elimina
                             </button>
@@ -3696,8 +3696,8 @@ export function ProveSection({
                               Tempo: {prova.tempoEsecuzioneGiorni} gg
                             </span>
                             {prova.accreditataAccredia && (
-                              <span className="px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-md font-bold flex items-center gap-1 text-[10px] uppercase shadow-3xs" title="Prova accreditata ACCREDIA">
-                                <span className="w-1.5 h-1.5 bg-emerald-650 rounded-full animate-pulse"></span>
+                              <span className="px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-md font-bold flex items-center gap-1 text-[10px] uppercase shadow-2xs" title="Prova accreditata ACCREDIA">
+                                <span className="w-1.5 h-1.5 bg-emerald-600 rounded-full"></span>
                                 Accredia
                               </span>
                             )}
@@ -3714,12 +3714,12 @@ export function ProveSection({
                               </span>
                             )}
                             {prova.limiteQuantificazione && (
-                              <span className="px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 rounded-md font-bold flex items-center gap-1 text-[10px] shadow-3xs" title="Limite di Quantificazione">
+                              <span className="px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 rounded-md font-bold flex items-center gap-1 text-[10px] shadow-2xs" title="Limite di Quantificazione">
                                 LOQ: {prova.limiteQuantificazione}
                               </span>
                             )}
                             {prova.eseguitaAllEsterno && (
-                              <span className="px-2 py-0.5 bg-purple-50 text-purple-900 border border-purple-200 rounded-md font-extrabold flex items-center gap-1 text-[10px] shadow-3xs" title="Prova eseguita in subappalto presso laboratorio partner">
+                              <span className="px-2 py-0.5 bg-purple-50 text-purple-900 border border-purple-200 rounded-md font-extrabold flex items-center gap-1 text-[10px] shadow-2xs" title="Prova eseguita in subappalto presso laboratorio partner">
                                 🏬 Subappalto: {prova.laboratorioEsternoNome || 'Lab Partner'} {prova.costoEsterno !== undefined ? `(Costo: €${prova.costoEsterno.toFixed(2)})` : ''}
                               </span>
                             )}
@@ -3732,7 +3732,7 @@ export function ProveSection({
                           )}
 
                           {prova.limitiRiferimento && prova.limitiRiferimento.length > 0 && (
-                            <div className="mt-3 text-xs bg-slate-50 border border-slate-150 rounded-lg p-2.5">
+                            <div className="mt-3 text-xs bg-slate-50 border border-slate-200 rounded-lg p-2.5">
                               <div className="font-extrabold text-[9px] uppercase text-slate-550 tracking-wider mb-2 flex items-center gap-1">
                                 ⚖️ Limiti di Riferimento & Normative Associati
                               </div>
@@ -3753,7 +3753,7 @@ export function ProveSection({
                           )}
 
                           {(prova.tipoMetodoCalcolo || prova.formulaCalcolo) && (
-                            <div className="mt-2.5 text-xs bg-indigo-50/50 border border-indigo-150 rounded-lg p-2.5 shadow-2xs">
+                            <div className="mt-2.5 text-xs bg-indigo-50/50 border border-indigo-200 rounded-lg p-2.5 shadow-2xs">
                               <div className="font-extrabold text-[9px] uppercase tracking-wider mb-1.5 flex items-center justify-between gap-1">
                                 <span className="flex items-center gap-1 text-indigo-900">
                                   <Calculator className="h-3 w-3" /> Metodo di Calcolo
@@ -3769,7 +3769,7 @@ export function ProveSection({
                                   </span>
                                 )}
                                 {prova.tipoMetodoCalcolo === 'acidi_grassi' && (
-                                  <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-850 font-bold border border-amber-300 text-[10px]">
+                                  <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold border border-amber-300 text-[10px]">
                                     🧮 FAME 37 (Acidi Grassi)
                                   </span>
                                 )}
@@ -3809,7 +3809,7 @@ export function ProveSection({
                                       e.stopPropagation();
                                       setStandardAcidiGrassiModalProva(prova);
                                     }}
-                                    className="px-2.5 py-1 text-[11px] font-bold bg-amber-600 hover:bg-amber-700 text-white rounded-lg shadow-3xs transition flex items-center gap-1 cursor-pointer shrink-0"
+                                    className="px-2.5 py-1 text-[11px] font-bold bg-amber-600 hover:bg-amber-700 text-white rounded-lg shadow-2xs transition flex items-center gap-1 cursor-pointer shrink-0"
                                   >
                                     <FlaskConical className="h-3 w-3 text-amber-200" />
                                     <span>Area 1 • Standard</span>
@@ -3845,7 +3845,7 @@ export function ProveSection({
               exit={{ opacity: 0, scale: 0.95 }}
               className="bg-white rounded-2xl shadow-xl w-full max-w-3xl overflow-hidden flex flex-col max-h-[90vh]"
             >
-              <div className="flex items-center justify-between p-4 border-b border-slate-150 bg-slate-50/50">
+              <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-slate-50/50">
                 <div className="flex items-center gap-2">
                   <div className="h-8 w-8 rounded-lg bg-emerald-100 flex items-center justify-center text-emerald-600">
                     <Download className="h-5 w-5" />
@@ -3894,10 +3894,10 @@ export function ProveSection({
                 )}
               </div>
 
-              <div className="p-4 border-t border-slate-150 bg-slate-50 flex justify-end gap-2">
+              <div className="p-4 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
                 <button
                   onClick={() => setShowImportModal(false)}
-                  className="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-200 bg-slate-150 rounded-xl transition-colors cursor-pointer"
+                  className="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-200 bg-slate-200 rounded-xl transition-colors cursor-pointer"
                 >
                   Annulla
                 </button>
@@ -3925,7 +3925,7 @@ export function ProveSection({
               exit={{ opacity: 0, scale: 0.95 }}
               className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden flex flex-col max-h-[90vh]"
             >
-              <div className="flex items-center justify-between p-4 border-b border-slate-150 bg-slate-50/50">
+              <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-slate-50/50">
                 <div className="flex items-center gap-2">
                   <div className="h-8 w-8 rounded-lg bg-emerald-100 flex items-center justify-center text-emerald-600">
                     <Settings className="h-5 w-5" />
@@ -3996,10 +3996,10 @@ export function ProveSection({
                 ))}
               </div>
 
-              <div className="p-4 border-t border-slate-150 bg-slate-50 flex justify-end">
+              <div className="p-4 border-t border-slate-200 bg-slate-50 flex justify-end">
                 <button
                   onClick={() => setShowManageCategories(false)}
-                  className="px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 bg-slate-150 rounded-xl transition-colors cursor-pointer"
+                  className="px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 bg-slate-200 rounded-xl transition-colors cursor-pointer"
                 >
                   Chiudi
                 </button>
@@ -4020,7 +4020,7 @@ export function ProveSection({
               exit={{ opacity: 0, scale: 0.95 }}
               className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden flex flex-col max-h-[90vh]"
             >
-              <div className="flex items-center justify-between p-4 border-b border-slate-150 bg-slate-50/50">
+              <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-slate-50/50">
                 <div className="flex items-center gap-2">
                   <div className="h-8 w-8 rounded-lg bg-emerald-100 flex items-center justify-center text-emerald-600">
                     <Settings className="h-5 w-5" />
@@ -4057,7 +4057,7 @@ export function ProveSection({
                   />
                   <button
                     type="submit"
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-1.5 text-xs font-bold transition flex items-center gap-1 cursor-pointer shrink-0 shadow-3xs"
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-1.5 text-xs font-bold transition flex items-center gap-1 cursor-pointer shrink-0 shadow-2xs"
                   >
                     <Plus className="h-4 w-4" /> Aggiungi
                   </button>
@@ -4121,10 +4121,10 @@ export function ProveSection({
                 ))}
               </div>
 
-              <div className="p-4 border-t border-slate-150 bg-slate-50 flex justify-end">
+              <div className="p-4 border-t border-slate-200 bg-slate-50 flex justify-end">
                 <button
                   onClick={() => setShowManageUnita(false)}
-                  className="px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 bg-slate-150 rounded-xl transition-colors cursor-pointer"
+                  className="px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 bg-slate-200 rounded-xl transition-colors cursor-pointer"
                 >
                   Chiudi
                 </button>
@@ -4144,7 +4144,7 @@ export function ProveSection({
               exit={{ opacity: 0, scale: 0.95 }}
               className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]"
             >
-              <div className="flex items-center justify-between p-4 border-b border-slate-150 bg-slate-50/50">
+              <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-slate-50/50">
                 <div className="flex items-center gap-2">
                   <div className="h-8 w-8 rounded-lg bg-emerald-100 flex items-center justify-center text-emerald-600">
                     <BookOpen className="h-5 w-5" />
@@ -4181,7 +4181,7 @@ export function ProveSection({
                   />
                   <button
                     type="submit"
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-1.5 text-xs font-bold transition flex items-center gap-1 cursor-pointer shrink-0 shadow-3xs"
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-1.5 text-xs font-bold transition flex items-center gap-1 cursor-pointer shrink-0 shadow-2xs"
                   >
                     <Plus className="h-4 w-4" /> Aggiungi
                   </button>
@@ -4245,10 +4245,10 @@ export function ProveSection({
                 ))}
               </div>
 
-              <div className="p-4 border-t border-slate-150 bg-slate-50 flex justify-end">
+              <div className="p-4 border-t border-slate-200 bg-slate-50 flex justify-end">
                 <button
                   onClick={() => setShowManageNorme(false)}
-                  className="px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 bg-slate-150 rounded-xl transition-colors cursor-pointer"
+                  className="px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 bg-slate-200 rounded-xl transition-colors cursor-pointer"
                 >
                   Chiudi
                 </button>

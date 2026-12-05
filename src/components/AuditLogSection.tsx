@@ -192,7 +192,7 @@ export function AuditLogSection({
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-2xl font-black text-slate-850 tracking-tight">
+              <h1 className="text-2xl font-black text-slate-900 tracking-tight">
                 Registro Attività & Audit Log
               </h1>
               <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-850 text-[10px] font-black uppercase tracking-widest rounded-md border border-emerald-200/60 flex items-center gap-1">
@@ -209,7 +209,7 @@ export function AuditLogSection({
         <div className="flex items-center gap-2.5 shrink-0 self-end md:self-center">
           <button
             onClick={handleExportCSV}
-            className="bg-indigo-650 hover:bg-indigo-700 text-white rounded-xl px-4 py-2.5 text-xs font-black uppercase tracking-wider flex items-center gap-2 transition shadow-3xs cursor-pointer"
+            className="bg-indigo-650 hover:bg-indigo-700 text-white rounded-xl px-4 py-2.5 text-xs font-black uppercase tracking-wider flex items-center gap-2 transition shadow-2xs cursor-pointer"
             title="Esporta il registro in formato CSV per audit o archiviazione"
           >
             <Download className="h-4 w-4" /> Esporta CSV
@@ -218,7 +218,7 @@ export function AuditLogSection({
           {onClearLogs && (
             <button
               onClick={() => setShowClearConfirm(true)}
-              className="bg-slate-100 hover:bg-rose-50 text-slate-650 hover:text-rose-700 border border-slate-200 hover:border-rose-200 rounded-xl px-3 py-2.5 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+              className="bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 hover:border-rose-200 rounded-xl px-3 py-2.5 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
               title="Azzera lo storico dei log salvati localmente"
             >
               <Trash2 className="h-4 w-4" /> Reset
@@ -230,12 +230,12 @@ export function AuditLogSection({
       {/* KPI STATS CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* KPI 1: Totale Eventi */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-3xs flex items-center justify-between">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs flex items-center justify-between">
           <div>
             <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block mb-0.5">
               Totale Operazioni
             </span>
-            <span className="text-2xl font-black text-slate-850 tracking-tight">
+            <span className="text-2xl font-black text-slate-900 tracking-tight">
               {stats.total.toLocaleString('it-IT')}
             </span>
           </div>
@@ -245,7 +245,7 @@ export function AuditLogSection({
         </div>
 
         {/* KPI 2: Attività Oggi */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-3xs flex items-center justify-between">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs flex items-center justify-between">
           <div>
             <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block mb-0.5">
               Operazioni Oggi
@@ -260,12 +260,12 @@ export function AuditLogSection({
         </div>
 
         {/* KPI 3: Operatori Coinvolti */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-3xs flex items-center justify-between">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs flex items-center justify-between">
           <div>
             <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block mb-0.5">
               Operatori Unici
             </span>
-            <span className="text-2xl font-black text-slate-850 tracking-tight">
+            <span className="text-2xl font-black text-slate-900 tracking-tight">
               {stats.uniqueUsers}
             </span>
           </div>
@@ -275,7 +275,7 @@ export function AuditLogSection({
         </div>
 
         {/* KPI 4: Ultima Attività */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-3xs flex items-center justify-between">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs flex items-center justify-between">
           <div className="min-w-0 pr-2">
             <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block mb-0.5">
               Ultima Operazione
@@ -531,7 +531,7 @@ export function AuditLogSection({
                   if (onClearLogs) onClearLogs();
                   setShowClearConfirm(false);
                 }}
-                className="px-4 py-2 bg-rose-600 text-white font-extrabold rounded-xl text-xs hover:bg-rose-700 transition cursor-pointer shadow-3xs"
+                className="px-4 py-2 bg-rose-600 text-white font-extrabold rounded-xl text-xs hover:bg-rose-700 transition cursor-pointer shadow-2xs"
               >
                 Sì, Azzera Log
               </button>

@@ -1145,13 +1145,13 @@ export function StatisticheSection({
         </div>
 
         {/* Mini tabs per navigare le sottoschede delle statistiche */}
-        <div className="flex bg-slate-200/60 p-1 rounded-xl border border-slate-250 flex-wrap gap-1 md:flex-nowrap">
+        <div className="flex bg-slate-200/60 p-1 rounded-xl border border-slate-300 flex-wrap gap-1 md:flex-nowrap">
           <button
             onClick={() => setActiveSubTab('fatturato')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
               activeSubTab === 'fatturato'
                 ? 'bg-indigo-400 text-white shadow-xs'
-                : 'text-slate-650 hover:bg-slate-100/50 hover:text-slate-900'
+                : 'text-slate-700 hover:bg-slate-100/50 hover:text-slate-900'
             }`}
           >
             <Coins className="h-3.5 w-3.5" />
@@ -1163,7 +1163,7 @@ export function StatisticheSection({
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
               activeSubTab === 'tempi'
                 ? 'bg-indigo-400 text-white shadow-xs'
-                : 'text-slate-650 hover:bg-slate-100/50 hover:text-slate-900'
+                : 'text-slate-700 hover:bg-slate-100/50 hover:text-slate-900'
             }`}
           >
             <Clock className="h-3.5 w-3.5" />
@@ -1175,7 +1175,7 @@ export function StatisticheSection({
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
               activeSubTab === 'suggerite'
                 ? 'bg-indigo-400 text-white shadow-xs'
-                : 'text-slate-650 hover:bg-slate-100/50 hover:text-slate-900'
+                : 'text-slate-700 hover:bg-slate-100/50 hover:text-slate-900'
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
@@ -1187,10 +1187,10 @@ export function StatisticheSection({
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
               activeSubTab === 'magazzino'
                 ? 'bg-indigo-400 text-white shadow-xs'
-                : 'text-slate-650 hover:bg-slate-100/50 hover:text-slate-900'
+                : 'text-slate-700 hover:bg-slate-100/50 hover:text-slate-900'
             }`}
           >
-            <Beaker className="h-3.5 w-3.5 text-emerald-500 animate-pulse" />
+            <Beaker className="h-3.5 w-3.5 text-emerald-500" />
             Valore Magazzino
           </button>
 
@@ -1199,7 +1199,7 @@ export function StatisticheSection({
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
               activeSubTab === 'subappalti'
                 ? 'bg-indigo-400 text-white shadow-xs'
-                : 'text-slate-650 hover:bg-slate-100/50 hover:text-slate-900'
+                : 'text-slate-700 hover:bg-slate-100/50 hover:text-slate-900'
             }`}
           >
             <Building2 className="h-3.5 w-3.5" />
@@ -1224,7 +1224,7 @@ export function StatisticheSection({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         
         {/* Card 1: Campioni Totali */}
-        <div className="bg-white rounded-2xl border border-slate-150 p-6 flex items-center justify-between shadow-3xs hover:shadow-2xs transition-all duration-300">
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 flex items-center justify-between shadow-2xs hover:shadow-2xs transition-all duration-300">
           <div className="space-y-1.5">
             <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest block">Campioni Totali Accettati</span>
             <div className="flex items-baseline gap-2">
@@ -1241,7 +1241,7 @@ export function StatisticheSection({
         </div>
 
         {/* Card 2: Rapporti Accredia */}
-        <div className="bg-white rounded-2xl border border-slate-150 p-6 flex items-center justify-between shadow-3xs hover:shadow-2xs transition-all duration-300">
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 flex items-center justify-between shadow-2xs hover:shadow-2xs transition-all duration-300">
           <div className="space-y-1.5">
             <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest block">Rapporti con Marchio Accredia</span>
             <div className="flex items-baseline gap-2">
@@ -1260,11 +1260,11 @@ export function StatisticheSection({
         </div>
 
         {/* Card 3: Indice di Copertura */}
-        <div className="bg-white rounded-2xl border border-slate-150 p-6 flex flex-col justify-between shadow-3xs hover:shadow-2xs transition-all duration-300">
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 flex flex-col justify-between shadow-2xs hover:shadow-2xs transition-all duration-300">
           <div className="flex justify-between items-start">
             <div className="space-y-1">
               <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest block">Grado di Accreditamento</span>
-              <span className="text-2xl font-black text-slate-850 block">
+              <span className="text-2xl font-black text-slate-900 block">
                 {statisticheAggiuntive.campTot > 0 
                   ? ((statisticheAggiuntive.campioniAccredia / statisticheAggiuntive.campTot) * 100).toFixed(1) 
                   : '0.0'}%
@@ -1300,7 +1300,7 @@ export function StatisticheSection({
         <div className="space-y-6 animate-fadeIn">
           
           {/* Sezione Filtri per il Fatturato */}
-          <div className="bg-white p-4 rounded-xl border border-slate-150 shadow-3xs flex flex-wrap gap-4 items-center justify-between">
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex flex-wrap gap-4 items-center justify-between">
             <div className="flex items-center gap-2 text-slate-400">
               <SlidersHorizontal className="h-4 w-4" />
               <span className="text-[10px] uppercase font-bold tracking-wider">Filti Incassi:</span>
@@ -1370,7 +1370,7 @@ export function StatisticheSection({
             </div>
 
             {/* Card 2: Fatturato Realmente Emesso (Pratiche Fatturate) */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-3xs flex flex-col justify-between">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs flex flex-col justify-between">
               <div>
                 <span className="text-[10px] uppercase font-bold tracking-wider text-indigo-600 block">
                   Fatturato Emesso (Fatture)
@@ -1385,7 +1385,7 @@ export function StatisticheSection({
             </div>
 
             {/* Card 3: Incassato / Saldato */}
-            <div className="bg-emerald-50/50 p-5 rounded-2xl border border-emerald-200 shadow-3xs flex flex-col justify-between">
+            <div className="bg-emerald-50/50 p-5 rounded-2xl border border-emerald-200 shadow-2xs flex flex-col justify-between">
               <div>
                 <span className="text-[10px] uppercase font-bold tracking-wider text-emerald-800 block">
                   Incassato / Pagato ✓
@@ -1400,7 +1400,7 @@ export function StatisticheSection({
             </div>
 
             {/* Card 4: Da Incassare / Insoluto */}
-            <div className="bg-amber-50/50 p-5 rounded-2xl border border-amber-200 shadow-3xs flex flex-col justify-between">
+            <div className="bg-amber-50/50 p-5 rounded-2xl border border-amber-200 shadow-2xs flex flex-col justify-between">
               <div>
                 <span className="text-[10px] uppercase font-bold tracking-wider text-amber-800 block">
                   Da Incassare / Aperto ⏳
@@ -1418,10 +1418,10 @@ export function StatisticheSection({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             
             {/* Grafico/Ripartizione 1: Per Categoria Merceologica */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 shadow-3xs">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
               <div className="flex justify-between items-center mb-5">
                 <div>
-                  <h3 className="font-black text-sm text-slate-850 tracking-tight uppercase">Ripartizione per Categoria</h3>
+                  <h3 className="font-black text-sm text-slate-900 tracking-tight uppercase">Ripartizione per Categoria</h3>
                   <p className="text-[10px] text-slate-400 mt-0.5">Suddivisione delle entrate per settore analitico</p>
                 </div>
                 <span className="p-1 px-2.5 bg-slate-100 text-slate-600 font-bold rounded-lg text-xs font-mono">
@@ -1444,7 +1444,7 @@ export function StatisticheSection({
                       <div className="flex justify-between items-center text-xs font-medium">
                         <span className="text-slate-800 font-bold">{item.nome}</span>
                         <div className="text-right space-x-1.5">
-                          <span className="text-slate-450 font-mono text-[11px]">({perc.toFixed(1)}%)</span>
+                          <span className="text-slate-500 font-mono text-[11px]">({perc.toFixed(1)}%)</span>
                           <span className="text-slate-900 font-bold">€ {item.valore.toLocaleString('it-IT', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
                         </div>
                       </div>
@@ -1467,10 +1467,10 @@ export function StatisticheSection({
             </div>
 
             {/* Grafico/Ripartizione 2: Per Cliente */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 shadow-3xs">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
               <div className="flex justify-between items-center mb-5">
                 <div>
-                  <h3 className="font-black text-sm text-slate-850 tracking-tight uppercase">Raffronto per Clienti</h3>
+                  <h3 className="font-black text-sm text-slate-900 tracking-tight uppercase">Raffronto per Clienti</h3>
                   <p className="text-[10px] text-slate-400 mt-0.5">Incidenza dei ricavi per i principali committenti</p>
                 </div>
                 <span className="p-1 px-2.5 bg-slate-100 text-slate-600 font-bold rounded-lg text-xs font-mono">
@@ -1489,13 +1489,13 @@ export function StatisticheSection({
                       <div className="flex justify-between items-center text-xs">
                         <span className="text-slate-800 font-bold truncate max-w-[200px]">{item.nome}</span>
                         <div className="text-right space-x-1.5">
-                          <span className="text-slate-450 font-mono text-[11px]">({perc.toFixed(1)}%)</span>
+                          <span className="text-slate-500 font-mono text-[11px]">({perc.toFixed(1)}%)</span>
                           <span className="text-slate-900 font-bold">€ {item.valore.toLocaleString('it-IT', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
                         </div>
                       </div>
                       <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
                         <div 
-                          className="h-full bg-slate-750 rounded-full transition-all duration-500"
+                          className="h-full bg-slate-700 rounded-full transition-all duration-500"
                           style={{ width: `${perc}%` }}
                         ></div>
                       </div>
@@ -1516,10 +1516,10 @@ export function StatisticheSection({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             
             {/* 1) ANDAMENTO MENSILE RECHARTS - ANNO CORRENTE */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 shadow-3xs space-y-4">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
               <div className="flex justify-between items-start">
                 <div>
-                  <h3 className="font-black text-sm text-slate-850 tracking-tight uppercase flex items-center gap-2">
+                  <h3 className="font-black text-sm text-slate-900 tracking-tight uppercase flex items-center gap-2">
                     <BarChart3 className="h-4 w-4 text-emerald-500" />
                     Fatturato Mensile - Anno Corrente (2026)
                   </h3>
@@ -1585,16 +1585,16 @@ export function StatisticheSection({
                   </RechartsResponsiveContainer>
                 </div>
               ) : (
-                <div className="text-center py-20 text-xs text-slate-400 bg-slate-50 border border-slate-150/50 rounded-xl">
+                <div className="text-center py-20 text-xs text-slate-400 bg-slate-50 border border-slate-200/50 rounded-xl">
                   Dati di fatturato per l&apos;anno corrente non programmatori.
                 </div>
               )}
             </div>
 
             {/* 2) ANDAMENTO ANNUALE RECHARTS (Trend di crescita) */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 shadow-3xs space-y-4">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
               <div>
-                <h3 className="font-black text-sm text-slate-850 tracking-tight uppercase flex items-center gap-2">
+                <h3 className="font-black text-sm text-slate-900 tracking-tight uppercase flex items-center gap-2">
                   <TrendingUp className="h-4 w-4 text-emerald-500" />
                   Andamento del Fatturato Annuo (Trend di Crescita)
                 </h3>
@@ -1654,7 +1654,7 @@ export function StatisticheSection({
                   </RechartsResponsiveContainer>
                 </div>
               ) : (
-                <div className="text-center py-20 text-xs text-slate-400 bg-slate-50 border border-slate-150/50 rounded-xl">
+                <div className="text-center py-20 text-xs text-slate-400 bg-slate-50 border border-slate-200/50 rounded-xl">
                   Trend annuo non ancora popolato per i filtri selezionati.
                 </div>
               )}
@@ -1670,7 +1670,7 @@ export function StatisticheSection({
       {activeSubTab === 'tempi' && (
         <div className="space-y-6 animate-fadeIn">
           
-          <div className="bg-white p-4 rounded-xl border border-slate-150 shadow-3xs flex flex-wrap gap-4 items-center justify-between">
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex flex-wrap gap-4 items-center justify-between">
             <div className="flex items-center gap-2 text-slate-400">
               <CalendarRange className="h-4 w-4" />
               <span className="text-[10px] uppercase font-bold tracking-wider">Filtro Lead-Times:</span>
@@ -1722,37 +1722,37 @@ export function StatisticheSection({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             
             {/* KPI 1: Tempo Medio Previsto */}
-            <div className="bg-white rounded-2xl border border-slate-150 p-5 shadow-3xs flex justify-between items-center">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs flex justify-between items-center">
               <div>
-                <span className="text-[10px] font-bold text-slate-450 uppercase block tracking-wider">Durata Prevista Media</span>
-                <span className="text-2xl font-black text-slate-850 block mt-1.5 leading-none">
+                <span className="text-[10px] font-bold text-slate-500 uppercase block tracking-wider">Durata Prevista Media</span>
+                <span className="text-2xl font-black text-slate-900 block mt-1.5 leading-none">
                   {analisiTempiDati.mediaPrevista.toFixed(1)} Giorni
                 </span>
                 <span className="text-[9px] text-slate-400 block mt-1">Definito dal listino delle prove</span>
               </div>
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-150">
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                 <Calendar className="h-5 w-5 text-slate-400" />
               </div>
             </div>
 
             {/* KPI 2: Tempo Medio Effettivo */}
-            <div className="bg-white rounded-2xl border border-slate-150 p-5 shadow-3xs flex justify-between items-center">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs flex justify-between items-center">
               <div>
-                <span className="text-[10px] font-bold text-slate-450 uppercase block tracking-wider">Riquadro Esecuzione Reale</span>
-                <span className="text-2xl font-black text-slate-850 block mt-1.5 leading-none">
+                <span className="text-[10px] font-bold text-slate-500 uppercase block tracking-wider">Riquadro Esecuzione Reale</span>
+                <span className="text-2xl font-black text-slate-900 block mt-1.5 leading-none">
                   {analisiTempiDati.mediaEffettiva.toFixed(1)} Giorni
                 </span>
                 <span className="text-[9px] text-slate-400 block mt-1">Tempo medio misurato sul campo</span>
               </div>
               <div className="p-3 bg-amber-50 rounded-xl border border-amber-100">
-                <Clock className="h-5 w-5 text-amber-600 animate-pulse" />
+                <Clock className="h-5 w-5 text-amber-600" />
               </div>
             </div>
 
             {/* KPI 3: Scoostamento Complessivo */}
-            <div className="bg-white rounded-2xl border border-slate-150 p-5 shadow-3xs flex justify-between items-center">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs flex justify-between items-center">
               <div>
-                <span className="text-[10px] font-bold text-slate-450 uppercase block tracking-wider">Stato dei Ritardi</span>
+                <span className="text-[10px] font-bold text-slate-500 uppercase block tracking-wider">Stato dei Ritardi</span>
                 {(() => {
                   const scarto = analisiTempiDati.mediaEffettiva - analisiTempiDati.mediaPrevista;
                   const isLate = scarto > 0;
@@ -1779,9 +1779,9 @@ export function StatisticheSection({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             
             {/* Sezione Sinistra: Confronto dei Tempi per Categoria */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 shadow-3xs space-y-5">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-5">
               <div>
-                <h3 className="font-black text-sm text-slate-850 tracking-tight uppercase">Confronto Tempi per Categoria</h3>
+                <h3 className="font-black text-sm text-slate-900 tracking-tight uppercase">Confronto Tempi per Categoria</h3>
                 <p className="text-[10px] text-slate-400 mt-0.5">Analisi del lead-time medio previsto vs effettivo</p>
               </div>
 
@@ -1791,7 +1791,7 @@ export function StatisticheSection({
                   const isLate = diff > 0;
                   
                   return (
-                    <div key={item.nome} className="p-3.5 bg-slate-50 rounded-xl border border-slate-150">
+                    <div key={item.nome} className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
                       <div className="flex justify-between items-center mb-2">
                         <span className="font-bold text-xs text-slate-800">{item.nome}</span>
                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${isLate ? 'bg-amber-50 text-amber-700 border border-amber-100' : 'bg-emerald-50 text-emerald-700 border border-emerald-100'}`}>
@@ -1842,9 +1842,9 @@ export function StatisticheSection({
             </div>
 
             {/* Sezione Destra: Periodicità dei ritardi lungo l'Anno */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 shadow-3xs space-y-5">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-5">
               <div>
-                <h3 className="font-black text-sm text-slate-850 tracking-tight uppercase">Periodicità Sforamenti (Mesi dell&apos;Anno)</h3>
+                <h3 className="font-black text-sm text-slate-900 tracking-tight uppercase">Periodicità Sforamenti (Mesi dell&apos;Anno)</h3>
                 <p className="text-[10px] text-slate-400 mt-0.5">Andamento dei giorni effettivi riscontrati per ciascuna stagione produttiva</p>
               </div>
 
@@ -1853,7 +1853,7 @@ export function StatisticheSection({
                   💡 <strong>Nota del Direttore Scientifico:</strong> Durante il periodo estivo, i mesi di <strong>Luglio, Agosto e Settembre</strong> tendono a registrare colli di bottiglia logistici a causa dei flussi di uve e cereali. Si consiglia un aumento temporaneo dello staff di tecnici designati.
                 </div>
 
-                <div className="divide-y divide-slate-150">
+                <div className="divide-y divide-slate-200">
                   {analisiTempiDati.mesiOrdinatiSolari.map((m) => {
                     const diff = m.mediaEffettiva - m.mediaPrevista;
                     const isLate = diff > 0;
@@ -1902,9 +1902,9 @@ export function StatisticheSection({
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             
             {/* Box 1: Conversione Preventivi */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 shadow-3xs space-y-4">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
               <div>
-                <h3 className="font-extrabold text-sm text-slate-850 uppercase tracking-tight">Tasso di Accettazione</h3>
+                <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-tight">Tasso di Accettazione</h3>
                 <p className="text-[10px] text-slate-400 mt-0.5">Percentuale di preventivi inviati e approvati dai clienti</p>
               </div>
 
@@ -1963,9 +1963,9 @@ export function StatisticheSection({
             </div>
 
             {/* Box 2: Qualità dell'Idoneità all'Arrivo */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 shadow-3xs space-y-4">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
               <div>
-                <h3 className="font-extrabold text-sm text-slate-850 uppercase tracking-tight">Qualità Merci in Arrivo</h3>
+                <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-tight">Qualità Merci in Arrivo</h3>
                 <p className="text-[10px] text-slate-400 mt-0.5">Analisi dello stato di idoneità dei campioni accettati</p>
               </div>
 
@@ -2010,9 +2010,9 @@ export function StatisticheSection({
             </div>
 
             {/* Box 3: Allerta e Scorte Reagenti */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 shadow-3xs space-y-4">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
               <div>
-                <h3 className="font-extrabold text-sm text-slate-850 uppercase tracking-tight">Salute Reagenti Chimici</h3>
+                <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-tight">Salute Reagenti Chimici</h3>
                 <p className="text-[10px] text-slate-400 mt-0.5">Controllo scorte di magazzino e date di scadenza lotti</p>
               </div>
 
@@ -2036,7 +2036,7 @@ export function StatisticheSection({
                 </div>
               </div>
 
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-150 text-[10px] leading-relaxed text-slate-500 flex gap-2">
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-[10px] leading-relaxed text-slate-500 flex gap-2">
                 <HelpCircle className="h-4 w-4 text-slate-400 shrink-0 mt-0.5" />
                 <span>
                   Disporre l&apos;approvvigionamento tempestivo dei lotti chimici in allarme per evitare l&apos;interruzione delle procedure analitiche accreditate.
@@ -2047,8 +2047,8 @@ export function StatisticheSection({
           </div>
 
           {/* NUOVA SEZIONE DI STATISTICHE SUGGERITE DA IMPLEMENTARE SU RICHIESTA */}
-          <div className="pt-6 border-t border-slate-150 mt-8">
-            <h2 className="text-lg font-black text-slate-850 tracking-tight uppercase flex items-center gap-2">
+          <div className="pt-6 border-t border-slate-200 mt-8">
+            <h2 className="text-lg font-black text-slate-900 tracking-tight uppercase flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-emerald-500" />
               Suggerimenti & Metriche Logistiche Avanzate
             </h2>
@@ -2060,9 +2060,9 @@ export function StatisticheSection({
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
 
             {/* Box 4: Business Insights e Carico di Lavoro */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 shadow-3xs space-y-5">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-5">
               <div>
-                <h3 className="font-extrabold text-sm text-slate-850 uppercase tracking-tight">Efficienza Operativa</h3>
+                <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-tight">Efficienza Operativa</h3>
                 <p className="text-[10px] text-slate-400 mt-0.5">Scontrino medio approvato e stato di avanzamento complessivo</p>
               </div>
 
@@ -2082,7 +2082,7 @@ export function StatisticheSection({
                 <span className="text-[10px] font-bold text-slate-400 block uppercase tracking-wider">Stato Lotti in Laboratorio</span>
                 
                 <div className="grid grid-cols-2 gap-2">
-                  <div className="p-2 bg-slate-50 border border-slate-150 rounded-lg">
+                  <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg">
                     <span className="text-xs font-bold text-slate-700 block">{statisticheAggiuntive.campInAttesa}</span>
                     <span className="text-[9px] text-slate-400">In Attesa d'Inizio</span>
                   </div>
@@ -2103,9 +2103,9 @@ export function StatisticheSection({
             </div>
 
             {/* Box 5: Analisi Matrici più testate */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 shadow-3xs space-y-4">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
               <div>
-                <h3 className="font-extrabold text-sm text-slate-850 uppercase tracking-tight">Distribuzione Matrici</h3>
+                <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-tight">Distribuzione Matrici</h3>
                 <p className="text-[10px] text-slate-400 mt-0.5">Le tipologie di campione accolte con maggior frequenza</p>
               </div>
 
@@ -2139,9 +2139,9 @@ export function StatisticheSection({
             </div>
 
             {/* Box 7: Andamento Mensile Accredia */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 shadow-3xs space-y-4 lg:col-span-3">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4 lg:col-span-3">
               <div>
-                <h3 className="font-extrabold text-sm text-slate-850 uppercase tracking-tight">Andamento Mensile Prove Accreditate</h3>
+                <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-tight">Andamento Mensile Prove Accreditate</h3>
                 <p className="text-[10px] text-slate-400 mt-0.5">Rapporti di prova emessi (totali vs marchiati ACCREDIA) e relativa incidenza percentuale</p>
               </div>
 
@@ -2198,9 +2198,9 @@ export function StatisticheSection({
             </div>
 
             {/* Box 6: Le 5 Prove Singole più richieste */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 shadow-3xs space-y-4">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
               <div>
-                <h3 className="font-extrabold text-sm text-slate-850 uppercase tracking-tight">Top 5 Analisi Richieste</h3>
+                <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-tight">Top 5 Analisi Richieste</h3>
                 <p className="text-[10px] text-slate-400 mt-0.5">Metodiche analitiche più valorizzate nei preventivi emessi</p>
               </div>
 
@@ -2208,7 +2208,7 @@ export function StatisticheSection({
                 {statisticheAggiuntive.provePiuRichieste.map((item, idx) => (
                   <div key={item.nome} className="flex justify-between items-center text-xs pb-1 border-b border-slate-100 last:border-0 last:pb-0 font-medium">
                     <div className="flex items-center gap-2 max-w-[200px] truncate">
-                      <span className="font-bold text-slate-350 font-mono">#{idx+1}</span>
+                      <span className="font-bold text-slate-300 font-mono">#{idx+1}</span>
                       <span className="font-semibold text-slate-800 truncate" title={item.nome}>{item.nome}</span>
                     </div>
                     <span className="font-mono text-slate-900 font-bold bg-slate-50 px-2 py-0.5 rounded-md border border-slate-200">
@@ -2233,10 +2233,10 @@ export function StatisticheSection({
       {activeSubTab === 'magazzino' && (
         <div className="space-y-6 animate-fadeIn mt-6">
           {/* Card di copertina e filtri per il magazzino */}
-          <div className="bg-white p-5 rounded-2xl border border-slate-150 shadow-3xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
             <div>
-              <h2 className="text-xl font-extrabold text-slate-850 tracking-tight flex items-center gap-2 font-sans md:text-lg">
-                <Beaker className="h-5 w-5 text-emerald-600 animate-pulse" />
+              <h2 className="text-xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2 font-sans md:text-lg">
+                <Beaker className="h-5 w-5 text-emerald-600" />
                 Valutazione del Valore Economico di Magazzino
               </h2>
               <p className="text-xs text-slate-400 mt-1 font-sans">
@@ -2263,7 +2263,7 @@ export function StatisticheSection({
                 className={`flex-1 md:flex-none px-3 py-1 text-xs font-bold transition whitespace-nowrap cursor-pointer rounded-lg ${
                   filterStatoReagenti === 'nonScaduti'
                     ? 'bg-indigo-400 text-white shadow-xs'
-                    : 'text-slate-650 hover:text-slate-900'
+                    : 'text-slate-700 hover:text-slate-900'
                 }`}
               >
                 Solo Non Scaduti
@@ -2274,7 +2274,7 @@ export function StatisticheSection({
                 className={`flex-1 md:flex-none px-3 py-1 text-xs font-bold transition whitespace-nowrap cursor-pointer rounded-lg ${
                   filterStatoReagenti === 'scaduti'
                     ? 'bg-indigo-400 text-white shadow-xs'
-                    : 'text-slate-650 hover:text-slate-900'
+                    : 'text-slate-700 hover:text-slate-900'
                 }`}
               >
                 Solo Scaduti
@@ -2286,7 +2286,7 @@ export function StatisticheSection({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             
             {/* KPI 1: Valore Economico Complessivo */}
-            <div className="bg-gradient-to-br from-emerald-600 to-teal-700 text-white p-6 rounded-2xl shadow-3xs space-y-1">
+            <div className="bg-gradient-to-br from-emerald-600 to-teal-700 text-white p-6 rounded-2xl shadow-2xs space-y-1">
               <span className="text-[10px] font-extrabold text-emerald-100/90 uppercase tracking-widest block font-sans">
                 Valore Inventario {filterStatoReagenti === 'tutti' ? 'Totale' : filterStatoReagenti === 'nonScaduti' ? 'Non Scaduti' : 'Scaduti'}
               </span>
@@ -2299,7 +2299,7 @@ export function StatisticheSection({
             </div>
 
             {/* KPI 2: Quantità di Referenze diverse */}
-            <div className="bg-white border border-slate-150 p-6 rounded-2xl shadow-3xs space-y-1">
+            <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-2xs space-y-1">
               <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest block font-sans">
                 Articoli / Referenze in Magazzino
               </span>
@@ -2316,7 +2316,7 @@ export function StatisticheSection({
             </div>
 
             {/* KPI 3: Indicazione Sintetica Scarti ed Errori */}
-            <div className="bg-white border border-slate-150 p-6 rounded-2xl shadow-3xs space-y-1">
+            <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-2xs space-y-1">
               <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest block font-sans">
                 Valore Scaduto (Giacenza da Eliminare)
               </span>
@@ -2333,16 +2333,16 @@ export function StatisticheSection({
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             
             {/* Tabella / Elenco dei Prodotti valorizzati */}
-            <div className="bg-white rounded-2xl border border-slate-150 p-5 shadow-3xs lg:col-span-2 space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs lg:col-span-2 space-y-4">
               <div>
-                <h3 className="font-extrabold text-base text-slate-850 tracking-tight font-sans">Dettaglio Inventario & Costi</h3>
+                <h3 className="font-extrabold text-base text-slate-900 tracking-tight font-sans">Dettaglio Inventario & Costi</h3>
                 <p className="text-[11px] text-slate-400 font-sans">Lista dei reagenti correnti con costo d'acquisto e anno di inserimento nel sistema</p>
               </div>
 
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="border-b border-slate-150 text-slate-450 font-bold uppercase tracking-wider text-[10px]">
+                    <tr className="border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
                       <th className="pb-3 text-left font-sans">Prodotto / Formula</th>
                       <th className="pb-3 text-center font-sans">Anno Acquisto</th>
                       <th className="pb-3 text-center font-sans">Giacenza</th>
@@ -2360,10 +2360,10 @@ export function StatisticheSection({
                             <span className="font-bold text-slate-800 block">{reag.nome}</span>
                             <span className="text-[10px] text-slate-400 font-mono block mt-0.5">{reag.formulaChimica ? `[${reag.formulaChimica}] · ` : ''}{reag.marcaProduttore}</span>
                           </td>
-                          <td className="py-3 text-center font-bold text-slate-650">
+                          <td className="py-3 text-center font-bold text-slate-700">
                             {annoAcqDisplay}
                           </td>
-                          <td className="py-3 text-center font-mono font-medium text-slate-750">
+                          <td className="py-3 text-center font-mono font-medium text-slate-700">
                             {reag.quantitaDisponibile} {reag.unitaMisura}
                           </td>
                           <td className="py-3 text-right font-extrabold text-slate-900">
@@ -2396,9 +2396,9 @@ export function StatisticheSection({
             </div>
 
             {/* Grafico Caricamento dei reagentari per valore d'acquisto */}
-            <div className="bg-white rounded-2xl border border-slate-150 p-5 shadow-3xs space-y-4 flex flex-col justify-between">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4 flex flex-col justify-between">
               <div>
-                <h3 className="font-extrabold text-base text-slate-850 tracking-tight font-sans">Ripartizione Costo Reagenti</h3>
+                <h3 className="font-extrabold text-base text-slate-900 tracking-tight font-sans">Ripartizione Costo Reagenti</h3>
                 <p className="text-[11px] text-slate-400 font-sans">Rappresentazione grafica del valore dei singoli prodotti in magazzino</p>
               </div>
 
@@ -2464,7 +2464,7 @@ export function StatisticheSection({
           {/* Card KPI Subappalti */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 shadow-3xs space-y-2">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-2">
               <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest block">Spesa Esterna Totale</span>
               <div className="text-2xl font-black text-rose-600">
                 € {subappaltiStats.totaleSpesaEsterna.toFixed(2)}
@@ -2472,7 +2472,7 @@ export function StatisticheSection({
               <p className="text-[11px] text-slate-500 font-medium">Costo sostenuto presso laboratori esterni partner</p>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 shadow-3xs space-y-2">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-2">
               <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest block">Ricavi Prove Subappaltate</span>
               <div className="text-2xl font-black text-indigo-600">
                 € {subappaltiStats.totaleRicaviSubappalti.toFixed(2)}
@@ -2480,7 +2480,7 @@ export function StatisticheSection({
               <p className="text-[11px] text-slate-500 font-medium">Fatturato lordo da analisi in subappalto</p>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 shadow-3xs space-y-2">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-2">
               <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest block">Margine Lordo Laboratorio</span>
               <div className={`text-2xl font-black ${subappaltiStats.margineLordoTotale >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
                 € {subappaltiStats.margineLordoTotale.toFixed(2)}
@@ -2490,7 +2490,7 @@ export function StatisticheSection({
               </p>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 shadow-3xs space-y-2">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-2">
               <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest block">Volume Prove Esterne</span>
               <div className="text-2xl font-black text-slate-900">
                 {subappaltiStats.numProveSubappaltate}
@@ -2504,7 +2504,7 @@ export function StatisticheSection({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
             {/* Tabella Laboratori Esterni */}
-            <div className="bg-white rounded-2xl border border-slate-150 p-5 shadow-3xs space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
               <div className="flex justify-between items-center border-b border-slate-100 pb-3">
                 <div>
                   <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
@@ -2518,7 +2518,7 @@ export function StatisticheSection({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="border-b border-slate-150 text-slate-400 font-bold uppercase tracking-wider text-[10px]">
+                    <tr className="border-b border-slate-200 text-slate-400 font-bold uppercase tracking-wider text-[10px]">
                       <th className="pb-3 text-left">Laboratorio Partner</th>
                       <th className="pb-3 text-center">N° Test</th>
                       <th className="pb-3 text-right">Spesa Esterna</th>
@@ -2532,7 +2532,7 @@ export function StatisticheSection({
                         <td className="py-3 font-bold text-slate-800">
                           {item.labNome}
                         </td>
-                        <td className="py-3 text-center font-mono font-medium text-slate-650">
+                        <td className="py-3 text-center font-mono font-medium text-slate-700">
                           {item.numProve}
                         </td>
                         <td className="py-3 text-right font-extrabold text-rose-600 font-mono">
@@ -2559,7 +2559,7 @@ export function StatisticheSection({
             </div>
 
             {/* Tabella Professionisti e Clienti Finali Collegati */}
-            <div className="bg-white rounded-2xl border border-slate-150 p-5 shadow-3xs space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
               <div className="flex justify-between items-center border-b border-slate-100 pb-3">
                 <div>
                   <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
@@ -2573,7 +2573,7 @@ export function StatisticheSection({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="border-b border-slate-150 text-slate-400 font-bold uppercase tracking-wider text-[10px]">
+                    <tr className="border-b border-slate-200 text-slate-400 font-bold uppercase tracking-wider text-[10px]">
                       <th className="pb-3 text-left">Professionista / Studio</th>
                       <th className="pb-3 text-left">Cliente Finale Collegato</th>
                       <th className="pb-3 text-center">N° Preventivi</th>
@@ -2589,7 +2589,7 @@ export function StatisticheSection({
                         <td className="py-3 font-medium text-slate-700">
                           {prof.clienteFinale}
                         </td>
-                        <td className="py-3 text-center font-bold text-slate-650">
+                        <td className="py-3 text-center font-bold text-slate-700">
                           {prof.numPreventivi}
                         </td>
                         <td className="py-3 text-right font-extrabold text-emerald-600 font-mono">
@@ -2670,7 +2670,7 @@ export function StatisticheSection({
 
           {/* Griglia KPI Principali */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-3xs space-y-1">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-1">
               <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">Campioni Accettati</div>
               <div className="text-2xl font-black text-slate-900">{riesameStats.totCampioni}</div>
               <div className="text-[11px] text-slate-500 font-semibold">
@@ -2679,7 +2679,7 @@ export function StatisticheSection({
               </div>
             </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-3xs space-y-1">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-1">
               <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">TAT Medio &amp; Puntualità</div>
               <div className="text-2xl font-black text-indigo-700">
                 {riesameStats.tatMedioGiorni.toFixed(1)} <span className="text-sm font-bold text-slate-500">gg</span>
@@ -2689,7 +2689,7 @@ export function StatisticheSection({
               </div>
             </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-3xs space-y-1">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-1">
               <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">Revisioni RdP (§7.8.8)</div>
               <div className="text-2xl font-black text-amber-600">{riesameStats.campRevisionati.length}</div>
               <div className="text-[11px] text-slate-500 font-semibold">
@@ -2697,7 +2697,7 @@ export function StatisticheSection({
               </div>
             </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-3xs space-y-1">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-1">
               <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">Quota Prove Accreditate</div>
               <div className="text-2xl font-black text-emerald-700">{riesameStats.pctAccreditate.toFixed(1)}%</div>
               <div className="text-[11px] text-slate-500 font-semibold">
@@ -2708,7 +2708,7 @@ export function StatisticheSection({
 
           {/* Dettagli Tabellari: Distribuzione Prove & Cause Revisioni */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-3xs space-y-3">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-3">
               <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-wide border-b border-slate-100 pb-2">
                 Composizione Determinazioni &amp; Idoneità Campioni
               </h3>
@@ -2738,7 +2738,7 @@ export function StatisticheSection({
               </div>
             </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-3xs space-y-3">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-3">
               <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-wide border-b border-slate-100 pb-2">
                 Analisi Cause Revisioni RdP (ISO/IEC 17025 §7.8.8)
               </h3>

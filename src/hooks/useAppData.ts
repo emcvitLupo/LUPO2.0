@@ -75,8 +75,9 @@ import {
   INITIAL_PRATICHE_FATTURAZIONE,
   INITIAL_AUDIT_LOGS
 } from '../mockData';
-import { sanitizeOperatorsList } from '../utils/operatorSanitizer';
+import { sanitizeOperatorsList, getOperatorQualificationLabel } from '../utils/operatorSanitizer';
 import { isOfferExpired, NavigationEntry, SECTION_LABELS } from '../utils/limsHelpers';
+import { computeRdpIntegrityHash, formatItalianTimestampNow } from '../utils/rdpComplianceDt09';
 
 const isOfferExpiredApp = isOfferExpired;
 
@@ -685,7 +686,13 @@ export function useAppData() {
                 const needsNutri = !fAcc.datiEtichettaNutrizionale && localMatch.datiEtichettaNutrizionale;
                 const needsRifiuti = !fAcc.datiClassificazioneRifiuto && localMatch.datiClassificazioneRifiuto;
                 const needsRevState = (!fAcc.statoRevisione && localMatch.statoRevisione) || (!fAcc.tipologiaRevisione && localMatch.tipologiaRevisione);
-                if (needsNutri || needsRifiuti || needsRevState) {
+                const needsDt09 =
+                  (!fAcc.statoEmissioneRdp && localMatch.statoEmissioneRdp) ||
+                  (!fAcc.riesaminatoDa && localMatch.riesaminatoDa) ||
+                  (!fAcc.approvatoDa && localMatch.approvatoDa) ||
+                  (!fAcc.dataEmissioneRdp && localMatch.dataEmissioneRdp) ||
+                  (!fAcc.hashIntegritaRdp && localMatch.hashIntegritaRdp);
+                if (needsNutri || needsRifiuti || needsRevState || needsDt09) {
                   const combined: AccettazioneCampione = {
                     ...fAcc,
                     datiEtichettaNutrizionale: fAcc.datiEtichettaNutrizionale || localMatch.datiEtichettaNutrizionale,
@@ -693,7 +700,17 @@ export function useAppData() {
                     statoRevisione: fAcc.statoRevisione || localMatch.statoRevisione,
                     tipologiaRevisione: fAcc.tipologiaRevisione || localMatch.tipologiaRevisione,
                     isLocked: fAcc.isLocked !== undefined ? fAcc.isLocked : localMatch.isLocked,
-                    proveSelezionateDaPreventivo: fAcc.proveSelezionateDaPreventivo || localMatch.proveSelezionateDaPreventivo
+                    proveSelezionateDaPreventivo: fAcc.proveSelezionateDaPreventivo || localMatch.proveSelezionateDaPreventivo,
+                    statoEmissioneRdp: fAcc.statoEmissioneRdp || localMatch.statoEmissioneRdp,
+                    riesaminatoDa: fAcc.riesaminatoDa || localMatch.riesaminatoDa,
+                    ruoloRiesaminatore: fAcc.ruoloRiesaminatore || localMatch.ruoloRiesaminatore,
+                    dataOraRiesame: fAcc.dataOraRiesame || localMatch.dataOraRiesame,
+                    noteRiesameTecnico: fAcc.noteRiesameTecnico || localMatch.noteRiesameTecnico,
+                    approvatoDa: fAcc.approvatoDa || localMatch.approvatoDa,
+                    ruoloApprovatore: fAcc.ruoloApprovatore || localMatch.ruoloApprovatore,
+                    dataOraApprovazione: fAcc.dataOraApprovazione || localMatch.dataOraApprovazione,
+                    dataEmissioneRdp: fAcc.dataEmissioneRdp || localMatch.dataEmissioneRdp,
+                    hashIntegritaRdp: fAcc.hashIntegritaRdp || localMatch.hashIntegritaRdp
                   };
                   toPushBackAcc.push(combined);
                   return combined;
@@ -1871,6 +1888,14 @@ export function useAppData() {
       firmatarioReparto2: acc.firmatarioReparto2 || '',
       firmatarioTecnico: acc.firmatarioTecnico || '',
       ruoloFirmatarioTecnico: acc.ruoloFirmatarioTecnico || '',
+      riesaminatoDa: acc.riesaminatoDa || '',
+      ruoloRiesaminatore: acc.ruoloRiesaminatore || '',
+      dataOraRiesame: acc.dataOraRiesame || '',
+      approvatoDa: acc.approvatoDa || '',
+      ruoloApprovatore: acc.ruoloApprovatore || '',
+      dataOraApprovazione: acc.dataOraApprovazione || '',
+      dataEmissioneRdp: acc.dataEmissioneRdp || '',
+      hashIntegritaRdp: acc.hashIntegritaRdp || '',
     };
 
     const storicoAggiornato = acc.storicoRevisioni ? [...acc.storicoRevisioni, snapshot] : [snapshot];
@@ -1881,8 +1906,14 @@ export function useAppData() {
       revisioneMotivo: motivo,
       tipologiaRevisione: tipologia,
       statoRevisione: 'In Bozza',
+      statoEmissioneRdp: 'In Lavorazione',
+      approvatoDa: undefined,
+      ruoloApprovatore: undefined,
+      dataOraApprovazione: undefined,
+      dataEmissioneRdp: undefined,
+      hashIntegritaRdp: undefined,
       isLocked: false,
-      dataRevisione: new Date().toLocaleDateString('it-IT') + ' ore ' + new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }),
+      dataRevisione: formatItalianTimestampNow(),
       storicoRevisioni: storicoAggiornato,
     };
 
@@ -1940,6 +1971,15 @@ export function useAppData() {
           firmatarioReparto2: lastSnapshot.firmatarioReparto2 ?? acc.firmatarioReparto2,
           firmatarioTecnico: lastSnapshot.firmatarioTecnico || acc.firmatarioTecnico,
           ruoloFirmatarioTecnico: (lastSnapshot.ruoloFirmatarioTecnico as any) || acc.ruoloFirmatarioTecnico,
+          riesaminatoDa: lastSnapshot.riesaminatoDa || acc.riesaminatoDa,
+          ruoloRiesaminatore: lastSnapshot.ruoloRiesaminatore || acc.ruoloRiesaminatore,
+          dataOraRiesame: lastSnapshot.dataOraRiesame || acc.dataOraRiesame,
+          approvatoDa: lastSnapshot.approvatoDa || lastSnapshot.firmatarioTecnico || acc.approvatoDa,
+          ruoloApprovatore: lastSnapshot.ruoloApprovatore || lastSnapshot.ruoloFirmatarioTecnico || acc.ruoloApprovatore,
+          dataOraApprovazione: lastSnapshot.dataOraApprovazione || lastSnapshot.dataOraEmissione,
+          dataEmissioneRdp: lastSnapshot.dataEmissioneRdp || undefined,
+          hashIntegritaRdp: lastSnapshot.hashIntegritaRdp || undefined,
+          statoEmissioneRdp: 'Approvato',
           revisioneCorrente: prevRevNum,
           revisioneMotivo: prevRevNum === 0 ? undefined : lastSnapshot.motivoRevisione,
           tipologiaRevisione: prevRevNum === 0 ? undefined : lastSnapshot.tipologiaRevisione,
@@ -1968,20 +2008,109 @@ export function useAppData() {
     );
   };
 
+  const handleCompleteTechnicalReview = (
+    accettazioneId: string,
+    revisore: string,
+    ruoloRevisore: string,
+    noteRiesame: string
+  ) => {
+    const acc = accettazioni.find(a => a.id === accettazioneId);
+    if (!acc) return;
+
+    const dataOra = formatItalianTimestampNow();
+    const accAggiornata: AccettazioneCampione = {
+      ...acc,
+      statoEmissioneRdp: acc.statoEmissioneRdp === 'Approvato' ? 'Approvato' : 'Riesaminato',
+      riesaminatoDa: revisore,
+      ruoloRiesaminatore: ruoloRevisore,
+      dataOraRiesame: dataOra,
+      noteRiesameTecnico: noteRiesame || undefined,
+      firmatarioReparto1: acc.firmatarioReparto1 || revisore,
+    };
+
+    handleUpdateAccettazione(accAggiornata);
+
+    handleAddAuditLogEntry(
+      revisore || 'Revisore Tecnico',
+      'Accettazione',
+      'Riesame Tecnico RdP (ACCREDIA DT-09-DL)',
+      `${acc.codiceAccettazione} (Rev. ${String(acc.revisioneCorrente || 0).padStart(2, '0')})`,
+      `Riesame tecnico convalidato con PIN da ${revisore} (${ruoloRevisore}) il ${dataOra}${noteRiesame ? ` · Note: ${noteRiesame}` : ''}`
+    );
+  };
+
+  const handleApproveOriginalRdp = (
+    accettazioneId: string,
+    approvatore: string,
+    ruoloApprovatore: string,
+    dataEmissioneIso: string
+  ) => {
+    const acc = accettazioni.find(a => a.id === accettazioneId);
+    if (!acc) return;
+
+    const dataOra = formatItalianTimestampNow();
+    const frozenIsoDate = /^\d{4}-\d{2}-\d{2}$/.test(dataEmissioneIso)
+      ? dataEmissioneIso
+      : new Date().toISOString().split('T')[0];
+
+    const draftForHash: AccettazioneCampione = {
+      ...acc,
+      statoRevisione: 'Vigente',
+      statoEmissioneRdp: 'Approvato',
+      isLocked: true,
+      firmatarioTecnico: approvatore,
+      ruoloFirmatarioTecnico: (ruoloApprovatore as any) || acc.ruoloFirmatarioTecnico || 'Responsabile Tecnico',
+      approvatoDa: approvatore,
+      ruoloApprovatore: ruoloApprovatore || 'Responsabile Tecnico',
+      dataOraApprovazione: dataOra,
+      dataEmissioneRdp: frozenIsoDate,
+    };
+    const integrityHash = computeRdpIntegrityHash(draftForHash);
+    const accAggiornata: AccettazioneCampione = {
+      ...draftForHash,
+      hashIntegritaRdp: integrityHash,
+    };
+
+    handleUpdateAccettazione(accAggiornata);
+
+    handleAddAuditLogEntry(
+      approvatore || 'Responsabile Tecnico',
+      'Accettazione',
+      'Approvazione & Autorizzazione Emissione RdP (ACCREDIA DT-09-DL)',
+      `${acc.codiceAccettazione} (Rev. ${String(acc.revisioneCorrente || 0).padStart(2, '0')})`,
+      `Approvato e bloccato con PIN da ${approvatore} (${ruoloApprovatore}) il ${dataOra} · Data Emissione congelata: ${frozenIsoDate.split('-').reverse().join('/')} · Hash: ${integrityHash}`
+    );
+  };
+
   const handleApproveAndEmitRevision = (accettazioneId: string, operatore: string, motivo?: string, tipologia?: string) => {
     const acc = accettazioni.find(a => a.id === accettazioneId);
     if (!acc) return;
 
-    const dataOra = new Date().toLocaleDateString('it-IT') + ' ore ' + new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+    const dataOra = formatItalianTimestampNow();
+    const frozenIsoDate = new Date().toISOString().split('T')[0];
+    const opObj = operators.find(o => o.nome === operatore);
+    const ruoloOp = opObj ? getOperatorQualificationLabel(opObj) : (acc.ruoloFirmatarioTecnico || 'Responsabile Tecnico');
 
-    const accAggiornata: AccettazioneCampione = {
+    const draftForHash: AccettazioneCampione = {
       ...acc,
       statoRevisione: 'Vigente',
+      statoEmissioneRdp: 'Approvato',
       isLocked: true,
       firmatarioTecnico: operatore || acc.firmatarioTecnico,
+      ruoloFirmatarioTecnico: (ruoloOp as any) || acc.ruoloFirmatarioTecnico,
+      approvatoDa: operatore || acc.firmatarioTecnico,
+      ruoloApprovatore: ruoloOp,
+      dataOraApprovazione: dataOra,
+      dataEmissioneRdp: frozenIsoDate,
       dataRevisione: dataOra,
       revisioneMotivo: motivo || acc.revisioneMotivo,
       tipologiaRevisione: tipologia || acc.tipologiaRevisione,
+    };
+    const integrityHash = computeRdpIntegrityHash(draftForHash);
+
+    const accAggiornata: AccettazioneCampione = {
+      ...draftForHash,
+      hashIntegritaRdp: integrityHash,
     };
 
     handleUpdateAccettazione(accAggiornata);
@@ -1989,9 +2118,9 @@ export function useAppData() {
     handleAddAuditLogEntry(
       operatore || 'Responsabile Tecnico',
       'Accettazione',
-      'Approvazione & Emissione Ufficiale Revisione RDP',
+      'Approvazione & Emissione Ufficiale Revisione RDP (DT-09-DL)',
       `Rev. ${String(acc.revisioneCorrente || 0).padStart(2, '0')}`,
-      `Approvata e firmata ufficialmente Rev. ${String(acc.revisioneCorrente || 0).padStart(2, '0')} per Rapporto ${acc.codiceAccettazione}`
+      `Approvata e firmata ufficialmente Rev. ${String(acc.revisioneCorrente || 0).padStart(2, '0')} per Rapporto ${acc.codiceAccettazione} · Data Emissione: ${frozenIsoDate.split('-').reverse().join('/')} · Hash: ${integrityHash}`
     );
   };
 
@@ -2740,6 +2869,8 @@ export function useAppData() {
     handleUpdateAccettazione,
     handleStartRevisionBozza,
     handleCancelRevisionBozza,
+    handleCompleteTechnicalReview,
+    handleApproveOriginalRdp,
     handleApproveAndEmitRevision,
     handleEmitNewRevision,
     handleUpdateOperators,

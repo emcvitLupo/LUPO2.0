@@ -74,7 +74,7 @@ export const RdpDiffModal: React.FC<RdpDiffModalProps> = ({
           <div className="p-3 bg-indigo-50 text-indigo-600 rounded-2xl w-fit mx-auto">
             <FileText className="h-8 w-8" />
           </div>
-          <h3 className="text-lg font-bold text-slate-850">Nessuna Revisione Precedente</h3>
+          <h3 className="text-lg font-bold text-slate-900">Nessuna Revisione Precedente</h3>
           <p className="text-xs text-slate-500 leading-relaxed">
             Questo Rapporto di Prova ({accettazione.codiceAccettazione}) è attualmente in <strong>Emissione Originale (Rev. 00)</strong>. Non ci sono revisioni precedenti con cui effettuare il confronto.
           </p>
@@ -349,7 +349,7 @@ export const RdpDiffModal: React.FC<RdpDiffModalProps> = ({
                     <th className="py-2.5 px-3 text-center">Tipo</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-150 font-mono">
+                <tbody className="divide-y divide-slate-200 font-mono">
                   {filteredItems.map((item, idx) => (
                     <tr key={idx} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-4 font-sans font-medium text-slate-800">

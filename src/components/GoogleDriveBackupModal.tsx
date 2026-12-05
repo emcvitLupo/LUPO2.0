@@ -980,7 +980,7 @@ export function GoogleDriveBackupModal({
                   </div>
 
                   {driveBackupFiles.length > 0 ? (
-                    <div className="max-h-48 overflow-y-auto divide-y divide-slate-150 bg-white border border-slate-200 rounded-xl">
+                    <div className="max-h-48 overflow-y-auto divide-y divide-slate-200 bg-white border border-slate-200 rounded-xl">
                       {driveBackupFiles.map(f => (
                         <div key={f.id} className="p-2.5 flex items-center justify-between gap-2 hover:bg-indigo-50/40">
                           <div className="min-w-0">

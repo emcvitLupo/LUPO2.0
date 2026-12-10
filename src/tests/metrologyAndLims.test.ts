@@ -43,6 +43,18 @@ import {
   BackupRegistryEntry
 } from '../utils/backupRegistry';
 import {
+  computeReagenteResidualValuation,
+  computeMagazzinoValuationSummary,
+  calculateDilutionC2,
+  findDuplicateReagenteProgressivo,
+  getNextUniqueReagenteProgressivo
+} from '../utils/reagentarioValuation';
+import {
+  computeMultiPackageTotals,
+  computePackageVatBreakdown,
+  computeVatBreakdownFromGross
+} from '../utils/preventiviPacchettiTotals';
+import {
   calculateMicrobiologiaDiluizioni,
   roundIso7218TwoSigFigs,
   formatIso7218Scientific,
@@ -633,4 +645,234 @@ test('15. Promemoria Backup del Fine Settimana (Ven-Sab-Dom) e Registro Storico 
   const stSunBefore = evaluateWeekendBackupReminder([oldEntry], oldBackupDate.getTime(), sunday);
   assert.equal(stSunBefore.isWeekendWindow, true);
   assert.equal(stSunBefore.shouldShowAlert, true);
+});
+
+test('16. Reagentario: calcolo Valore Magazzino Stimato vs Valore Effettivo Residuo al netto dei consumi', () => {
+  // Flacone 1: caricato 1000 mL a € 100, consumati 300 mL -> 700 mL residui -> € 70.00 (70%)
+  const r1 = {
+    id: 'r1',
+    nome: 'Metanolo HPLC',
+    marcaProduttore: 'Merck',
+    lotto: 'L1',
+    dataScadenza: '2027-01-01',
+    quantitaIniziale: 1000,
+    quantitaDisponibile: 700,
+    unitaMisura: 'ml',
+    collocazione: 'Armadio',
+    livelloSottoScorta: 200,
+    costo: 100
+  };
+  // Flacone 2 (legacy senza quantitaIniziale ma con ritiro parziale 200 g su 500 g iniziali, costo € 50) -> 300 g residui -> € 30.00 (60%)
+  const r2 = {
+    id: 'r2',
+    nome: 'Sodio Cloruro',
+    marcaProduttore: 'Carlo Erba',
+    lotto: 'L2',
+    dataScadenza: '2027-06-01',
+    quantitaDisponibile: 300,
+    unitaMisura: 'g',
+    collocazione: 'Scaffale',
+    livelloSottoScorta: 50,
+    costo: 50
+  };
+  // Flacone 3: esaurito (0 ml su 500 ml, costo € 40) -> valore residuo € 0.00
+  const r3 = {
+    id: 'r3',
+    nome: 'Acido Nitrico',
+    marcaProduttore: 'Sigma',
+    lotto: 'L3',
+    dataScadenza: '2027-06-01',
+    quantitaIniziale: 500,
+    quantitaDisponibile: 0,
+    unitaMisura: 'ml',
+    collocazione: 'Acidi',
+    livelloSottoScorta: 100,
+    costo: 40
+  };
+
+  const ritirati = [
+    {
+      id: 'rr1',
+      reagenteId: 'r2',
+      nome: 'Sodio Cloruro',
+      quantitaRitirata: 200,
+      unitaMisura: 'g',
+      costoRitirato: 20,
+      annoRitiro: 2026,
+      dataRitiro: '2026-12-01',
+      motivo: 'Consumato'
+    }
+  ];
+
+  const v1 = computeReagenteResidualValuation(r1, ritirati);
+  assert.equal(v1.valoreResiduo, 70);
+  assert.equal(v1.percentualeResidua, 70);
+
+  const v2 = computeReagenteResidualValuation(r2, ritirati);
+  assert.equal(v2.qtyInizialeEffettiva, 500);
+  assert.equal(v2.valoreResiduo, 30);
+  assert.equal(v2.percentualeResidua, 60);
+
+  const v3 = computeReagenteResidualValuation(r3, ritirati);
+  assert.equal(v3.valoreResiduo, 0);
+  assert.equal(v3.percentualeResidua, 0);
+
+  const summary = computeMagazzinoValuationSummary([r1, r2, r3], ritirati);
+  assert.equal(summary.totalEstimatedValue, 190);
+  assert.equal(summary.totalEffectiveValue, 100);
+  assert.equal(summary.totalConsumedValue, 90);
+  assert.equal(summary.residualPercentage, 52.6);
+});
+
+test('17. Reagentario: calcolo automatico diluizione C1·V1 = C2·V2 (es. 1 mL VOC -> 10 mL Metanolo e conversione µL/mL)', () => {
+  // Caso utente: 1 mL di Standard VOC a 2000 µg/mL portato a 10 mL con Metanolo -> 1:10, C2 = 200
+  const voc = calculateDilutionC2({
+    concentrazioneIniziale: '2000',
+    volumePrelevato: '1',
+    unitaVolumePrelevato: 'mL',
+    volumeFinale: '10',
+    unitaVolumeFinale: 'mL'
+  });
+  assert.equal(voc.valid, true);
+  assert.equal(voc.fattoreNumerico, 10);
+  assert.equal(voc.fattoreFormattato, '1:10 (10×)');
+  assert.equal(voc.concentrazioneFinale, '200');
+
+  // Conversione unità mista: 100 µL (0.1 mL) di 1000 mg/L portati a 10 mL -> 1:100, C2 = 10
+  const micro = calculateDilutionC2({
+    concentrazioneIniziale: '1000',
+    volumePrelevato: '100',
+    unitaVolumePrelevato: 'µL',
+    volumeFinale: '10',
+    unitaVolumeFinale: 'mL'
+  });
+  assert.equal(micro.valid, true);
+  assert.equal(micro.fattoreNumerico, 100);
+  assert.equal(micro.concentrazioneFinale, '10');
+
+  // Unità incompatibili (g -> mL): segnala incompatibilità lasciando inserimento manuale C2
+  const incompat = calculateDilutionC2({
+    concentrazioneIniziale: '100',
+    volumePrelevato: '1',
+    unitaVolumePrelevato: 'g',
+    volumeFinale: '10',
+    unitaVolumeFinale: 'mL'
+  });
+  assert.equal(incompat.valid, false);
+  assert.equal(incompat.incompatibileUnita, true);
+});
+
+test('18. Reagentario: controllo univocità numero progressivo #nnn (caricamento e modifica)', () => {
+  const list = [
+    {
+      id: 'r1',
+      numeroProgressivo: 12,
+      nome: 'Acido Cloridrico 37%',
+      marcaProduttore: 'Merck',
+      lotto: 'L1',
+      dataScadenza: '2027-01-01',
+      quantitaDisponibile: 1000,
+      unitaMisura: 'ml',
+      collocazione: 'Acidi',
+      livelloSottoScorta: 200
+    },
+    {
+      id: 'r2',
+      numeroProgressivo: 15,
+      nome: 'Metanolo HPLC',
+      marcaProduttore: 'Carlo Erba',
+      lotto: 'L2',
+      dataScadenza: '2027-01-01',
+      quantitaDisponibile: 2500,
+      unitaMisura: 'ml',
+      collocazione: 'Solventi',
+      livelloSottoScorta: 500
+    }
+  ];
+
+  // Nuovo inserimento con progressivo già usato (#012) -> rileva duplicato
+  const dup = findDuplicateReagenteProgressivo(list, '12');
+  assert.ok(dup);
+  assert.equal(dup?.id, 'r1');
+
+  // Nuovo inserimento con progressivo libero (#016) -> nessun duplicato
+  assert.equal(findDuplicateReagenteProgressivo(list, '16'), null);
+
+  // Modifica dello stesso reagente r1 mantenendo #012 -> consentito
+  assert.equal(findDuplicateReagenteProgressivo(list, '12', 'r1'), null);
+
+  // Modifica di r1 tentando di assegnargli #015 (già di r2) -> bloccato
+  assert.equal(findDuplicateReagenteProgressivo(list, '15', 'r1')?.id, 'r2');
+
+  // Prossimo progressivo libero suggerito
+  assert.equal(getNextUniqueReagenteProgressivo(list), 16);
+});
+
+test('19. Preventivi multi-pacchetto: Imponibile Netto, IVA (22%) e TOTALE CON IVA per singolo pacchetto e totale pacchetti', () => {
+  // Con 1 solo pacchetto, hasMultiplePackages è false
+  const single = computeMultiPackageTotals([
+    { pacchettoId: 'pk-1', quantita: 1, prezzoApplicato: 200 }
+  ]);
+  assert.equal(single.hasMultiplePackages, false);
+  assert.equal(single.packageCount, 1);
+  assert.equal(single.totalIncluded.imponibileNetto, 200);
+  assert.equal(single.totalIncluded.iva, 44);
+  assert.equal(single.totalIncluded.totaleConIva, 244);
+
+  // Con 2 pacchetti senza sconto (quantità 1 e quantità 2)
+  const twoPacks = computeMultiPackageTotals([
+    { pacchettoId: 'pk-1', quantita: 1, prezzoApplicato: 150, uniqueId: 'u1' },
+    { pacchettoId: 'pk-2', quantita: 2, prezzoApplicato: 100, uniqueId: 'u2' }
+  ]);
+  assert.equal(twoPacks.hasMultiplePackages, true);
+  assert.equal(twoPacks.includedPackageCount, 2);
+  assert.equal(twoPacks.perPackage[0].breakdown.imponibileNetto, 150);
+  assert.equal(twoPacks.perPackage[0].breakdown.iva, 33);
+  assert.equal(twoPacks.perPackage[0].breakdown.totaleConIva, 183);
+  assert.equal(twoPacks.perPackage[1].breakdown.imponibileNetto, 200);
+  assert.equal(twoPacks.perPackage[1].breakdown.iva, 44);
+  assert.equal(twoPacks.perPackage[1].breakdown.totaleConIva, 244);
+  // Totale di tutti i pacchetti
+  assert.equal(twoPacks.totalIncluded.imponibileNetto, 350);
+  assert.equal(twoPacks.totalIncluded.iva, 77);
+  assert.equal(twoPacks.totalIncluded.totaleConIva, 427);
+
+  // Con 3 pacchetti di cui 1 opzionale e sconto 10%
+  const discountedMixed = computeMultiPackageTotals(
+    [
+      { pacchettoId: 'pk-1', quantita: 1, prezzoApplicato: 100, uniqueId: 'a' },
+      { pacchettoId: 'pk-2', quantita: 1, prezzoApplicato: 200, uniqueId: 'b' },
+      { pacchettoId: 'pk-3', quantita: 1, prezzoApplicato: 50, opzionale: true, uniqueId: 'c' }
+    ],
+    10
+  );
+  assert.equal(discountedMixed.hasMultiplePackages, true);
+  assert.equal(discountedMixed.includedPackageCount, 2);
+  assert.equal(discountedMixed.optionalPackageCount, 1);
+  // Pacchetto 1: 100 - 10% = 90 -> IVA 19.80 -> Totale 109.80
+  assert.equal(discountedMixed.perPackage[0].breakdown.imponibileNetto, 90);
+  assert.equal(discountedMixed.perPackage[0].breakdown.iva, 19.8);
+  assert.equal(discountedMixed.perPackage[0].breakdown.totaleConIva, 109.8);
+  // Pacchetto 2: 200 - 10% = 180 -> IVA 39.60 -> Totale 219.60
+  assert.equal(discountedMixed.perPackage[1].breakdown.imponibileNetto, 180);
+  assert.equal(discountedMixed.perPackage[1].breakdown.iva, 39.6);
+  assert.equal(discountedMixed.perPackage[1].breakdown.totaleConIva, 219.6);
+  // Pacchetto 3 (opzionale, non scontato): 50 -> IVA 11 -> Totale 61
+  assert.equal(discountedMixed.perPackage[2].breakdown.imponibileNetto, 50);
+  assert.equal(discountedMixed.perPackage[2].breakdown.iva, 11);
+  assert.equal(discountedMixed.perPackage[2].breakdown.totaleConIva, 61);
+  // Totale pacchetti inclusi: 270 -> IVA 59.40 -> Totale 329.40
+  assert.equal(discountedMixed.totalIncluded.imponibileNetto, 270);
+  assert.equal(discountedMixed.totalIncluded.iva, 59.4);
+  assert.equal(discountedMixed.totalIncluded.totaleConIva, 329.4);
+  assert.equal(discountedMixed.totalOptional.totaleConIva, 61);
+
+  // Verifica coerenza arrotondamento 2 decimali su singola voce e totale
+  const singlePackCheck = computePackageVatBreakdown({ quantita: 1, prezzoApplicato: 123.45 }, 0);
+  assert.equal(singlePackCheck.imponibileNetto, 123.45);
+  assert.equal(singlePackCheck.iva, 27.16);
+  assert.equal(singlePackCheck.totaleConIva, 150.61);
+
+  const directVat = computeVatBreakdownFromGross(270, 0);
+  assert.equal(directVat.totaleConIva, 329.4);
 });

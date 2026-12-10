@@ -156,6 +156,12 @@ export async function deleteClientFromSupabase(id: string): Promise<void> {
 // ==========================================
 const PROVE_EXT_META_KEY = 'lims_prove_ext_meta';
 const ACCETTAZIONI_INVIO_META_KEY = 'lims_accettazioni_rdp_invio_meta';
+const REAGENTI_EXT_META_KEY = 'lims_reagenti_ext_meta';
+
+interface ReagenteExtMeta {
+  quantitaIniziale?: number;
+  preparazioneDiluizione?: Reagente['preparazioneDiluizione'];
+}
 
 interface ProvaExtMeta {
   tipoMetodoCalcolo?: Prova['tipoMetodoCalcolo'];
@@ -667,11 +673,63 @@ export function mapDbToReagente(db: any): Reagente {
   };
 }
 
+function extractReagenteExtMeta(r: Reagente): ReagenteExtMeta | null {
+  const meta: ReagenteExtMeta = {};
+  if (typeof r.quantitaIniziale === 'number' && isFinite(r.quantitaIniziale) && r.quantitaIniziale > 0) {
+    meta.quantitaIniziale = r.quantitaIniziale;
+  }
+  if (r.preparazioneDiluizione && r.preparazioneDiluizione.attiva) {
+    meta.preparazioneDiluizione = r.preparazioneDiluizione;
+  }
+  return Object.keys(meta).length > 0 ? meta : null;
+}
+
+async function syncSingleReagenteExtMeta(r: Reagente): Promise<void> {
+  if (!supabase) return;
+  const metaMap = await fetchJsonMetaFromImpostazioni<ReagenteExtMeta>(REAGENTI_EXT_META_KEY);
+  const extracted = extractReagenteExtMeta(r);
+  if (extracted) {
+    metaMap[r.id] = extracted;
+  } else {
+    delete metaMap[r.id];
+  }
+  await saveJsonMetaToImpostazioni(REAGENTI_EXT_META_KEY, metaMap);
+}
+
+async function syncAllReagentiExtMeta(reagentiList: Reagente[]): Promise<void> {
+  if (!supabase) return;
+  const metaMap = await fetchJsonMetaFromImpostazioni<ReagenteExtMeta>(REAGENTI_EXT_META_KEY);
+  for (const r of reagentiList) {
+    const extracted = extractReagenteExtMeta(r);
+    if (extracted) {
+      metaMap[r.id] = extracted;
+    } else {
+      delete metaMap[r.id];
+    }
+  }
+  await saveJsonMetaToImpostazioni(REAGENTI_EXT_META_KEY, metaMap);
+}
+
 export async function fetchReagentiFromSupabase(): Promise<Reagente[]> {
   if (!supabase) return [];
-  const { data, error } = await supabase.from('reagenti').select('*').order('nome', { ascending: true });
+  const [{ data, error }, extMetaMap] = await Promise.all([
+    supabase.from('reagenti').select('*').order('nome', { ascending: true }),
+    fetchJsonMetaFromImpostazioni<ReagenteExtMeta>(REAGENTI_EXT_META_KEY)
+  ]);
   if (error) throw error;
-  return (data || []).map(mapDbToReagente);
+  return (data || []).map(row => {
+    const mapped = mapDbToReagente(row);
+    const meta = extMetaMap[mapped.id];
+    if (meta && typeof meta.quantitaIniziale === 'number' && meta.quantitaIniziale > 0) {
+      mapped.quantitaIniziale = meta.quantitaIniziale;
+    } else if (row.quantita_iniziale !== undefined && row.quantita_iniziale !== null && Number(row.quantita_iniziale) > 0) {
+      mapped.quantitaIniziale = Number(row.quantita_iniziale);
+    }
+    if (meta?.preparazioneDiluizione) {
+      mapped.preparazioneDiluizione = meta.preparazioneDiluizione;
+    }
+    return mapped;
+  });
 }
 
 export async function insertReagenteToSupabase(r: Reagente): Promise<void> {
@@ -683,10 +741,12 @@ export async function insertReagenteToSupabase(r: Reagente): Promise<void> {
       const { tipologia, ...payloadWithoutTipologia } = payload;
       const { error: retryError } = await supabase.from('reagenti').insert([payloadWithoutTipologia]);
       if (retryError) throw retryError;
+      await syncSingleReagenteExtMeta(r);
       return;
     }
     throw error;
   }
+  await syncSingleReagenteExtMeta(r);
 }
 
 export async function updateReagenteInSupabase(r: Reagente): Promise<void> {
@@ -698,16 +758,23 @@ export async function updateReagenteInSupabase(r: Reagente): Promise<void> {
       const { tipologia, ...payloadWithoutTipologia } = payload;
       const { error: retryError } = await supabase.from('reagenti').upsert([payloadWithoutTipologia]);
       if (retryError) throw retryError;
+      await syncSingleReagenteExtMeta(r);
       return;
     }
     throw error;
   }
+  await syncSingleReagenteExtMeta(r);
 }
 
 export async function deleteReagenteFromSupabase(id: string): Promise<void> {
   if (!supabase) return;
   const { error } = await supabase.from('reagenti').delete().eq('id', id);
   if (error) throw error;
+  const metaMap = await fetchJsonMetaFromImpostazioni<ReagenteExtMeta>(REAGENTI_EXT_META_KEY);
+  if (id in metaMap) {
+    delete metaMap[id];
+    await saveJsonMetaToImpostazioni(REAGENTI_EXT_META_KEY, metaMap);
+  }
 }
 
 // ==========================================
@@ -1293,8 +1360,10 @@ export const SYNCED_LIMS_SETTINGS_KEYS: string[] = [
   'archivio_qualita_consegnante',
   'archivio_quantita_campione',
   'certificati_reagenti',
+  'collocazioni_reagenti',
   'condizioni_conservazione_reagenti',
   'fornitori_reagenti',
+  'marche_reagenti',
   'lab_categorie_prove',
   'lab_default_contract_model_code',
   'lab_default_contract_model_name',
@@ -1486,6 +1555,7 @@ export async function syncAllLocalDataToSupabase(
   if (reagenti.length > 0) {
     const { error } = await supabase.from('reagenti').upsert(reagenti.map(mapReagenteToDb));
     if (error) throw new Error("Errore durante il caricamento dei Reagenti: " + error.message);
+    await syncAllReagentiExtMeta(reagenti);
   }
 
   // Sync reagenti ritirati

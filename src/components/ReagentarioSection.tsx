@@ -1,5 +1,12 @@
 import React, { useState, useMemo } from 'react';
-import { Reagente, ReagenteRitirato } from '../types';
+import { Reagente, ReagenteRitirato, PreparazioneDiluizioneReagente } from '../types';
+import {
+  computeReagenteResidualValuation,
+  computeMagazzinoValuationSummary,
+  findDuplicateReagenteProgressivo,
+  getNextUniqueReagenteProgressivo
+} from '../utils/reagentarioValuation';
+import { ReagenteDiluizionePanel, createEmptyDiluizione } from './ReagenteDiluizionePanel';
 import { 
   Plus, Search, AlertTriangle, CheckCircle, Flame, ShieldAlert, Archive, 
   Trash2, Edit, Calendar, Info, RefreshCw, Layers, Check, X,
@@ -47,6 +54,7 @@ export function ReagentarioSection({
   const [codiceMR, setCodiceMR] = useState('');
   const [isCRM, setIsCRM] = useState(false);
   const [quantita, setQuantita] = useState('');
+  const [quantitaInizialeInput, setQuantitaInizialeInput] = useState('');
   const [unita, setUnita] = useState('ml');
   const [collocazione, setCollocazione] = useState('');
   const [soglia, setSoglia] = useState('');
@@ -55,6 +63,7 @@ export function ReagentarioSection({
   const [tipologia, setTipologia] = useState('Materiale di Consumo');
   const [customTipologia, setCustomTipologia] = useState('');
   const [filterTipologia, setFilterTipologia] = useState('Tutte');
+  const [diluizione, setDiluizione] = useState<PreparazioneDiluizioneReagente>(() => createEmptyDiluizione());
 
   // LISTE CONFIGURABILI (con persistenza localStorage)
   // 1. Tipologie Reagenti
@@ -146,8 +155,55 @@ export function ReagentarioSection({
     localStorage.setItem('fornitori_reagenti', JSON.stringify(fornitoriList));
   }, [fornitoriList]);
 
+  // 6. Marche Produttori Reagenti
+  const [marcheList, setMarcheList] = useState<string[]>(() => {
+    const saved = localStorage.getItem('marche_reagenti');
+    if (saved) return JSON.parse(saved);
+    return [
+      'Sigma-Aldrich',
+      'Merck / Supelco',
+      'Carlo Erba Reagents',
+      'VWR / Avantor',
+      'Thermo Fisher Scientific',
+      'Honeywell / Fluka',
+      'Biosolve',
+      'CPAchem',
+      'Panreac AppliChem',
+      'LGC Standards',
+      'Bio-Rad',
+      'Oxoid',
+      'Generico'
+    ];
+  });
+  React.useEffect(() => {
+    localStorage.setItem('marche_reagenti', JSON.stringify(marcheList));
+  }, [marcheList]);
+
+  // 7. Alloggiamenti / Scaffali Laboratorio
+  const [collocazioniList, setCollocazioniList] = useState<string[]>(() => {
+    const saved = localStorage.getItem('collocazioni_reagenti');
+    if (saved) return JSON.parse(saved);
+    return [
+      'Armadio Acidi',
+      'Armadio Basi',
+      'Armadio Infiammabili / Solventi',
+      'Armadio Reagenti Generali',
+      'Frigorifero (+2°C / +8°C)',
+      'Frigorifero Microbiologia',
+      'Congelatore (-20°C)',
+      'Scaffale Chimica',
+      'Scaffale Microbiologia',
+      'Scaffale Standard / CRM',
+      'Essiccatore',
+      'Sotto Cappa Aspirante'
+    ];
+  });
+  React.useEffect(() => {
+    localStorage.setItem('collocazioni_reagenti', JSON.stringify(collocazioniList));
+  }, [collocazioniList]);
+
   // MODALE GESTIONE MENU A DISCESA
-  const [activeDropdownManager, setActiveDropdownManager] = useState<'tipologia' | 'condizioni' | 'applicazione' | 'certificato' | 'fornitore' | null>(null);
+  const [activeDropdownManager, setActiveDropdownManager] = useState<'tipologia' | 'condizioni' | 'applicazione' | 'certificato' | 'fornitore' | 'marca' | 'collocazione' | null>(null);
   const [newDropdownItemName, setNewDropdownItemName] = useState('');
   const [editingDropdownIndex, setEditingDropdownIndex] = useState<number | null>(null);
   const [editingDropdownValue, setEditingDropdownValue] = useState('');
@@ -178,11 +234,16 @@ export function ReagentarioSection({
 
   const today = new Date();
 
-  // Calcolo Numero Progressivo successivo per il prossimo reagente
-  const nextProgressivo = useMemo(() => {
-    const maxProg = reagenti.reduce((max, r) => Math.max(max, r.numeroProgressivo || 0), 0);
-    return maxProg > 0 ? maxProg + 1 : reagenti.length + 1;
-  }, [reagenti]);
+  // Calcolo Numero Progressivo successivo univoco per il prossimo reagente
+  const nextProgressivo = useMemo(() => getNextUniqueReagenteProgressivo(reagenti), [reagenti]);
+
+  // Controllo live univocità numero progressivo #nnn (valido sia in Check-in sia in Modifica)
+  const duplicateProgressivoReagente = useMemo(
+    () => findDuplicateReagenteProgressivo(reagenti, numeroProgressivo, editingReagente?.id || null),
+    [reagenti, numeroProgressivo, editingReagente?.id]
+  );
+
+  const formatProgCode = (n: number) => `#${String(n).padStart(3, '0')}`;
 
   // Calcolo degli ultimi 5 codici MR caricati per i CRM
   const crmRecentCodes = useMemo(() => {
@@ -291,6 +352,13 @@ export function ReagentarioSection({
     setCodiceMR(reag.codiceMR || '');
     setIsCRM(!!(reag.codiceMR || (reag.tipologia && reag.tipologia.includes('CRM'))));
     setQuantita(reag.quantitaDisponibile.toString());
+    const valInit = computeReagenteResidualValuation(reag, reagentiRitirati);
+    setQuantitaInizialeInput(
+      (reag.quantitaIniziale !== undefined && reag.quantitaIniziale > 0
+        ? reag.quantitaIniziale
+        : valInit.qtyInizialeEffettiva
+      ).toString()
+    );
     setUnita(reag.unitaMisura || 'ml');
     setCollocazione(reag.collocazione || '');
     setSoglia(reag.livelloSottoScorta.toString());
@@ -302,6 +370,11 @@ export function ReagentarioSection({
       setTipologia(reag.tipologia || 'Materiale di Consumo');
       setCustomTipologia('');
     }
+    setDiluizione(
+      reag.preparazioneDiluizione?.attiva
+        ? { ...createEmptyDiluizione(), ...reag.preparazioneDiluizione, attiva: true }
+        : createEmptyDiluizione()
+    );
     setFormError(null);
   };
 
@@ -331,27 +404,45 @@ export function ReagentarioSection({
   const handleExportReagentiCSV = () => {
     const sep = ';';
     if (currentView === 'attivo') {
-      const headers = ['N.Prog', 'Nome Reagente', 'Tipologia', 'Codice CRM/MR', 'Produttore', 'Fornitore', 'Lotto', 'Data Acquisto', 'Data Apertura', 'Scadenza Chiusa', 'Scadenza Aperta', 'Nuova Scadenza (Rivalid.)', 'Quantita', 'Unita', 'Soglia Minima', 'Collocazione', 'Conservazione', 'Costo (EUR)'];
-      const rows = filteredReagenti.map(r => [
-        r.numeroProgressivo || '',
-        `"${(r.nome || '').replace(/"/g, '""')}"`,
-        `"${(r.tipologia || '').replace(/"/g, '""')}"`,
-        r.codiceMR || '',
-        `"${(r.marcaProduttore || '').replace(/"/g, '""')}"`,
-        `"${(r.fornitore || '').replace(/"/g, '""')}"`,
-        r.lotto || '',
-        r.dataAcquisto || '',
-        r.dataApertura || '',
-        r.dataScadenzaChiusa || r.dataScadenza || '',
-        r.dataScadenzaAperta || '',
-        r.dataNuovaScadenza || '',
-        r.quantitaDisponibile,
-        r.unitaMisura || '',
-        r.livelloSottoScorta,
-        `"${(r.collocazione || '').replace(/"/g, '""')}"`,
-        `"${(r.condizioniConservazione || '').replace(/"/g, '""')}"`,
-        (r.costo || 0).toFixed(2)
-      ].join(sep));
+      const headers = ['N.Prog', 'Nome Reagente', 'Tipologia', 'Codice CRM/MR', 'Produttore', 'Fornitore', 'Lotto', 'Data Acquisto', 'Data Apertura', 'Scadenza Chiusa', 'Scadenza Aperta', 'Nuova Scadenza (Rivalid.)', 'Quantita Iniziale', 'Quantita Disponibile', 'Unita', 'Soglia Minima', 'Collocazione', 'Conservazione', 'Costo Acquisto (EUR)', 'Valore Residuo Effettivo (EUR)', 'Preparazione Diluizione'];
+      const rows = filteredReagenti.map(r => {
+        const val = computeReagenteResidualValuation(r, reagentiRitirati);
+        const dil = r.preparazioneDiluizione;
+        const dilSummary = dil?.attiva
+          ? [
+              dil.reagenteMadreNome ? `Madre: ${dil.reagenteMadreNome}${dil.reagenteMadreLotto ? ` [${dil.reagenteMadreLotto}]` : ''}` : null,
+              dil.volumePrelevato && dil.volumeFinale
+                ? `${dil.volumePrelevato} ${dil.unitaVolumePrelevato || 'mL'} -> ${dil.volumeFinale} ${dil.unitaVolumeFinale || 'mL'}`
+                : null,
+              dil.solventeNome ? `Solvente: ${dil.solventeNome}${dil.solventeLotto ? ` [${dil.solventeLotto}]` : ''}` : null,
+              dil.concentrazioneFinale ? `C2: ${dil.concentrazioneFinale} ${dil.unitaConcentrazioneFinale || dil.unitaConcentrazione || ''}`.trim() : null,
+              dil.fattoreDiluizione ? `Fattore: ${dil.fattoreDiluizione}` : null
+            ].filter(Boolean).join(' | ')
+          : '';
+        return [
+          r.numeroProgressivo || '',
+          `"${(r.nome || '').replace(/"/g, '""')}"`,
+          `"${(r.tipologia || '').replace(/"/g, '""')}"`,
+          r.codiceMR || '',
+          `"${(r.marcaProduttore || '').replace(/"/g, '""')}"`,
+          `"${(r.fornitore || '').replace(/"/g, '""')}"`,
+          r.lotto || '',
+          r.dataAcquisto || '',
+          r.dataApertura || '',
+          r.dataScadenzaChiusa || r.dataScadenza || '',
+          r.dataScadenzaAperta || '',
+          r.dataNuovaScadenza || '',
+          val.qtyInizialeEffettiva,
+          r.quantitaDisponibile,
+          r.unitaMisura || '',
+          r.livelloSottoScorta,
+          `"${(r.collocazione || '').replace(/"/g, '""')}"`,
+          `"${(r.condizioniConservazione || '').replace(/"/g, '""')}"`,
+          (r.costo || 0).toFixed(2),
+          val.valoreResiduo.toFixed(2),
+          `"${dilSummary.replace(/"/g, '""')}"`
+        ].join(sep);
+      });
       const csv = '\uFEFF' + [headers.join(sep), ...rows].join('\n');
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
@@ -402,7 +493,9 @@ export function ReagentarioSection({
       (r.numeroProgressivo && r.numeroProgressivo.toString().includes(term));
     
     const status = getReagenteStatus(r);
-    const matchTipologia = filterTipologia === 'Tutte' || r.tipologia === filterTipologia;
+    const matchTipologia =
+      filterTipologia === 'Tutte' ||
+      (r.tipologia || '').trim().toLowerCase() === filterTipologia.trim().toLowerCase();
 
     if (filterType === 'sottoScorta') {
       return matchesSearch && matchTipologia && status.sottoScorta;
@@ -416,22 +509,42 @@ export function ReagentarioSection({
     return matchesSearch && matchTipologia;
   });
 
-  // Statistiche e aggregati sui reagenti ritirati (per anno e totali)
+  // Elenco tipologie sincronizzato esattamente con "Tipologia Reagente" del Caricamento / Check-in (tipologieList) + eventuali voci storiche sui reagenti
   const tipologieDisponibili = useMemo(() => {
-    const set = new Set<string>();
-    reagenti.forEach(r => {
-      if (r.tipologia) set.add(r.tipologia);
-    });
-    return Array.from(set).sort();
-  }, [reagenti]);
+    const ordered: string[] = [];
+    const seen = new Set<string>();
+    const addUnique = (val?: string) => {
+      const clean = (val || '').trim();
+      if (!clean || clean === 'Altro') return;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        ordered.push(clean);
+      }
+    };
+    tipologieList.forEach(addUnique);
+    reagenti.forEach(r => addUnique(r.tipologia));
+    return ordered;
+  }, [tipologieList, reagenti]);
+
+  React.useEffect(() => {
+    if (
+      filterTipologia !== 'Tutte' &&
+      !tipologieDisponibili.some(t => t.toLowerCase() === filterTipologia.toLowerCase())
+    ) {
+      setFilterTipologia('Tutte');
+    }
+  }, [tipologieDisponibili, filterTipologia]);
 
   const magazzinoStats = useMemo(() => {
-    let totalValue = 0;
-    filteredReagenti.forEach(r => {
-      totalValue += (r.costo || 0);
-    });
-    return { totalValue };
-  }, [filteredReagenti]);
+    const summary = computeMagazzinoValuationSummary(filteredReagenti, reagentiRitirati);
+    return {
+      totalValue: summary.totalEstimatedValue,
+      effectiveValue: summary.totalEffectiveValue,
+      consumedValue: summary.totalConsumedValue,
+      residualPercentage: summary.residualPercentage
+    };
+  }, [filteredReagenti, reagentiRitirati]);
 
   const retiredStats = useMemo(() => {
     const stats: {
@@ -496,11 +609,39 @@ export function ReagentarioSection({
     setCodiceMR('');
     setIsCRM(false);
     setQuantita('');
+    setQuantitaInizialeInput('');
     setUnita('ml');
     setCollocazione('');
     setSoglia('');
     setCosto('');
+    setDiluizione(createEmptyDiluizione());
     setFormError(null);
+  };
+
+  const buildSanitizedDiluizione = (): PreparazioneDiluizioneReagente | undefined => {
+    if (!diluizione.attiva) return undefined;
+    const hasData = Boolean(
+      (diluizione.reagenteMadreNome || '').trim() ||
+      (diluizione.solventeNome || '').trim() ||
+      (diluizione.concentrazioneIniziale || '').trim() ||
+      (diluizione.volumePrelevato || '').trim() ||
+      (diluizione.volumeFinale || '').trim() ||
+      (diluizione.concentrazioneFinale || '').trim() ||
+      (diluizione.notePreparazione || '').trim()
+    );
+    return hasData ? { ...diluizione, attiva: true } : undefined;
+  };
+
+  const handleApplyDilutionVolumeToBottle = (volStr: string, unitStr: string) => {
+    const cleanVol = volStr.trim().replace(',', '.');
+    if (cleanVol) {
+      setQuantita(cleanVol);
+      setQuantitaInizialeInput(cleanVol);
+    }
+    const lowerU = unitStr.trim().toLowerCase();
+    if (['ml', 'l', 'g', 'mg', 'kg'].includes(lowerU)) {
+      setUnita(lowerU);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -526,6 +667,9 @@ export function ReagentarioSection({
     }
 
     const finalTipologia = tipologia === 'Altro' ? customTipologia.trim() : tipologia;
+    if (finalTipologia && !tipologieList.some(t => t.trim().toLowerCase() === finalTipologia.toLowerCase())) {
+      setTipologieList(prev => [...prev, finalTipologia]);
+    }
     const cVal = costo ? parseFloat(costo) : 0;
     if (costo && (isNaN(cVal) || cVal < 0)) {
       setFormError("Il costo di acquisto deve essere un valore numerico di Euro positivo.");
@@ -533,6 +677,17 @@ export function ReagentarioSection({
     }
 
     const progNumber = numeroProgressivo ? parseInt(numeroProgressivo, 10) : nextProgressivo;
+    if (!Number.isInteger(progNumber) || progNumber <= 0) {
+      setFormError("Il Numero Progressivo deve essere un numero intero positivo (es. 1, 2, 3...).");
+      return;
+    }
+    const dupReag = findDuplicateReagenteProgressivo(reagenti, progNumber);
+    if (dupReag) {
+      setFormError(
+        `Il numero progressivo ${formatProgCode(progNumber)} è già assegnato a "${dupReag.nome}"${dupReag.lotto ? ` (Lotto ${dupReag.lotto})` : ''}. Il progressivo deve essere univoco: usa ${formatProgCode(nextProgressivo)} o un altro numero libero.`
+      );
+      return;
+    }
     const expChiusa = dataScadenzaChiusa || new Date(today.getFullYear() + 2, today.getMonth(), today.getDate()).toISOString().split('T')[0];
     const acqDate = dataAcquisto || new Date().toISOString().split('T')[0];
     const annoAcq = parseInt(acqDate.substring(0, 4)) || new Date().getFullYear();
@@ -556,12 +711,17 @@ export function ReagentarioSection({
       applicazione: applicazione || undefined,
       certificato: certificato || undefined,
       codiceMR: (isCRM || finalTipologia.includes('CRM') || finalTipologia.includes('Materiale di Riferimento')) ? (codiceMR.trim() || undefined) : undefined,
+      quantitaIniziale: (() => {
+        const parsedInit = parseFloat(quantitaInizialeInput);
+        return !isNaN(parsedInit) && parsedInit > 0 ? parsedInit : qVal;
+      })(),
       quantitaDisponibile: qVal,
       unitaMisura: unita,
       collocazione: collocazione.trim() || 'Scaffale Standard',
       livelloSottoScorta: sVal,
       costo: cVal,
-      tipologia: finalTipologia
+      tipologia: finalTipologia,
+      preparazioneDiluizione: buildSanitizedDiluizione()
     };
 
     onAddReagente(newReag);
@@ -593,6 +753,9 @@ export function ReagentarioSection({
     }
 
     const finalTipologia = tipologia === 'Altro' ? customTipologia.trim() : tipologia;
+    if (finalTipologia && !tipologieList.some(t => t.trim().toLowerCase() === finalTipologia.toLowerCase())) {
+      setTipologieList(prev => [...prev, finalTipologia]);
+    }
     const cVal = costo ? parseFloat(costo) : 0;
     if (costo && (isNaN(cVal) || cVal < 0)) {
       setFormError("Il costo di acquisto deve essere un valore numerico di Euro positivo o uguale a zero.");
@@ -600,6 +763,17 @@ export function ReagentarioSection({
     }
 
     const progNumber = numeroProgressivo ? parseInt(numeroProgressivo, 10) : (editingReagente.numeroProgressivo || nextProgressivo);
+    if (!Number.isInteger(progNumber) || progNumber <= 0) {
+      setFormError("Il Numero Progressivo deve essere un numero intero positivo (es. 1, 2, 3...).");
+      return;
+    }
+    const dupReagEdit = findDuplicateReagenteProgressivo(reagenti, progNumber, editingReagente.id);
+    if (dupReagEdit) {
+      setFormError(
+        `Il numero progressivo ${formatProgCode(progNumber)} è già assegnato a "${dupReagEdit.nome}"${dupReagEdit.lotto ? ` (Lotto ${dupReagEdit.lotto})` : ''}. Scegli un progressivo univoco (es. ${formatProgCode(nextProgressivo)}).`
+      );
+      return;
+    }
     const expChiusa = dataScadenzaChiusa || editingReagente.dataScadenzaChiusa || editingReagente.dataScadenza;
     const acqDate = dataAcquisto || editingReagente.dataAcquisto || (editingReagente.annoAcquisto ? `${editingReagente.annoAcquisto}-01-01` : new Date().toISOString().split('T')[0]);
     const annoAcq = parseInt(acqDate.substring(0, 4)) || editingReagente.annoAcquisto || new Date().getFullYear();
@@ -623,12 +797,21 @@ export function ReagentarioSection({
       applicazione: applicazione || undefined,
       certificato: certificato || undefined,
       codiceMR: (isCRM || finalTipologia.includes('CRM') || finalTipologia.includes('Materiale di Riferimento')) ? (codiceMR.trim() || undefined) : undefined,
+      quantitaIniziale: (() => {
+        const parsedInit = parseFloat(quantitaInizialeInput);
+        if (!isNaN(parsedInit) && parsedInit > 0) return parsedInit;
+        if (editingReagente.quantitaIniziale && editingReagente.quantitaIniziale > 0) {
+          return editingReagente.quantitaIniziale;
+        }
+        return qVal;
+      })(),
       quantitaDisponibile: qVal,
       unitaMisura: unita,
       collocazione: collocazione.trim() || 'Scaffale Standard',
       livelloSottoScorta: sVal,
       costo: cVal,
-      tipologia: finalTipologia
+      tipologia: finalTipologia,
+      preparazioneDiluizione: buildSanitizedDiluizione()
     };
 
     onUpdateReagente(updatedReag);
@@ -636,7 +819,7 @@ export function ReagentarioSection({
     resetFormState();
   };
 
-  // Funzione per aggiornare la quantità disponibile (rabbocco/consumo)
+  // Funzione per aggiornare la quantità disponibile (rabbocco/consumo) preservando la quantità iniziale per il valore residuo
   const handleAdjustQuantity = (id: string, isRefill: boolean) => {
     const current = reagenti.find(r => r.id === id);
     if (!current || !adjustAmount) return;
@@ -644,12 +827,21 @@ export function ReagentarioSection({
     const amount = parseFloat(adjustAmount);
     if (isNaN(amount) || amount <= 0) return;
 
+    const currentVal = computeReagenteResidualValuation(current, reagentiRitirati);
+    const preservedInitialQty =
+      current.quantitaIniziale && current.quantitaIniziale > 0
+        ? current.quantitaIniziale
+        : currentVal.qtyInizialeEffettiva > 0
+          ? currentVal.qtyInizialeEffettiva
+          : current.quantitaDisponibile;
+
     const newQty = isRefill 
-      ? current.quantitaDisponibile + amount 
-      : Math.max(0, current.quantitaDisponibile - amount);
+      ? parseFloat((current.quantitaDisponibile + amount).toFixed(4))
+      : Math.max(0, parseFloat((current.quantitaDisponibile - amount).toFixed(4)));
 
     onUpdateReagente({
       ...current,
+      quantitaIniziale: preservedInitialQty,
       quantitaDisponibile: newQty
     });
 
@@ -659,12 +851,12 @@ export function ReagentarioSection({
 
   const handleStartRetire = (r: Reagente) => {
     setRetiringReagente(r);
-    // Suggest retiring entire remaining active quantity
+    // Suggest retiring entire remaining active quantity and its residual effective value
+    const val = computeReagenteResidualValuation(r, reagentiRitirati);
     setRetireQty(r.quantitaDisponibile.toString());
     setRetireYear(new Date().getFullYear().toString());
     setRetireMotivo('Consumato');
-    // Default to the original total cost input or 0
-    setRetireCosto((r.costo || 0).toString());
+    setRetireCosto(val.valoreResiduo.toFixed(2));
     setFormError(null);
     
     // Reset other sub-forms
@@ -712,13 +904,21 @@ export function ReagentarioSection({
       motivo: retireMotivo
     };
 
-    // 2. Subtract from active stock or delete if depleted
+    // 2. Subtract from active stock or delete if depleted (preserving quantitaIniziale for residual valuation)
+    const currentVal = computeReagenteResidualValuation(retiringReagente, reagentiRitirati);
+    const preservedInitialQty =
+      retiringReagente.quantitaIniziale && retiringReagente.quantitaIniziale > 0
+        ? retiringReagente.quantitaIniziale
+        : currentVal.qtyInizialeEffettiva > 0
+          ? currentVal.qtyInizialeEffettiva
+          : retiringReagente.quantitaDisponibile;
     const remainingQty = parseFloat((retiringReagente.quantitaDisponibile - qtyToRetire).toFixed(4));
     if (remainingQty <= 0) {
       onDeleteReagente(retiringReagente.id);
     } else {
       onUpdateReagente({
         ...retiringReagente,
+        quantitaIniziale: preservedInitialQty,
         quantitaDisponibile: remainingQty
       });
     }
@@ -831,6 +1031,18 @@ export function ReagentarioSection({
                   onSave = setFornitoriList;
                   icon = <Truck className="h-4 w-4 text-blue-600" />;
                   placeholder = 'Nuovo fornitore (es. Sigma-Aldrich, Carlo Erba)...';
+                } else if (activeDropdownManager === 'marca') {
+                  title = 'Gestisci Marche Produttori';
+                  currentItems = marcheList;
+                  onSave = setMarcheList;
+                  icon = <Tag className="h-4 w-4 text-indigo-600" />;
+                  placeholder = 'Nuova marca produttore (es. Merck, Carlo Erba)...';
+                } else if (activeDropdownManager === 'collocazione') {
+                  title = 'Gestisci Alloggiamenti / Scaffali';
+                  currentItems = collocazioniList;
+                  onSave = setCollocazioniList;
+                  icon = <Archive className="h-4 w-4 text-emerald-600" />;
+                  placeholder = 'Nuovo alloggiamento (es. Frigo A2, Armadio Acidi)...';
                 }
 
                 return (
@@ -988,9 +1200,33 @@ export function ReagentarioSection({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-1.5 rounded-lg flex flex-col items-end shadow-sm">
+          <div
+            className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-1.5 rounded-lg flex flex-col items-end shadow-sm"
+            title="Somma dei costi di acquisto iniziali dei reagenti attualmente presenti in elenco"
+          >
             <span className="text-[9px] font-bold uppercase tracking-wider opacity-80">Valore Magazzino (Stimato)</span>
             <span className="text-sm font-black">€ {magazzinoStats.totalValue.toFixed(2)}</span>
+          </div>
+          <div
+            className="bg-indigo-50 border border-indigo-200 text-indigo-900 px-3 py-1.5 rounded-lg flex flex-col items-end shadow-sm"
+            title="Valore effettivo calcolato proporzionalmente ai quantitativi realmente presenti in magazzino al netto dei consumi effettuati"
+          >
+            <span className="text-[9px] font-bold uppercase tracking-wider text-indigo-700">
+              Valore Effettivo (Residuo)
+            </span>
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-sm font-black text-indigo-950">€ {magazzinoStats.effectiveValue.toFixed(2)}</span>
+              {magazzinoStats.totalValue > 0 && (
+                <span className="text-[10px] font-bold text-indigo-700 font-mono">
+                  ({magazzinoStats.residualPercentage.toFixed(0)}%)
+                </span>
+              )}
+            </div>
+            {magazzinoStats.consumedValue > 0 && (
+              <span className="text-[9px] font-semibold text-indigo-600 font-mono">
+                Consumati: -€ {magazzinoStats.consumedValue.toFixed(2)}
+              </span>
+            )}
           </div>
           <button
             type="button"
@@ -1064,8 +1300,8 @@ export function ReagentarioSection({
           />
         </div>
         
-        {/* Filtro Tipologia */}
-        <div className="flex items-center gap-2">
+        {/* Filtro Tipologia (sincronizzato con Tipologia Reagente del Check-in) */}
+        <div className="flex items-center gap-1.5">
           <span className="text-[10px] font-bold text-slate-400 tracking-wider uppercase shrink-0">Tipologia:</span>
           <select
             value={filterTipologia}
@@ -1077,6 +1313,14 @@ export function ReagentarioSection({
               <option key={t} value={t}>{t}</option>
             ))}
           </select>
+          <button
+            type="button"
+            onClick={() => setActiveDropdownManager('tipologia')}
+            className="p-2 bg-white hover:bg-indigo-50 text-slate-500 hover:text-indigo-700 border border-slate-200 rounded-xl transition cursor-pointer shadow-2xs"
+            title="Gestisci le voci del menu Tipologia (condivise con Caricamento / Check-in Flacone Reagente)"
+          >
+            <Settings className="h-3.5 w-3.5" />
+          </button>
         </div>
 
         {/* Tasti Filtro Stato */}
@@ -1169,11 +1413,36 @@ export function ReagentarioSection({
                   <input
                     type="number"
                     required
+                    min={1}
                     placeholder="es. 1"
                     value={numeroProgressivo}
-                    onChange={(e) => setNumeroProgressivo(e.target.value)}
-                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-mono font-bold"
+                    onChange={(e) => {
+                      setNumeroProgressivo(e.target.value);
+                      if (formError) setFormError(null);
+                    }}
+                    className={`w-full px-3 py-1.5 border rounded-lg text-xs font-mono font-bold focus:outline-none focus:ring-2 ${
+                      duplicateProgressivoReagente
+                        ? 'border-rose-400 bg-rose-50 text-rose-900 focus:ring-rose-500'
+                        : 'border-slate-200 focus:ring-indigo-500'
+                    }`}
                   />
+                  {duplicateProgressivoReagente && (
+                    <div className="mt-1 p-1.5 bg-rose-50 border border-rose-200 rounded-lg text-[10px] text-rose-800 leading-snug space-y-1">
+                      <div className="font-bold">
+                        ⚠️ {formatProgCode(parseInt(numeroProgressivo, 10))} già usato da &ldquo;{duplicateProgressivoReagente.nome}&rdquo;
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNumeroProgressivo(nextProgressivo.toString());
+                          setFormError(null);
+                        }}
+                        className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded text-[9.5px] font-bold cursor-pointer transition"
+                      >
+                        Usa libero {formatProgCode(nextProgressivo)}
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <div className="md:col-span-3">
                   <label className="block text-slate-600 font-bold uppercase mb-1 flex items-center justify-between">
@@ -1296,14 +1565,27 @@ export function ReagentarioSection({
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-600 font-bold uppercase mb-1">Marca Produttore</label>
-                  <input
-                    type="text"
-                    placeholder="es. Carlo Erba / Sigma-Aldrich / Merck"
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="block text-slate-600 font-bold uppercase">Marca Produttore</label>
+                    <button
+                      type="button"
+                      onClick={() => setActiveDropdownManager('marca')}
+                      className="text-[10px] text-indigo-600 hover:text-indigo-800 font-bold flex items-center gap-0.5 cursor-pointer"
+                      title="Gestisci elenco marche produttori (aggiungi, modifica, elimina)"
+                    >
+                      <Settings className="h-2.5 w-2.5" /> Gestisci
+                    </button>
+                  </div>
+                  <select
                     value={marca}
                     onChange={(e) => setMarca(e.target.value)}
-                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs"
-                  />
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white"
+                  >
+                    <option value="">-- Seleziona Marca --</option>
+                    {Array.from(new Set([...marcheList, ...(marca ? [marca] : [])])).map((m, i) => (
+                      <option key={i} value={m}>{m}</option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <div className="flex justify-between items-center mb-1">
@@ -1516,8 +1798,24 @@ export function ReagentarioSection({
                 </div>
               </div>
 
-              {/* RIGA 5: Quantità, Unità, Soglia, Collocazione, Costo */}
-              <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+              {/* RIGA 5: Quantità Iniziale, Quantità Disponibile, Unità, Soglia, Collocazione, Costo */}
+              <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
+                <div>
+                  <label
+                    className="block text-slate-600 font-bold uppercase mb-1"
+                    title="Quantità originaria della confezione all'acquisto, usata per calcolare il valore residuo effettivo dopo i consumi"
+                  >
+                    Qty Iniziale Conf.
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    placeholder="es. 1000"
+                    value={quantitaInizialeInput}
+                    onChange={(e) => setQuantitaInizialeInput(e.target.value)}
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold bg-slate-50"
+                  />
+                </div>
                 <div>
                   <label className="block text-slate-600 font-bold uppercase mb-1">Quantità Disponibile *</label>
                   <input
@@ -1558,14 +1856,27 @@ export function ReagentarioSection({
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-600 font-bold uppercase mb-1">Alloggiamento / Scaffale</label>
-                  <input
-                    type="text"
-                    placeholder="es. Frigo A2, Armadio Acidi"
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="block text-slate-600 font-bold uppercase">Alloggiamento / Scaffale</label>
+                    <button
+                      type="button"
+                      onClick={() => setActiveDropdownManager('collocazione')}
+                      className="text-[10px] text-indigo-600 hover:text-indigo-800 font-bold flex items-center gap-0.5 cursor-pointer"
+                      title="Gestisci elenco alloggiamenti / scaffali (aggiungi, modifica, elimina)"
+                    >
+                      <Settings className="h-2.5 w-2.5" /> Gestisci
+                    </button>
+                  </div>
+                  <select
                     value={collocazione}
                     onChange={(e) => setCollocazione(e.target.value)}
-                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs"
-                  />
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white"
+                  >
+                    <option value="">-- Seleziona Alloggiamento --</option>
+                    {Array.from(new Set([...collocazioniList, ...(collocazione ? [collocazione] : [])])).map((c, i) => (
+                      <option key={i} value={c}>{c}</option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className="block text-slate-600 font-bold uppercase mb-1">Costo Acquisto (€)</label>
@@ -1579,6 +1890,17 @@ export function ReagentarioSection({
                   />
                 </div>
               </div>
+
+              {/* SCHEDA A SCOMPARSA: PREPARAZIONE DILUIZIONE / SOLUZIONE DI LAVORO (OPZIONALE) */}
+              <ReagenteDiluizionePanel
+                value={diluizione}
+                onChange={setDiluizione}
+                reagentiDisponibili={reagenti.filter(r => !editingReagente || r.id !== editingReagente.id)}
+                onApplyFinalVolumeToBottle={handleApplyDilutionVolumeToBottle}
+                onApplyExpiryToBottle={(iso) => {
+                  if (iso) setDataScadenzaChiusa(iso);
+                }}
+              />
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
@@ -1643,11 +1965,36 @@ export function ReagentarioSection({
                   <input
                     type="number"
                     required
+                    min={1}
                     placeholder="es. 1"
                     value={numeroProgressivo}
-                    onChange={(e) => setNumeroProgressivo(e.target.value)}
-                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-mono font-bold"
+                    onChange={(e) => {
+                      setNumeroProgressivo(e.target.value);
+                      if (formError) setFormError(null);
+                    }}
+                    className={`w-full px-3 py-1.5 border rounded-lg text-xs font-mono font-bold focus:outline-none focus:ring-2 ${
+                      duplicateProgressivoReagente
+                        ? 'border-rose-400 bg-rose-50 text-rose-900 focus:ring-rose-500'
+                        : 'border-slate-200 focus:ring-indigo-500'
+                    }`}
                   />
+                  {duplicateProgressivoReagente && (
+                    <div className="mt-1 p-1.5 bg-rose-50 border border-rose-200 rounded-lg text-[10px] text-rose-800 leading-snug space-y-1">
+                      <div className="font-bold">
+                        ⚠️ {formatProgCode(parseInt(numeroProgressivo, 10))} già usato da &ldquo;{duplicateProgressivoReagente.nome}&rdquo;
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNumeroProgressivo(nextProgressivo.toString());
+                          setFormError(null);
+                        }}
+                        className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded text-[9.5px] font-bold cursor-pointer transition"
+                      >
+                        Usa libero {formatProgCode(nextProgressivo)}
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <div className="md:col-span-3">
                   <label className="block text-slate-600 font-bold uppercase mb-1 flex items-center justify-between">
@@ -1773,14 +2120,27 @@ export function ReagentarioSection({
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-600 font-bold uppercase mb-1">Marca Produttore</label>
-                  <input
-                    type="text"
-                    placeholder="es. Carlo Erba / Sigma-Aldrich / Merck"
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="block text-slate-600 font-bold uppercase">Marca Produttore</label>
+                    <button
+                      type="button"
+                      onClick={() => setActiveDropdownManager('marca')}
+                      className="text-[10px] text-indigo-600 hover:text-indigo-800 font-bold flex items-center gap-0.5 cursor-pointer"
+                      title="Gestisci elenco marche produttori (aggiungi, modifica, elimina)"
+                    >
+                      <Settings className="h-2.5 w-2.5" /> Gestisci
+                    </button>
+                  </div>
+                  <select
                     value={marca}
                     onChange={(e) => setMarca(e.target.value)}
-                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs"
-                  />
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white"
+                  >
+                    <option value="">-- Seleziona Marca --</option>
+                    {Array.from(new Set([...marcheList, ...(marca ? [marca] : [])])).map((m, i) => (
+                      <option key={i} value={m}>{m}</option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <div className="flex justify-between items-center mb-1">
@@ -1993,8 +2353,24 @@ export function ReagentarioSection({
                 </div>
               </div>
 
-              {/* RIGA 5: Quantità, Unità, Soglia, Collocazione, Costo */}
-              <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+              {/* RIGA 5: Quantità Iniziale, Quantità Disponibile, Unità, Soglia, Collocazione, Costo */}
+              <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
+                <div>
+                  <label
+                    className="block text-slate-600 font-bold uppercase mb-1"
+                    title="Quantità originaria della confezione all'acquisto, usata per calcolare il valore residuo effettivo dopo i consumi"
+                  >
+                    Qty Iniziale Conf.
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    placeholder="es. 1000"
+                    value={quantitaInizialeInput}
+                    onChange={(e) => setQuantitaInizialeInput(e.target.value)}
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold bg-slate-50"
+                  />
+                </div>
                 <div>
                   <label className="block text-slate-600 font-bold uppercase mb-1">Quantità Disponibile *</label>
                   <input
@@ -2035,14 +2411,27 @@ export function ReagentarioSection({
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-600 font-bold uppercase mb-1">Alloggiamento / Scaffale</label>
-                  <input
-                    type="text"
-                    placeholder="es. Frigo A2, Armadio Acidi"
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="block text-slate-600 font-bold uppercase">Alloggiamento / Scaffale</label>
+                    <button
+                      type="button"
+                      onClick={() => setActiveDropdownManager('collocazione')}
+                      className="text-[10px] text-indigo-600 hover:text-indigo-800 font-bold flex items-center gap-0.5 cursor-pointer"
+                      title="Gestisci elenco alloggiamenti / scaffali (aggiungi, modifica, elimina)"
+                    >
+                      <Settings className="h-2.5 w-2.5" /> Gestisci
+                    </button>
+                  </div>
+                  <select
                     value={collocazione}
                     onChange={(e) => setCollocazione(e.target.value)}
-                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs"
-                  />
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white"
+                  >
+                    <option value="">-- Seleziona Alloggiamento --</option>
+                    {Array.from(new Set([...collocazioniList, ...(collocazione ? [collocazione] : [])])).map((c, i) => (
+                      <option key={i} value={c}>{c}</option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className="block text-slate-600 font-bold uppercase mb-1">Costo Acquisto (€)</label>
@@ -2056,6 +2445,17 @@ export function ReagentarioSection({
                   />
                 </div>
               </div>
+
+              {/* SCHEDA A SCOMPARSA: PREPARAZIONE DILUIZIONE / SOLUZIONE DI LAVORO (OPZIONALE) */}
+              <ReagenteDiluizionePanel
+                value={diluizione}
+                onChange={setDiluizione}
+                reagentiDisponibili={reagenti.filter(r => !editingReagente || r.id !== editingReagente.id)}
+                onApplyFinalVolumeToBottle={handleApplyDilutionVolumeToBottle}
+                onApplyExpiryToBottle={(iso) => {
+                  if (iso) setDataScadenzaChiusa(iso);
+                }}
+              />
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
@@ -2253,6 +2653,61 @@ export function ReagentarioSection({
                           </span>
                         </div>
 
+                        {/* Scheda Preparazione Diluizione / Soluzione di Lavoro (se presente) */}
+                        {reag.preparazioneDiluizione?.attiva && (() => {
+                          const dil = reag.preparazioneDiluizione;
+                          return (
+                            <div className="col-span-2 bg-cyan-50/75 p-2.5 rounded-lg border border-cyan-200 space-y-1">
+                              <div className="flex items-center justify-between gap-1 flex-wrap">
+                                <strong className="text-cyan-950 tracking-wide uppercase text-[8.5px] font-black flex items-center gap-1">
+                                  🧪 Soluzione Diluita / Preparata
+                                </strong>
+                                {(dil.concentrazioneFinale || dil.fattoreDiluizione) && (
+                                  <span className="px-1.5 py-0.5 bg-cyan-600 text-white rounded text-[9px] font-mono font-bold">
+                                    {dil.concentrazioneFinale
+                                      ? `C₂: ${dil.concentrazioneFinale} ${dil.unitaConcentrazioneFinale || dil.unitaConcentrazione || ''}`.trim()
+                                      : ''}
+                                    {dil.concentrazioneFinale && dil.fattoreDiluizione ? ' · ' : ''}
+                                    {dil.fattoreDiluizione || ''}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-cyan-950 space-y-0.5 leading-snug">
+                                {(dil.reagenteMadreNome || dil.volumePrelevato) && (
+                                  <div>
+                                    <span className="font-bold text-cyan-900">Madre:</span>{' '}
+                                    {dil.reagenteMadreNome || 'Standard'}
+                                    {dil.reagenteMadreLotto ? ` (Lotto ${dil.reagenteMadreLotto})` : ''}
+                                    {dil.concentrazioneIniziale ? ` · C₁ ${dil.concentrazioneIniziale} ${dil.unitaConcentrazione || ''}` : ''}
+                                  </div>
+                                )}
+                                {(dil.volumePrelevato || dil.volumeFinale || dil.solventeNome) && (
+                                  <div>
+                                    <span className="font-bold text-cyan-900">Diluizione:</span>{' '}
+                                    {dil.volumePrelevato ? `${dil.volumePrelevato} ${dil.unitaVolumePrelevato || 'mL'}` : ''}
+                                    {dil.volumePrelevato && dil.volumeFinale ? ' → ' : ''}
+                                    {dil.volumeFinale ? `${dil.volumeFinale} ${dil.unitaVolumeFinale || 'mL'}` : ''}
+                                    {dil.solventeNome ? ` in ${dil.solventeNome}` : ''}
+                                    {dil.solventeLotto ? ` (Lotto ${dil.solventeLotto})` : ''}
+                                  </div>
+                                )}
+                                {(dil.dataPreparazione || dil.operatorePreparazione || dil.vetreriaStrumenti) && (
+                                  <div className="text-[9.5px] text-cyan-900/80">
+                                    {dil.dataPreparazione ? `Prep. ${dil.dataPreparazione}` : ''}
+                                    {dil.operatorePreparazione ? ` · Op. ${dil.operatorePreparazione}` : ''}
+                                    {dil.vetreriaStrumenti ? ` · ${dil.vetreriaStrumenti}` : ''}
+                                  </div>
+                                )}
+                                {dil.notePreparazione && (
+                                  <div className="text-[9.5px] italic text-cyan-900/80">
+                                    {dil.notePreparazione}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })()}
+
                         {/* Rivalidazione (se presente) */}
                         {(reag.dataUltimaRivalidazione || reag.dataNuovaScadenza) && (
                           <div className="col-span-2 bg-indigo-50/70 p-2 rounded-lg border border-indigo-200">
@@ -2293,15 +2748,29 @@ export function ReagentarioSection({
                           </span>
                         </div>
 
-                        <div>
-                          <strong className="text-slate-400 block tracking-wide uppercase text-[8.5px]">Alloggiamento & Costo</strong>
-                          <span className="text-[10.5px] text-slate-700 font-medium block truncate" title={reag.collocazione}>
-                            {reag.collocazione || 'Laboratorio'}
-                          </span>
-                          <span className="text-[10px] font-bold text-emerald-800 font-mono">
-                            € {Number(reag.costo || 0).toFixed(2)}
-                          </span>
-                        </div>
+                        {(() => {
+                          const valRes = computeReagenteResidualValuation(reag, reagentiRitirati);
+                          const hasConsumo = valRes.qtyInizialeEffettiva > 0 && valRes.qtyAttuale !== valRes.qtyInizialeEffettiva;
+                          return (
+                            <div>
+                              <strong className="text-slate-400 block tracking-wide uppercase text-[8.5px]">Alloggiamento &amp; Costo</strong>
+                              <span className="text-[10.5px] text-slate-700 font-medium block truncate" title={reag.collocazione}>
+                                {reag.collocazione || 'Laboratorio'}
+                              </span>
+                              <span className="text-[10px] font-bold text-emerald-800 font-mono block">
+                                Acq. € {valRes.costoAcquisto.toFixed(2)}
+                              </span>
+                              {hasConsumo && valRes.costoAcquisto > 0 && (
+                                <span
+                                  className="text-[10px] font-extrabold text-indigo-700 font-mono block"
+                                  title={`Valore effettivo residuo basato su ${valRes.qtyAttuale} / ${valRes.qtyInizialeEffettiva} ${reag.unitaMisura}`}
+                                >
+                                  Residuo € {valRes.valoreResiduo.toFixed(2)} ({valRes.percentualeResidua.toFixed(0)}%)
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
 
@@ -2310,7 +2779,11 @@ export function ReagentarioSection({
                       <div className="flex justify-between items-center">
                         <span className="text-xs text-slate-500 font-bold">Giacenza Disponibile:</span>
                         <span className={`text-sm font-extrabold ${status.sottoScorta ? 'text-amber-600' : 'text-slate-800'}`}>
-                          {reag.quantitaDisponibile} {reag.unitaMisura}
+                          {reag.quantitaDisponibile}
+                          {reag.quantitaIniziale && reag.quantitaIniziale > 0 && reag.quantitaIniziale !== reag.quantitaDisponibile && (
+                            <span className="text-[11px] font-semibold text-slate-400"> / {reag.quantitaIniziale}</span>
+                          )}{' '}
+                          {reag.unitaMisura}
                         </span>
                       </div>
 
@@ -2737,10 +3210,11 @@ export function ReagentarioSection({
                       const val = e.target.value;
                       setRetireQty(val);
                       const numQty = parseFloat(val);
-                      const totalStock = retiringReagente.quantitaDisponibile;
+                      const valRes = computeReagenteResidualValuation(retiringReagente, reagentiRitirati);
+                      const denom = valRes.qtyInizialeEffettiva > 0 ? valRes.qtyInizialeEffettiva : retiringReagente.quantitaDisponibile;
                       const baseCost = retiringReagente.costo || 0;
-                      if (!isNaN(numQty) && numQty > 0 && totalStock > 0 && baseCost > 0) {
-                        const propCost = (numQty / totalStock) * baseCost;
+                      if (!isNaN(numQty) && numQty > 0 && denom > 0 && baseCost > 0) {
+                        const propCost = (numQty / denom) * baseCost;
                         setRetireCosto(propCost.toFixed(2));
                       }
                     }}

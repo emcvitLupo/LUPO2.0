@@ -196,6 +196,32 @@ export interface AuditLog {
   valoreNuovo: string;
 }
 
+export interface PreparazioneDiluizioneReagente {
+  attiva: boolean;
+  reagenteMadreId?: string;
+  reagenteMadreNome?: string;
+  reagenteMadreLotto?: string;
+  reagenteMadreScadenza?: string;
+  concentrazioneIniziale?: string;
+  unitaConcentrazione?: string;
+  volumePrelevato?: string;
+  unitaVolumePrelevato?: string;
+  solventeId?: string;
+  solventeNome?: string;
+  solventeLotto?: string;
+  solventeScadenza?: string;
+  volumeFinale?: string;
+  unitaVolumeFinale?: string;
+  fattoreDiluizione?: string;
+  concentrazioneFinale?: string;
+  unitaConcentrazioneFinale?: string;
+  dataPreparazione?: string;
+  scadenzaSoluzione?: string;
+  operatorePreparazione?: string;
+  vetreriaStrumenti?: string;
+  notePreparazione?: string;
+}
+
 export interface Reagente {
   id: string;
   numeroProgressivo?: number;
@@ -216,6 +242,7 @@ export interface Reagente {
   applicazione?: string;
   certificato?: string;
   codiceMR?: string; // Codice alfa-numerico tipo "MR 001" per CRM
+  quantitaIniziale?: number; // Quantità iniziale al carico confezione (per calcolo valore residuo effettivo)
   quantitaDisponibile: number;
   unitaMisura: string; // ml, g, mg, flacone, etc.
   collocazione: string; // es. Armadio Acidi, Frigorifero Batteriologico
@@ -223,6 +250,7 @@ export interface Reagente {
   costo?: number;
   annoAcquisto?: number; // legacy retrocompatibilità
   dataAcquisto?: string; // Nuova Data di Acquisto (YYYY-MM-DD)
+  preparazioneDiluizione?: PreparazioneDiluizioneReagente; // Scheda opzionale preparazione diluizione / soluzione di lavoro
 }
 
 export interface ReagenteRitirato {

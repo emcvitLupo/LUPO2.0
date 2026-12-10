@@ -3,6 +3,12 @@ import { Preventivo, Pacchetto, Client, Prova, Operator, LimiteRiferimento, Acce
 import { logoAgenzia } from '../assets/images/logos';
 import { getOfferValidityStatus, buildOperatorPasswordsMap, verifyOperatorPassword } from '../utils/limsHelpers';
 import { getOperatorQualificationLabel } from '../utils/operatorSanitizer';
+import {
+  computeMultiPackageTotals,
+  computePackageVatBreakdown,
+  computeVatBreakdownFromGross,
+  formatEuroIt,
+} from '../utils/preventiviPacchettiTotals';
 import { Plus, Search, FileText, CheckCircle2, XCircle, Clock, ShoppingBag, Trash2, Tag, Calendar, ChevronRight, Calculator, Download, Pencil, Eye, EyeOff, ChevronUp, ChevronDown, Printer, X, Settings, FolderPlus, Check, ArrowLeft, Copy, TestTubeDiagonal, BadgeEuro, ExternalLink } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -1592,6 +1598,10 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
       return pck?.proveIds?.some(pid => !getProvaInfo(pid)?.accreditataAccredia);
     });
 
+  // Riepilogo IVA per singolo pacchetto e totale di tutti i pacchetti (quando caricati 2 o più pacchetti)
+  const effectivePackDiscount = prev.isTotaleManualeForfait ? 0 : (prev.scontoPercentuale || 0);
+  const multiPackSummary = computeMultiPackageTotals(prev.pacchettiSelezionati, effectivePackDiscount);
+
   return (
     <>
       {sortedKeys.map(gruppo => {
@@ -1663,7 +1673,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                 )}
               </td>
               <td className="py-2.5 px-3 text-slate-400 font-mono text-[9px] font-semibold">{info?.metodoAnalitico || 'Generale'}</td>
-              <td className="py-2.5 px-3 text-center font-bold text-slate-705">{item.quantita}</td>
+              <td className="py-2.5 px-3 text-center font-bold text-slate-700">{item.quantita}</td>
               {(!isPriceHidden || item.opzionale) ? (
                 <>
                   <td className="py-2.5 px-3 text-right font-mono text-slate-500">€{item.prezzoApplicato.toFixed(2)}</td>
@@ -1675,54 +1685,96 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
             </tr>
           );
         })}
-        {grpPack.map(item => {
+        {grpPack.map((item, packIdx) => {
           const info = getPacchettoInfo(item.pacchettoId);
+          const pkgVat = multiPackSummary.hasMultiplePackages
+            ? computePackageVatBreakdown(item, item.opzionale ? 0 : effectivePackDiscount)
+            : null;
           return (
-            <tr key={item.uniqueId} className="hover:bg-slate-50/55">
-              <td className="py-2.5 px-3 font-bold text-purple-900">
-                {info?.nome || 'Pacchetto Analitico'}
-                <div className="text-[9px] text-purple-600 font-normal mt-0.5">
-                  Include {info?.proveIds?.length || 0} determinazioni
-                </div>
-                {info?.proveIds && info.proveIds.length > 0 && (
-                  <div className="mt-1 pl-1.5 border-l-2 border-purple-200 space-y-0.5 text-[9.5px] font-medium text-slate-600">
-                    {info.proveIds.map(pid => {
-                      const pInfo = getProvaInfo(pid);
-                      if (!pInfo) return null;
-                      return (
-                        <div key={pid} className="flex items-center gap-1 leading-tight">
-                          <span className="text-purple-400">•</span>
-                          <span>
-                            {pInfo.nome}
-                            {!pInfo.accreditataAccredia && (
-                              <sup className="text-slate-700 font-black ml-0.5 text-[8px] leading-none" title="Prova NON accreditata da ACCREDIA">*</sup>
-                            )}
-                          </span>
-                          {pInfo.metodoAnalitico && (
-                            <span className="text-[8.5px] text-slate-400 font-mono">({pInfo.metodoAnalitico})</span>
-                          )}
-                        </div>
-                      );
-                    })}
+            <React.Fragment key={item.uniqueId || `${item.pacchettoId}-${gruppo}-${packIdx}`}>
+              <tr className="hover:bg-slate-50/55">
+                <td className="py-2.5 px-3 font-bold text-purple-900">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span>{info?.nome || 'Pacchetto Analitico'}</span>
+                    {item.opzionale && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-300 text-[8.5px] font-bold uppercase">
+                        Opzionale
+                      </span>
+                    )}
                   </div>
+                  <div className="text-[9px] text-purple-600 font-normal mt-0.5">
+                    Include {info?.proveIds?.length || 0} determinazioni
+                  </div>
+                  {info?.proveIds && info.proveIds.length > 0 && (
+                    <div className="mt-1 pl-1.5 border-l-2 border-purple-200 space-y-0.5 text-[9.5px] font-medium text-slate-600">
+                      {info.proveIds.map(pid => {
+                        const pInfo = getProvaInfo(pid);
+                        if (!pInfo) return null;
+                        return (
+                          <div key={pid} className="flex items-center gap-1 leading-tight">
+                            <span className="text-purple-400">•</span>
+                            <span>
+                              {pInfo.nome}
+                              {!pInfo.accreditataAccredia && (
+                                <sup className="text-slate-700 font-black ml-0.5 text-[8px] leading-none" title="Prova NON accreditata da ACCREDIA">*</sup>
+                              )}
+                            </span>
+                            {pInfo.metodoAnalitico && (
+                              <span className="text-[8.5px] text-slate-400 font-mono">({pInfo.metodoAnalitico})</span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </td>
+                <td className="py-2.5 px-3 text-slate-400 italic font-medium text-[10px]">Pacchetto Multi-Analitico</td>
+                <td className="py-2.5 px-3 text-center font-bold text-slate-700">{item.quantita}</td>
+                {(!isPriceHidden || item.opzionale) ? (
+                  <>
+                    <td className="py-2.5 px-3 text-right font-mono text-slate-500">€{item.prezzoApplicato.toFixed(2)}</td>
+                    <td className="py-2.5 px-3 text-right font-mono font-bold text-purple-700">€{(item.quantita * item.prezzoApplicato).toFixed(2)}</td>
+                  </>
+                ) : (
+                  <td className="py-2.5 px-3 text-center text-slate-500 font-semibold text-xs"> - </td>
                 )}
-              </td>
-              <td className="py-2.5 px-3 text-slate-400 italic font-medium text-[10px]">Pacchetto Multi-Analitico</td>
-              <td className="py-2.5 px-3 text-center font-bold text-slate-705">{item.quantita}</td>
-              {(!isPriceHidden || item.opzionale) ? (
-                <>
-                  <td className="py-2.5 px-3 text-right font-mono text-slate-500">€{item.prezzoApplicato.toFixed(2)}</td>
-                  <td className="py-2.5 px-3 text-right font-mono font-bold text-purple-700">€{(item.quantita * item.prezzoApplicato).toFixed(2)}</td>
-                </>
-              ) : (
-                <td className="py-2.5 px-3 text-center text-slate-500 font-semibold text-xs"> - </td>
+              </tr>
+              {pkgVat && (
+                <tr className="bg-purple-50/55 border-b border-purple-200/80 print:bg-purple-50/40 avoid-break">
+                  <td colSpan={isPriceHidden ? 4 : 5} className="py-1.5 px-3">
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[10px]">
+                      <span className="font-extrabold uppercase tracking-wider text-purple-900 flex flex-wrap items-center gap-1.5">
+                        <span>Riepilogo Pacchetto{info?.nome ? ` — ${info.nome}` : ''}</span>
+                        {!item.opzionale && effectivePackDiscount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[8.5px] font-bold">
+                            Sconto -{effectivePackDiscount}%
+                          </span>
+                        )}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-0.5 font-mono">
+                        <span className="text-slate-700">
+                          <span className="font-sans text-[9.5px] font-semibold text-slate-600 mr-1">Imponibile Netto:</span>
+                          <strong className="font-bold text-slate-900">{formatEuroIt(pkgVat.imponibileNetto)}</strong>
+                        </span>
+                        <span className="text-slate-700">
+                          <span className="font-sans text-[9.5px] font-semibold text-slate-600 mr-1">IVA (22%):</span>
+                          <strong className="font-bold text-slate-800">{formatEuroIt(pkgVat.iva)}</strong>
+                        </span>
+                        <span className="text-purple-950 bg-purple-100/85 border border-purple-200 px-2 py-0.5 rounded">
+                          <span className="font-sans text-[9.5px] font-extrabold uppercase mr-1">TOTALE CON IVA:</span>
+                          <strong className="font-black">{formatEuroIt(pkgVat.totaleConIva)}</strong>
+                        </span>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
               )}
-            </tr>
+            </React.Fragment>
           );
         })}
         {!isPriceHidden && (
           <tr className="bg-slate-50/80 border-t border-b border-slate-300">
-            <td colSpan={3} className="py-2 px-3 text-right text-slate-550 uppercase tracking-wider text-[10px] font-black">
+            <td colSpan={3} className="py-2 px-3 text-right text-slate-600 uppercase tracking-wider text-[10px] font-black">
               Totale parziale {gruppo === 'Generale' ? 'Generale / Altre Prove' : gruppo}:
             </td>
             <td colSpan={2} className="py-2 px-3 text-right font-mono text-slate-900 font-black text-[11.5px]">
@@ -1755,6 +1807,44 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
       </React.Fragment>
     );
   })}
+      {/* TOTALE DI TUTTI I PACCHETTI PRESENTI NEL PREVENTIVO (se 2 o più pacchetti) */}
+      {multiPackSummary.hasMultiplePackages && (
+        <tr className="bg-purple-100/70 border-y-2 border-purple-300 print:bg-purple-50/80 avoid-break">
+          <td colSpan={isPriceHidden ? 4 : 5} className="py-2.5 px-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[10.5px]">
+              <div className="flex flex-col gap-0.5">
+                <span className="font-black uppercase tracking-wider text-purple-950">
+                  Totale Pacchetti nel Preventivo ({multiPackSummary.includedPackageCount}{' '}
+                  {multiPackSummary.includedPackageCount === 1 ? 'pacchetto incluso' : 'pacchetti inclusi'})
+                </span>
+                {multiPackSummary.optionalPackageCount > 0 && (
+                  <span className="text-[9.5px] font-medium italic text-purple-800">
+                    + {multiPackSummary.optionalPackageCount}{' '}
+                    {multiPackSummary.optionalPackageCount === 1 ? 'pacchetto opzionale escluso' : 'pacchetti opzionali esclusi'}:{' '}
+                    Imponibile Netto {formatEuroIt(multiPackSummary.totalOptional.imponibileNetto)} &bull; IVA (22%){' '}
+                    {formatEuroIt(multiPackSummary.totalOptional.iva)} &bull; TOTALE CON IVA{' '}
+                    {formatEuroIt(multiPackSummary.totalOptional.totaleConIva)}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono">
+                <span className="text-slate-800">
+                  <span className="font-sans text-[9.5px] font-bold text-purple-900 mr-1">Imponibile Netto:</span>
+                  <strong className="font-black text-slate-950">{formatEuroIt(multiPackSummary.totalIncluded.imponibileNetto)}</strong>
+                </span>
+                <span className="text-slate-800">
+                  <span className="font-sans text-[9.5px] font-bold text-purple-900 mr-1">IVA (22%):</span>
+                  <strong className="font-black text-slate-950">{formatEuroIt(multiPackSummary.totalIncluded.iva)}</strong>
+                </span>
+                <span className="text-white bg-purple-900 px-2.5 py-1 rounded-md shadow-2xs print:bg-purple-100 print:text-purple-950 print:border print:border-purple-500">
+                  <span className="font-sans text-[9.5px] font-extrabold uppercase mr-1.5">TOTALE CON IVA:</span>
+                  <strong className="font-black text-[11px]">{formatEuroIt(multiPackSummary.totalIncluded.totaleConIva)}</strong>
+                </span>
+              </div>
+            </div>
+          </td>
+        </tr>
+      )}
       {/* UNICA LEGENDA UNIFICATA A FONDO TABELLA DEL PREVENTIVO */}
       {(hasAnyNonAccreditedInQuote || allExternalLabs.length > 0) && (
         <tr className="bg-slate-50/80 border-t-2 border-slate-200">
@@ -2474,13 +2564,16 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
     });
 
     // 2. Processa i pacchetti aggiunti
+    const csvPackDiscount = prev.isTotaleManualeForfait ? 0 : (prev.scontoPercentuale || 0);
+    const csvMultiPackSummary = computeMultiPackageTotals(prev.pacchettiSelezionati, csvPackDiscount);
+
     prev.pacchettiSelezionati.forEach(item => {
       const packInfo = getPacchettoInfo(item.pacchettoId);
       rows.push([
         prev.codice,
         cliente,
         prev.dataCreazione,
-        'Pacchetto',
+        item.opzionale ? 'Pacchetto (Opzionale)' : 'Pacchetto',
         packInfo?.nome || 'n/d',
         packInfo?.descrizione || 'n/d',
         'Varia',
@@ -2505,7 +2598,42 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
           '0.00'
         ]);
       });
+
+      if (csvMultiPackSummary.hasMultiplePackages) {
+        const pkgVat = computePackageVatBreakdown(item, item.opzionale ? 0 : csvPackDiscount);
+        rows.push([
+          prev.codice,
+          cliente,
+          prev.dataCreazione,
+          `  └─ Riepilogo Fiscale Pacchetto`,
+          packInfo?.nome || 'Pacchetto',
+          `Imponibile Netto: ${pkgVat.imponibileNetto.toFixed(2)} | IVA (22%): ${pkgVat.iva.toFixed(2)} | TOTALE CON IVA: ${pkgVat.totaleConIva.toFixed(2)}`,
+          '',
+          '',
+          pkgVat.iva.toFixed(2),
+          pkgVat.totaleConIva.toFixed(2)
+        ]);
+      }
     });
+
+    if (csvMultiPackSummary.hasMultiplePackages) {
+      rows.push([]);
+      rows.push([
+        `TOTALE PACCHETTI (${csvMultiPackSummary.includedPackageCount}) - IMPONIBILE NETTO`,
+        '', '', '', '', '', '', '', '',
+        csvMultiPackSummary.totalIncluded.imponibileNetto.toFixed(2)
+      ]);
+      rows.push([
+        `TOTALE PACCHETTI (${csvMultiPackSummary.includedPackageCount}) - IVA (22%)`,
+        '', '', '', '', '', '', '', '',
+        csvMultiPackSummary.totalIncluded.iva.toFixed(2)
+      ]);
+      rows.push([
+        `TOTALE PACCHETTI (${csvMultiPackSummary.includedPackageCount}) - TOTALE CON IVA`,
+        '', '', '', '', '', '', '', '',
+        csvMultiPackSummary.totalIncluded.totaleConIva.toFixed(2)
+      ]);
+    }
 
     // Riga per il totale
     rows.push([]);
@@ -2536,8 +2664,9 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
         `-${(imponibile - prev.totale).toFixed(2)}`
       ]);
     }
+    const csvQuoteVat = computeVatBreakdownFromGross(prev.totale, 0);
     rows.push([
-      'TOTALE NETTO PREVENTIVATO',
+      'IMPONIBILE NETTO PREVENTIVATO',
       '',
       '',
       '',
@@ -2546,7 +2675,31 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
       '',
       '',
       '',
-      prev.totale.toFixed(2)
+      csvQuoteVat.imponibileNetto.toFixed(2)
+    ]);
+    rows.push([
+      'IVA (22%)',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      csvQuoteVat.iva.toFixed(2)
+    ]);
+    rows.push([
+      'TOTALE CON IVA',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      csvQuoteVat.totaleConIva.toFixed(2)
     ]);
 
     if (prev.note) {
@@ -2623,9 +2776,10 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
         prev.pacchettiSelezionati.filter(p => p.opzionale).reduce((sum, item) => sum + (item.quantita * item.prezzoApplicato), 0);
       
       const discountAmount = prev.scontoPercentuale ? (subtotal * prev.scontoPercentuale) / 100 : 0;
-      const taxableAmount = prev.totale;
-      const vatAmount = taxableAmount * 0.22;
-      const totalWithVat = taxableAmount + vatAmount;
+      const standaloneVat = computeVatBreakdownFromGross(prev.totale, 0);
+      const taxableAmount = standaloneVat.imponibileNetto;
+      const vatAmount = standaloneVat.iva;
+      const totalWithVat = standaloneVat.totaleConIva;
 
       const hasAccredia = prev.proveSelezionate.some(item => getProvaInfo(item.provaId)?.accreditataAccredia) ||
         prev.pacchettiSelezionati.some(item => getPacchettoInfo(item.pacchettoId)?.proveIds.some(pid => getProvaInfo(pid)?.accreditataAccredia));
@@ -2844,7 +2998,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                         </div>
                       </>
                     ) : null}
-                    <div className="flex justify-between text-xs text-slate-705 font-bold">
+                    <div className="flex justify-between text-xs text-slate-700 font-bold">
                       <span className="flex items-center gap-1.5">
                         Imponibile Netto:
                         {prev.isTotaleManualeForfait && (
@@ -4929,8 +5083,13 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     {/* Pacchetti nel carrello */}
                     {selectedQuotePacchetti.map(item => {
                       const info = getPacchettoInfo(item.pacchettoId);
+                      const hasMultipleCartPacks = selectedQuotePacchetti.length >= 2;
+                      const cartPackDiscount = isTotaleManualeForfait ? 0 : (quoteDiscount || 0);
+                      const cartPkgVat = hasMultipleCartPacks
+                        ? computePackageVatBreakdown(item, item.opzionale ? 0 : cartPackDiscount)
+                        : null;
                       return (
-                        <div key={item.uniqueId} className="bg-purple-50/50 p-2.5 rounded-lg border border-purple-150 text-xs space-y-2">
+                        <div key={item.uniqueId} className="bg-purple-50/50 p-2.5 rounded-lg border border-purple-200 text-xs space-y-2">
                           <div className="flex justify-between items-start font-bold text-purple-950 gap-2">
                             <div className="min-w-0 flex-1">
                               <span className="truncate flex items-center gap-1.5">
@@ -4996,6 +5155,24 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                               <span className="font-extrabold text-purple-900">€{(item.quantita * item.prezzoApplicato).toFixed(2)}</span>
                             </div>
                           </div>
+                          {cartPkgVat && (
+                            <div className="grid grid-cols-3 gap-1.5 pt-1.5 border-t border-purple-200/80 bg-white/75 -mx-1 px-2 py-1.5 rounded-md text-[10px]">
+                              <div>
+                                <span className="block text-[9px] font-semibold text-slate-500">
+                                  Imponibile Netto{!item.opzionale && cartPackDiscount > 0 ? ` (-${cartPackDiscount}%)` : ''}
+                                </span>
+                                <span className="font-mono font-bold text-slate-800">{formatEuroIt(cartPkgVat.imponibileNetto)}</span>
+                              </div>
+                              <div>
+                                <span className="block text-[9px] font-semibold text-slate-500">IVA (22%)</span>
+                                <span className="font-mono font-bold text-slate-700">{formatEuroIt(cartPkgVat.iva)}</span>
+                              </div>
+                              <div className="text-right">
+                                <span className="block text-[9px] font-extrabold text-purple-800 uppercase">TOTALE CON IVA</span>
+                                <span className="font-mono font-black text-purple-950">{formatEuroIt(cartPkgVat.totaleConIva)}</span>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -5005,6 +5182,45 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
               {/* Box Calcolatore Finale delle tasse ed invio */}
               <div className="mt-4 pt-3 border-t border-slate-200 space-y-3 shrink-0">
+                {(() => {
+                  const cartMultiPack = computeMultiPackageTotals(
+                    selectedQuotePacchetti,
+                    isTotaleManualeForfait ? 0 : (quoteDiscount || 0)
+                  );
+                  if (!cartMultiPack.hasMultiplePackages) return null;
+                  return (
+                    <div className="bg-purple-50/80 border border-purple-200 rounded-xl p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-purple-900 border-b border-purple-200/70 pb-1">
+                        <span>
+                          Totale Pacchetti ({cartMultiPack.includedPackageCount}{' '}
+                          {cartMultiPack.includedPackageCount === 1 ? 'incluso' : 'inclusi'})
+                        </span>
+                        {cartMultiPack.discountPercent > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[9px] font-bold">
+                            Sconto -{cartMultiPack.discountPercent}%
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex justify-between items-center text-[11px] text-slate-700">
+                        <span className="font-semibold">Imponibile Netto:</span>
+                        <span className="font-mono font-bold text-slate-900">{formatEuroIt(cartMultiPack.totalIncluded.imponibileNetto)}</span>
+                      </div>
+                      <div className="flex justify-between items-center text-[11px] text-slate-600">
+                        <span className="font-semibold">IVA (22%):</span>
+                        <span className="font-mono font-bold text-slate-800">{formatEuroIt(cartMultiPack.totalIncluded.iva)}</span>
+                      </div>
+                      <div className="flex justify-between items-center text-xs font-black text-purple-950 pt-1 border-t border-purple-200">
+                        <span>TOTALE CON IVA:</span>
+                        <span className="font-mono text-sm">{formatEuroIt(cartMultiPack.totalIncluded.totaleConIva)}</span>
+                      </div>
+                      {cartMultiPack.optionalPackageCount > 0 && (
+                        <div className="text-[9.5px] text-purple-800 italic pt-0.5">
+                          Opzionali ({cartMultiPack.optionalPackageCount}): Imponibile {formatEuroIt(cartMultiPack.totalOptional.imponibileNetto)} &bull; IVA {formatEuroIt(cartMultiPack.totalOptional.iva)} &bull; Tot. {formatEuroIt(cartMultiPack.totalOptional.totaleConIva)}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
                 <div className="flex justify-between items-center text-xs">
                   <span className="font-bold text-slate-500 uppercase">Totale Imponibile (Fisso):</span>
                   <span className="font-bold text-slate-800 font-mono">
@@ -5045,9 +5261,9 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                 {/* Opzione nascondi prezzi singole prove (se prove > 1) */}
                 {selectedQuoteProve.length > 1 && (
-                  <div className="flex items-center justify-between gap-4 bg-slate-105 p-2.5 rounded-lg border border-slate-200 text-xs shadow-2xs">
+                  <div className="flex items-center justify-between gap-4 bg-slate-100 p-2.5 rounded-lg border border-slate-200 text-xs shadow-2xs">
                     <span className="font-bold text-slate-600 flex items-center gap-1.5">
-                      <EyeOff className="h-3.5 w-3.5 text-indigo-505" /> Nascondi costi singoli prove:
+                      <EyeOff className="h-3.5 w-3.5 text-indigo-500" /> Nascondi costi singoli prove:
                     </span>
                     <input
                       type="checkbox"
@@ -5059,7 +5275,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                 )}
 
                 {/* Opzione Totale Manuale a Forfait */}
-                <div className={`p-2.5 rounded-lg border text-xs shadow-2xs transition-all ${isTotaleManualeForfait ? 'bg-amber-50 border-amber-300' : 'bg-slate-105 border-slate-200'}`}>
+                <div className={`p-2.5 rounded-lg border text-xs shadow-2xs transition-all ${isTotaleManualeForfait ? 'bg-amber-50 border-amber-300' : 'bg-slate-100 border-slate-200'}`}>
                   <div className="flex items-center justify-between gap-4">
                     <span className="font-bold text-slate-600 flex items-center gap-1.5">
                       <svg className="h-3.5 w-3.5 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -5112,19 +5328,36 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   </div>
                 )}
 
-                <div className={`flex justify-between items-center pt-2 border-t ${isTotaleManualeForfait ? 'border-amber-300' : 'border-slate-200'}`}>
-                  <span className="font-extrabold text-slate-700 text-xs uppercase flex items-center gap-1.5">
-                    Importo Netto Finale:
-                    {isTotaleManualeForfait && (
-                      <span className="px-1.5 py-0.5 text-[9px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">
-                        A Forfait
-                      </span>
-                    )}
-                  </span>
-                  <span className={`font-black text-lg font-mono ${isTotaleManualeForfait ? 'text-amber-700' : 'text-slate-900'}`}>
-                    €{calcolaTotalePreventivo().toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </span>
-                </div>
+                {(() => {
+                  const cartTotalVat = computeVatBreakdownFromGross(calcolaTotalePreventivo(), 0);
+                  return (
+                    <div className={`pt-2 border-t space-y-1.5 ${isTotaleManualeForfait ? 'border-amber-300' : 'border-slate-200'}`}>
+                      <div className="flex justify-between items-center">
+                        <span className="font-extrabold text-slate-700 text-xs uppercase flex items-center gap-1.5">
+                          Imponibile Netto:
+                          {isTotaleManualeForfait && (
+                            <span className="px-1.5 py-0.5 text-[9px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">
+                              A Forfait
+                            </span>
+                          )}
+                        </span>
+                        <span className={`font-black text-base font-mono ${isTotaleManualeForfait ? 'text-amber-700' : 'text-slate-900'}`}>
+                          {formatEuroIt(cartTotalVat.imponibileNetto)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-center text-xs text-slate-500">
+                        <span className="font-bold">IVA (22%):</span>
+                        <span className="font-mono font-bold text-slate-700">{formatEuroIt(cartTotalVat.iva)}</span>
+                      </div>
+                      <div className="flex justify-between items-center pt-1.5 border-t border-slate-200">
+                        <span className="font-black text-slate-900 text-xs uppercase">TOTALE CON IVA:</span>
+                        <span className={`font-black text-lg font-mono ${isTotaleManualeForfait ? 'text-amber-800' : 'text-slate-950'}`}>
+                          {formatEuroIt(cartTotalVat.totaleConIva)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Analisi Marginalità Interna e Costi Subappalto (Solo Operatore) */}
                 {(() => {
@@ -5887,24 +6120,41 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     </div>
 
                     {/* Totali Riassunti */}
-                    <div className="pt-4 border-t border-slate-200 flex flex-col items-end space-y-2">
-                      {activeViewingQuote.scontoPercentuale && activeViewingQuote.scontoPercentuale > 0 ? (
-                        <>
-                          <div className="text-slate-500 font-medium text-xs">
-                            Imponibile Lordo: <span className="font-mono font-bold text-slate-700 ml-1">€{(activeViewingQuote.totale / (1 - activeViewingQuote.scontoPercentuale / 100)).toFixed(2)}</span>
+                    {(() => {
+                      const detailVat = computeVatBreakdownFromGross(activeViewingQuote.totale, 0);
+                      return (
+                        <div className="pt-4 border-t border-slate-200 flex flex-col items-end space-y-2">
+                          <div className="w-full sm:w-80 bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2 shadow-2xs">
+                            {activeViewingQuote.scontoPercentuale && activeViewingQuote.scontoPercentuale > 0 ? (
+                              <>
+                                <div className="flex justify-between text-slate-500 font-medium text-xs">
+                                  <span>Imponibile Lordo:</span>
+                                  <span className="font-mono font-bold text-slate-700">€{(activeViewingQuote.totale / (1 - activeViewingQuote.scontoPercentuale / 100)).toFixed(2)}</span>
+                                </div>
+                                <div className="flex justify-between text-rose-600 font-bold text-xs bg-rose-50 px-2 py-1 rounded-lg border border-rose-100">
+                                  <span>Sconto Applicato ({activeViewingQuote.scontoPercentuale}%):</span>
+                                  <span className="font-mono">-€{((activeViewingQuote.totale / (1 - activeViewingQuote.scontoPercentuale / 100)) - activeViewingQuote.totale).toFixed(2)}</span>
+                                </div>
+                              </>
+                            ) : null}
+                            <div className="flex justify-between items-center text-xs font-bold text-slate-800">
+                              <span>Imponibile Netto:</span>
+                              <span className="font-mono">{formatEuroIt(detailVat.imponibileNetto)}</span>
+                            </div>
+                            <div className="flex justify-between items-center text-xs text-slate-600">
+                              <span>IVA (22%):</span>
+                              <span className="font-mono font-semibold">{formatEuroIt(detailVat.iva)}</span>
+                            </div>
+                            <div className="bg-slate-900 text-white rounded-xl px-4 py-2.5 flex justify-between items-baseline gap-3 shadow-md mt-1">
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">TOTALE CON IVA:</span>
+                              <span className="text-lg font-black text-amber-400 font-mono">
+                                {formatEuroIt(detailVat.totaleConIva)}
+                              </span>
+                            </div>
                           </div>
-                          <div className="text-rose-600 font-bold text-xs bg-rose-50 px-2.5 py-1 rounded-lg border border-rose-100">
-                            Sconto Applicato ({activeViewingQuote.scontoPercentuale}%): <span className="font-mono ml-1">-€{((activeViewingQuote.totale / (1 - activeViewingQuote.scontoPercentuale / 100)) - activeViewingQuote.totale).toFixed(2)}</span>
-                          </div>
-                        </>
-                      ) : null}
-                      <div className="bg-slate-900 text-white rounded-xl px-5 py-3 flex items-baseline gap-3 shadow-md">
-                        <span className="text-xs font-bold uppercase tracking-wider text-slate-300">Totale Netto Preventivato:</span>
-                        <span className="text-xl font-black text-amber-400 font-mono">
-                          €{activeViewingQuote.totale.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </span>
-                      </div>
-                    </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </motion.div>
               ) : (
@@ -9472,9 +9722,10 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
         prev.pacchettiSelezionati.filter(p => p.opzionale).reduce((sum, item) => sum + (item.quantita * item.prezzoApplicato), 0);
           
           const discountAmount = prev.scontoPercentuale ? (subtotal * prev.scontoPercentuale) / 100 : 0;
-          const taxableAmount = prev.totale;
-          const vatAmount = taxableAmount * 0.22;
-          const totalWithVat = taxableAmount + vatAmount;
+          const modalVat = computeVatBreakdownFromGross(prev.totale, 0);
+          const taxableAmount = modalVat.imponibileNetto;
+          const vatAmount = modalVat.iva;
+          const totalWithVat = modalVat.totaleConIva;
 
           const hasAccredia = prev.proveSelezionate.some(item => getProvaInfo(item.provaId)?.accreditataAccredia) ||
             prev.pacchettiSelezionati.some(item => getPacchettoInfo(item.pacchettoId)?.proveIds.some(pid => getProvaInfo(pid)?.accreditataAccredia));
@@ -9705,7 +9956,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                             </div>
                           </>
                         ) : null}
-                        <div className="flex justify-between text-xs text-slate-705 font-bold">
+                        <div className="flex justify-between text-xs text-slate-700 font-bold">
                           <span>Imponibile Netto:</span>
                           <span className="font-mono">€{taxableAmount.toFixed(2)}</span>
                         </div>

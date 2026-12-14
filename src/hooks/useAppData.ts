@@ -13,6 +13,8 @@ import {
   AuditLog,
   Strumento
 } from '../types';
+import { computeSelectedSampleTotalFromQuote } from '../utils/preventiviPacchettiTotals';
+import { isDateFromBillingStart, isPraticaFromBillingStart } from '../utils/fatturazioneHelpers';
 import {
   isSupabaseConfigured,
   supabase,
@@ -1486,50 +1488,13 @@ export function useAppData() {
       return Number(totalDirect.toFixed(2));
     }
 
-    if (prevObj.isTotaleManualeForfait) {
-      return Number(((prevObj.totaleManualeForfait !== undefined ? prevObj.totaleManualeForfait : prevObj.totale) || 0).toFixed(2));
-    }
-
-    if (!acc.proveSelezionateDaPreventivo || acc.proveSelezionateDaPreventivo.length === 0) {
-      return Number((prevObj.totale || 0).toFixed(2));
-    }
-
-    const nonOptIds = new Set<string>();
-    const optIds = new Set<string>();
-    prevObj.proveSelezionate?.forEach(item => {
-      if (item.opzionale) optIds.add(item.provaId);
-      else nonOptIds.add(item.provaId);
-    });
-    prevObj.pacchettiSelezionati?.forEach(item => {
-      const pack = pacchetti.find(x => x.id === item.pacchettoId);
-      pack?.proveIds?.forEach(pid => {
-        if (item.opzionale) optIds.add(pid);
-        else nonOptIds.add(pid);
-      });
-    });
-
-    const allNonOptSelected = nonOptIds.size > 0 && Array.from(nonOptIds).every(id => acc.proveSelezionateDaPreventivo?.includes(id));
-    const anyOptSelected = Array.from(optIds).some(id => !nonOptIds.has(id) && acc.proveSelezionateDaPreventivo?.includes(id));
-    if (allNonOptSelected && !anyOptSelected) {
-      return Number((prevObj.totale || 0).toFixed(2));
-    }
-
-    let total = 0;
-    prevObj.proveSelezionate?.forEach(item => {
-      if (acc.proveSelezionateDaPreventivo?.includes(item.provaId)) {
-        total += (item.prezzoApplicato * item.quantita);
-      }
-    });
-    prevObj.pacchettiSelezionati?.forEach(item => {
-      const pack = pacchetti.find(x => x.id === item.pacchettoId);
-      if (pack && pack.proveIds.some(pid => acc.proveSelezionateDaPreventivo?.includes(pid))) {
-        total += (item.prezzoApplicato * item.quantita);
-      }
-    });
-    if (prevObj.scontoPercentuale) {
-      total = total - (total * prevObj.scontoPercentuale / 100);
-    }
-    return Number(total.toFixed(2));
+    return computeSelectedSampleTotalFromQuote(
+      prevObj,
+      acc.proveSelezionateDaPreventivo,
+      prove,
+      pacchetti,
+      acc.matrice
+    );
   };
 
   // HANDLERS ACCETTAZIONE
@@ -1590,7 +1555,8 @@ export function useAppData() {
     }
 
     let newPratica: PraticaFatturazione | null = null;
-    if (!isUsoInterno) {
+    const isFromBilling2027 = isDateFromBillingStart(newAcc.dataAccettazione);
+    if (!isUsoInterno && isFromBilling2027) {
       newPratica = {
         id: 'prat_' + Date.now(),
         numeroCampione: newAcc.codiceAccettazione,
@@ -1633,6 +1599,8 @@ export function useAppData() {
       '-',
       isUsoInterno
         ? `Campione ${newAcc.codiceAccettazione} registrato (Uso Interno / Ring Test - Non Fatturabile)`
+        : !isFromBilling2027
+        ? `Campione ${newAcc.codiceAccettazione} registrato (data antecedente al 01/01/2027 — non inviato a fatturazione)`
         : `Campione ${newAcc.codiceAccettazione} registrato e inviato a fatturazione (${preventivo ? preventivo.codice : 'Da Listino'})`
     );
   };
@@ -1766,7 +1734,7 @@ export function useAppData() {
         };
         resolvedPractice = copy[idx];
         return copy;
-      } else {
+      } else if (isDateFromBillingStart(updatedAcc.dataAccettazione)) {
         const newPratica: PraticaFatturazione = {
           id: 'prat_' + Date.now(),
           numeroCampione: updatedAcc.codiceAccettazione,
@@ -1778,6 +1746,8 @@ export function useAppData() {
         };
         resolvedPractice = newPratica;
         return [...prev, newPratica];
+      } else {
+        return prev;
       }
     });
 
@@ -2539,7 +2509,9 @@ export function useAppData() {
       });
     }
   });
-  const fatturatoDaPratiche = praticheFatturazione.filter(p => p.statoFatturazione !== 'Annullato').reduce((sum, p) => sum + (Number(p.importo) || 0), 0);
+  const fatturatoDaPratiche = praticheFatturazione
+    .filter(p => p.statoFatturazione !== 'Annullato' && isPraticaFromBillingStart(p))
+    .reduce((sum, p) => sum + (Number(p.importo) || 0), 0);
   const fatturatoDaPreventiviApprovati = preventivi
     .filter(p => p.stato === 'Approvato')
     .reduce((sum, p) => sum + (Number(p.totale) || 0), 0);
@@ -2560,8 +2532,8 @@ export function useAppData() {
 
   const campioniInLavorazioneCount = accettazioni.filter(a => a.analisiStato === 'In Attesa' || a.analisiStato === 'In Corso').length;
   const preventiviInAttesaCount = preventivi.filter(p => p.stato === 'In Approvazione').length;
-  const praticheDaFatturareCount = praticheFatturazione.filter(p => p.statoFatturazione === 'Da fatturare').length;
-  const praticheDaIncassareCount = praticheFatturazione.filter(p => p.statoFatturazione === 'Fatturato' && !p.pagato).length;
+  const praticheDaFatturareCount = praticheFatturazione.filter(p => p.statoFatturazione === 'Da fatturare' && isPraticaFromBillingStart(p)).length;
+  const praticheDaIncassareCount = praticheFatturazione.filter(p => p.statoFatturazione === 'Fatturato' && !p.pagato && isPraticaFromBillingStart(p)).length;
   const revisioniInBozzaCount = accettazioni.filter(a => a.statoRevisione === 'In Bozza').length;
   const revisioniTotaliCount = accettazioni.filter(a => (a.revisioneCorrente !== undefined && a.revisioneCorrente > 0) || (a.storicoRevisioni && a.storicoRevisioni.length > 0)).length;
 

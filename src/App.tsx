@@ -1065,7 +1065,7 @@ export default function App() {
       )}
 
       {/* MAIN VIEWPORT PORT */}
-      <main className="flex-1 max-w-7xl mx-auto w-full p-4 sm:p-6 lg:p-8 overflow-y-auto print:p-0 print:overflow-visible print:max-w-none">
+      <main className={`flex-1 mx-auto w-full p-4 sm:p-6 lg:p-8 overflow-y-auto print:p-0 print:overflow-visible print:max-w-none ${activeTab === 'fatturazione' ? 'max-w-none lg:px-6' : 'max-w-7xl'}`}>
 
         {/* AVVISO AUTOMATICO BACKUP DEL FINE SETTIMANA (Venerdì–Domenica) */}
         {weekendBackupStatus.shouldShowAlert && !dismissedWeekendBackupAlert && hasAccessTo('backupDrive') && (
@@ -2149,6 +2149,8 @@ export default function App() {
               onClearInitialSearchQuery={() => setPendingFatturazioneQuery(null)}
               onGoToClient={handleGoToClient}
               onGoToAccettazione={handleGoToAccettazione}
+              userRole={userRole}
+              actualRole={actualRole}
             />
           )}
           {/* H) CHOSEN TAB: GESTIONE OPERATORI */}

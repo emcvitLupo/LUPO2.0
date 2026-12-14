@@ -116,6 +116,7 @@ export interface Preventivo {
   nascondiPrezziSingoli?: boolean;
   isTotaleManualeForfait?: boolean;
   totaleManualeForfait?: number;
+  forfaitPerGruppo?: Record<string, number>; // Forfait manuale (€ imponibile netto) per singola categoria merceologica / matrice
   note?: string;
   notaQualitaPersonalizzata?: string;
   statoHistory?: Array<{

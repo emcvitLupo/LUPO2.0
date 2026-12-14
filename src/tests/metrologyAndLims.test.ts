@@ -52,8 +52,22 @@ import {
 import {
   computeMultiPackageTotals,
   computePackageVatBreakdown,
-  computeVatBreakdownFromGross
+  computeVatBreakdownFromGross,
+  resolveQuoteItemCategory,
+  groupQuoteItemsByCategory,
+  computeQuoteCategoryTotals,
+  extractQuoteMatrixBuckets,
+  detectSelectedQuoteMatrix,
+  computeSelectedSampleTotalFromQuote
 } from '../utils/preventiviPacchettiTotals';
+import {
+  FATTURAZIONE_START_DATE,
+  normalizeDateToIso,
+  isDateFromBillingStart,
+  isPraticaFromBillingStart,
+  getDefaultBillingInvoiceDate,
+  isFatturazioneAdmin
+} from '../utils/fatturazioneHelpers';
 import {
   calculateMicrobiologiaDiluizioni,
   roundIso7218TwoSigFigs,
@@ -875,4 +889,158 @@ test('19. Preventivi multi-pacchetto: Imponibile Netto, IVA (22%) e TOTALE CON I
 
   const directVat = computeVatBreakdownFromGross(270, 0);
   assert.equal(directVat.totaleConIva, 329.4);
+});
+
+test('20. Preventivi multi-categoria/matrice: raggruppamento automatico (Tamponi, Acqua di Rete) e forfait per categoria', () => {
+  assert.equal(resolveQuoteItemCategory('', 'Tamponi'), 'Tamponi');
+  assert.equal(resolveQuoteItemCategory('  Acqua Pozzo Nord ', 'Acqua di Rete'), 'Acqua Pozzo Nord');
+  assert.equal(resolveQuoteItemCategory('', ''), 'Generale');
+
+  const proveList = [
+    { provaId: 'p1', quantita: 2, prezzoApplicato: 50, gruppo: '' },       // Tamponi (100)
+    { provaId: 'p2', quantita: 1, prezzoApplicato: 80, gruppo: '' },       // Tamponi (80) -> tot listino 180
+    { provaId: 'p3', quantita: 2, prezzoApplicato: 100, gruppo: '' },      // Acqua di Rete (200)
+    { provaId: 'p4', quantita: 1, prezzoApplicato: 40, opzionale: true, gruppo: '' } // Acqua di Rete opzionale (40)
+  ];
+  const catByProva: Record<string, string> = {
+    p1: 'Tamponi',
+    p2: 'Tamponi',
+    p3: 'Acqua di Rete',
+    p4: 'Acqua di Rete'
+  };
+
+  const groups = groupQuoteItemsByCategory(
+    proveList,
+    [],
+    (item) => catByProva[item.provaId],
+    () => undefined
+  );
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].key, 'Tamponi');
+  assert.equal(groups[0].prove.length, 2);
+  assert.equal(groups[1].key, 'Acqua di Rete');
+  assert.equal(groups[1].prove.length, 2);
+
+  // Caso 1: forfait su entrambe le categorie (Tamponi 150 €, Acqua di Rete 220 €)
+  const bothForfait = computeQuoteCategoryTotals({
+    groups,
+    discountPercent: 10,
+    forfaitPerGruppo: { Tamponi: 150, 'Acqua di Rete': 220 }
+  });
+  assert.equal(bothForfait.hasMultipleCategories, true);
+  assert.equal(bothForfait.hasAnyGroupForfait, true);
+  assert.equal(bothForfait.allIncludedGroupsForfait, true);
+  assert.equal(bothForfait.perGroup['Tamponi'].calcolatoLordo, 180);
+  assert.equal(bothForfait.perGroup['Tamponi'].imponibileNetto, 150);
+  assert.equal(bothForfait.perGroup['Tamponi'].iva, 33);
+  assert.equal(bothForfait.perGroup['Tamponi'].totaleConIva, 183);
+  assert.equal(bothForfait.perGroup['Acqua di Rete'].imponibileNetto, 220);
+  assert.equal(bothForfait.perGroup['Acqua di Rete'].opzionaleLordo, 40);
+  assert.equal(bothForfait.scontoTotaleApplicato, 0);
+  assert.equal(bothForfait.totale.imponibileNetto, 370);
+  assert.equal(bothForfait.totale.iva, 81.4);
+  assert.equal(bothForfait.totale.totaleConIva, 451.4);
+
+  // Caso 2: misto (Tamponi a forfait 150 €, Acqua di Rete a listino 200 € con sconto 10% -> 180 €)
+  const mixed = computeQuoteCategoryTotals({
+    groups,
+    discountPercent: 10,
+    forfaitPerGruppo: { Tamponi: 150 }
+  });
+  assert.equal(mixed.hasAnyGroupForfait, true);
+  assert.equal(mixed.allIncludedGroupsForfait, false);
+  assert.equal(mixed.scontoTotaleApplicato, 20);
+  assert.equal(mixed.totale.imponibileNetto, 330);
+  assert.equal(mixed.totale.iva, 72.6);
+  assert.equal(mixed.totale.totaleConIva, 402.6);
+
+  // Caso 3: forfait globale unico (300 €) prevale sui forfait per categoria
+  const globalOverride = computeQuoteCategoryTotals({
+    groups,
+    discountPercent: 10,
+    isTotaleManualeForfait: true,
+    totaleManualeForfait: 300,
+    forfaitPerGruppo: { Tamponi: 150, 'Acqua di Rete': 220 }
+  });
+  assert.equal(globalOverride.hasAnyGroupForfait, false);
+  assert.equal(globalOverride.totale.imponibileNetto, 300);
+  assert.equal(globalOverride.totale.iva, 66);
+  assert.equal(globalOverride.totale.totaleConIva, 366);
+});
+
+test('21. Accettazione da Preventivo multi-categoria: selezione matrice -> prove collegate e calcolo importo con forfait per matrice', () => {
+  const proveCatalog = [
+    { id: 't1', categoriaMerceologica: 'Tamponi' },
+    { id: 't2', categoriaMerceologica: 'Tamponi' },
+    { id: 'a1', categoriaMerceologica: 'Acqua di Rete' },
+    { id: 'a2', categoriaMerceologica: 'Acqua di Rete' },
+    { id: 'a3', categoriaMerceologica: 'Acqua di Rete' }
+  ];
+  const pacchettiCatalog = [
+    { id: 'pk-acqua', categoriaMerceologica: 'Acqua di Rete', proveIds: ['a1', 'a2'] }
+  ];
+  const quote = {
+    totale: 370,
+    forfaitPerGruppo: { Tamponi: 150, 'Acqua di Rete': 220 },
+    proveSelezionate: [
+      { provaId: 't1', quantita: 1, prezzoApplicato: 90 },
+      { provaId: 't2', quantita: 1, prezzoApplicato: 95 },
+      { provaId: 'a3', quantita: 1, prezzoApplicato: 60, opzionale: true }
+    ],
+    pacchettiSelezionati: [
+      { pacchettoId: 'pk-acqua', quantita: 1, prezzoApplicato: 250 }
+    ]
+  };
+
+  const extraction = extractQuoteMatrixBuckets(quote, proveCatalog, pacchettiCatalog);
+  assert.equal(extraction.hasMultipleMatrices, true);
+  assert.equal(extraction.buckets.length, 2);
+  assert.deepEqual(extraction.buckets[0].key, 'Tamponi');
+  assert.deepEqual(extraction.buckets[0].nonOptionalProvaIds, ['t1', 't2']);
+  assert.equal(extraction.buckets[0].forfaitImporto, 150);
+  assert.deepEqual(extraction.buckets[1].key, 'Acqua di Rete');
+  assert.deepEqual(extraction.buckets[1].nonOptionalProvaIds, ['a1', 'a2']);
+  assert.deepEqual(extraction.buckets[1].allProvaIds, ['a3', 'a1', 'a2']);
+  assert.equal(extraction.buckets[1].forfaitImporto, 220);
+
+  // Rilevamento selezione attiva
+  assert.equal(detectSelectedQuoteMatrix(['t1', 't2', 'a1', 'a2'], extraction), 'ALL');
+  assert.equal(detectSelectedQuoteMatrix(['t1', 't2'], extraction), 'Tamponi');
+  assert.equal(detectSelectedQuoteMatrix(['a1', 'a2'], extraction), 'Acqua di Rete');
+  assert.equal(detectSelectedQuoteMatrix(['t1'], extraction), 'CUSTOM');
+
+  // Calcolo importo campione in base alla matrice scelta
+  assert.equal(computeSelectedSampleTotalFromQuote(quote, ['t1', 't2', 'a1', 'a2'], proveCatalog, pacchettiCatalog), 370);
+  assert.equal(computeSelectedSampleTotalFromQuote(quote, ['t1', 't2'], proveCatalog, pacchettiCatalog, 'Tamponi'), 150);
+  assert.equal(computeSelectedSampleTotalFromQuote(quote, ['a1', 'a2'], proveCatalog, pacchettiCatalog, 'Acqua di Rete'), 220);
+  // Selezione manuale parziale di 1 sola prova di Tamponi (non l'intero forfait): somma listino
+  assert.equal(computeSelectedSampleTotalFromQuote(quote, ['t1'], proveCatalog, pacchettiCatalog, 'Tamponi'), 90);
+});
+
+test('22. Fatturazione: decorrenza dal 01/01/2027, data fattura predefinita e permessi Amministratore per eliminazione', () => {
+  assert.equal(FATTURAZIONE_START_DATE, '2027-01-01');
+  assert.equal(normalizeDateToIso('01/01/2027'), '2027-01-01');
+  assert.equal(normalizeDateToIso('2026-12-31T14:20:00Z'), '2026-12-31');
+
+  // Decorrenza 1° gennaio 2027
+  assert.equal(isDateFromBillingStart('2026-12-31'), false);
+  assert.equal(isDateFromBillingStart('31/12/2026'), false);
+  assert.equal(isDateFromBillingStart('2027-01-01'), true);
+  assert.equal(isDateFromBillingStart('01/01/2027'), true);
+  assert.equal(isDateFromBillingStart('2027-03-15'), true);
+
+  assert.equal(isPraticaFromBillingStart({ dataAccettazione: '2026-12-14', dataFattura: '' }), false);
+  assert.equal(isPraticaFromBillingStart({ dataAccettazione: '2026-12-20', dataFattura: '2027-01-05' }), true);
+  assert.equal(isPraticaFromBillingStart({ dataAccettazione: '2027-01-01', dataFattura: '' }), true);
+
+  // Data predefinita fattura prima e dopo il 2027
+  assert.equal(getDefaultBillingInvoiceDate(new Date(2026, 11, 14)), '2027-01-01');
+  assert.equal(getDefaultBillingInvoiceDate(new Date(2027, 0, 18)), '2027-01-18');
+
+  // Permessi Amministratore per cancellazione definitiva fattura
+  assert.equal(isFatturazioneAdmin('admin', 'ADMIN'), true);
+  assert.equal(isFatturazioneAdmin('admin', null), true);
+  assert.equal(isFatturazioneAdmin('admin', 'AM'), false);
+  assert.equal(isFatturazioneAdmin('utente', 'UTENTE'), false);
+  assert.equal(isFatturazioneAdmin(null, null), true);
 });

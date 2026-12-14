@@ -7,6 +7,8 @@ import {
   computeMultiPackageTotals,
   computePackageVatBreakdown,
   computeVatBreakdownFromGross,
+  computeQuoteCategoryTotals,
+  groupQuoteItemsByCategory,
   formatEuroIt,
 } from '../utils/preventiviPacchettiTotals';
 import { Plus, Search, FileText, CheckCircle2, XCircle, Clock, ShoppingBag, Trash2, Tag, Calendar, ChevronRight, Calculator, Download, Pencil, Eye, EyeOff, ChevronUp, ChevronDown, Printer, X, Settings, FolderPlus, Check, ArrowLeft, Copy, TestTubeDiagonal, BadgeEuro, ExternalLink } from 'lucide-react';
@@ -323,6 +325,7 @@ export function PreventiviSection({
   const [nascondiPrezziSingoli, setNascondiPrezziSingoli] = useState<boolean>(false);
   const [isTotaleManualeForfait, setIsTotaleManualeForfait] = useState<boolean>(false);
   const [totaleManualeForfait, setTotaleManualeForfait] = useState<number | string>('');
+  const [forfaitPerGruppo, setForfaitPerGruppo] = useState<Record<string, { enabled: boolean; value: number | string }>>({});
   const [expandedQuoteId, setExpandedQuoteId] = useState<string | null>(null);
   const [printPreviewQuote, setPrintPreviewQuote] = useState<Preventivo | null>(null);
   const [showReportPreviewModal, setShowReportPreviewModal] = useState<boolean>(false);
@@ -1140,6 +1143,15 @@ export function PreventiviSection({
     setNascondiPrezziSingoli(prev.nascondiPrezziSingoli || false);
     setIsTotaleManualeForfait(prev.isTotaleManualeForfait || false);
     setTotaleManualeForfait(prev.totaleManualeForfait !== undefined ? prev.totaleManualeForfait : '');
+    const loadedGroupForfaits: Record<string, { enabled: boolean; value: number | string }> = {};
+    if (prev.forfaitPerGruppo && typeof prev.forfaitPerGruppo === 'object') {
+      Object.entries(prev.forfaitPerGruppo).forEach(([grpKey, grpVal]) => {
+        if (grpKey && typeof grpVal === 'number' && Number.isFinite(grpVal) && grpVal >= 0) {
+          loadedGroupForfaits[grpKey] = { enabled: true, value: grpVal };
+        }
+      });
+    }
+    setForfaitPerGruppo(loadedGroupForfaits);
     setQuoteCategoryFilter('Tutte');
 
     // Populate custom title, privacy and contract properties
@@ -1376,6 +1388,7 @@ export function PreventiviSection({
     if (typeof d.nascondiPrezziSingoli === 'boolean') setNascondiPrezziSingoli(d.nascondiPrezziSingoli);
     if (typeof d.isTotaleManualeForfait === 'boolean') setIsTotaleManualeForfait(d.isTotaleManualeForfait);
     if (d.totaleManualeForfait !== undefined) setTotaleManualeForfait(d.totaleManualeForfait);
+    if (d.forfaitPerGruppo && typeof d.forfaitPerGruppo === 'object') setForfaitPerGruppo(d.forfaitPerGruppo);
     if (typeof d.quoteNotes === 'string') setQuoteNotes(d.quoteNotes);
     if (typeof d.quoteQualityNote === 'string') setQuoteQualityNote(d.quoteQualityNote);
     if (typeof d.quoteOggetto === 'string') setQuoteOggetto(d.quoteOggetto);
@@ -1408,6 +1421,7 @@ export function PreventiviSection({
         nascondiPrezziSingoli,
         isTotaleManualeForfait,
         totaleManualeForfait,
+        forfaitPerGruppo,
         quoteNotes,
         quoteQualityNote,
         quoteOggetto,
@@ -1442,6 +1456,7 @@ export function PreventiviSection({
     nascondiPrezziSingoli,
     isTotaleManualeForfait,
     totaleManualeForfait,
+    forfaitPerGruppo,
     quoteNotes,
     quoteQualityNote,
     quoteOggetto
@@ -1478,6 +1493,7 @@ export function PreventiviSection({
     setNascondiPrezziSingoli(false);
     setIsTotaleManualeForfait(false);
     setTotaleManualeForfait('');
+    setForfaitPerGruppo({});
     setQuoteNotes('');
     setQuoteQualityNote('');
 
@@ -1552,30 +1568,66 @@ const calcolaImponibileQuote = () => {
     return totProve + totPacks;
   };
 
+  // Estrae la mappa pulita dei forfait per categoria/matrice attivi sulle categorie presenti nel carrello
+  const getActiveForfaitPerGruppoMap = (): Record<string, number> => {
+    if (isTotaleManualeForfait) return {};
+    const cartGroups = groupQuoteItemsByCategory(
+      selectedQuoteProve,
+      selectedQuotePacchetti,
+      (item) => getProvaInfo(item.provaId)?.categoriaMerceologica,
+      (item) => getPacchettoInfo(item.pacchettoId)?.categoriaMerceologica
+    );
+    const activeKeys = new Set(cartGroups.map((g) => g.key));
+    const map: Record<string, number> = {};
+    Object.entries(forfaitPerGruppo).forEach(([key, entry]) => {
+      if (!activeKeys.has(key) || !entry?.enabled) return;
+      if (entry.value === '' || entry.value === undefined || entry.value === null) return;
+      const parsed = Number(entry.value);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        map[key] = parsed;
+      }
+    });
+    return map;
+  };
+
+  const getCartCategoryGroups = () =>
+    groupQuoteItemsByCategory(
+      selectedQuoteProve,
+      selectedQuotePacchetti,
+      (item) => getProvaInfo(item.provaId)?.categoriaMerceologica,
+      (item) => getPacchettoInfo(item.pacchettoId)?.categoriaMerceologica
+    );
+
+  const getCartCategoryTotalsSummary = () => {
+    const groups = getCartCategoryGroups();
+    return computeQuoteCategoryTotals({
+      groups,
+      discountPercent: quoteDiscount || 0,
+      isTotaleManualeForfait,
+      totaleManualeForfait,
+      forfaitPerGruppo: getActiveForfaitPerGruppoMap(),
+    });
+  };
+
   const calcolaTotalePreventivo = () => {
-    if (isTotaleManualeForfait) {
-      return Math.max(0, Number(totaleManualeForfait) || 0);
-    }
-    const imp = calcolaImponibileQuote();
-    const sc = (imp * (quoteDiscount || 0)) / 100;
-    return Math.max(0, imp - sc);
+    return getCartCategoryTotalsSummary().totale.imponibileNetto;
   };
 
 
 const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
-  const groupsMap = new Map();
-  const getGroup = (g) => {
-    const key = g || 'Generale';
-    if (!groupsMap.has(key)) groupsMap.set(key, { prove: [], pacchetti: [] });
-    return groupsMap.get(key);
-  };
-  prev.proveSelezionate?.forEach(p => getGroup(p.gruppo).prove.push(p));
-  prev.pacchettiSelezionati?.forEach(p => getGroup(p.gruppo).pacchetti.push(p));
+  const categoryGroups = groupQuoteItemsByCategory(
+    prev.proveSelezionate || [],
+    prev.pacchettiSelezionati || [],
+    (p: any) => getProvaInfo(p.provaId)?.categoriaMerceologica,
+    (pk: any) => getPacchettoInfo(pk.pacchettoId)?.categoriaMerceologica
+  );
 
-  const sortedKeys = Array.from(groupsMap.keys()).sort((a,b) => {
-    if (a === 'Generale') return -1;
-    if (b === 'Generale') return 1;
-    return a.localeCompare(b);
+  const categoryTotalsSummary = computeQuoteCategoryTotals({
+    groups: categoryGroups,
+    discountPercent: prev.scontoPercentuale || 0,
+    isTotaleManualeForfait: Boolean(prev.isTotaleManualeForfait),
+    totaleManualeForfait: prev.totaleManualeForfait,
+    forfaitPerGruppo: prev.forfaitPerGruppo || {},
   });
 
   // Calcola la lista di tutti i laboratori esterni coinvolti nel preventivo (supportando gli override a livello di riga)
@@ -1604,32 +1656,35 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
   return (
     <>
-      {sortedKeys.map(gruppo => {
-    const { prove: grpProve, pacchetti: grpPack } = groupsMap.get(gruppo);
-    
-    // Calcolo subtotali per il gruppo
-    const grpSubtotal = [
-      ...grpProve.filter(p => !p.opzionale),
-      ...grpPack.filter(p => !p.opzionale)
-    ].reduce((sum, item) => sum + (item.quantita * item.prezzoApplicato), 0);
-
-    const grpSubtotalOpzionale = [
-      ...grpProve.filter(p => p.opzionale),
-      ...grpPack.filter(p => p.opzionale)
-    ].reduce((sum, item) => sum + (item.quantita * item.prezzoApplicato), 0);
-
-    const grpDiscount = prev.scontoPercentuale || 0;
-    const grpSubtotalScontato = grpSubtotal * (1 - grpDiscount / 100);
+      {categoryGroups.map(groupObj => {
+    const gruppo = groupObj.key;
+    const grpProve = groupObj.prove;
+    const grpPack = groupObj.pacchetti;
+    const grpSummary = categoryTotalsSummary.perGroup[gruppo];
+    const grpSubtotal = grpSummary?.calcolatoLordo || 0;
+    const grpSubtotalOpzionale = grpSummary?.opzionaleLordo || 0;
+    const grpHasForfait = Boolean(grpSummary?.hasForfait);
+    const grpDiscount = grpHasForfait ? 0 : (prev.scontoPercentuale || 0);
+    const grpSubtotalScontato = grpSummary?.imponibileNetto || 0;
 
     return (
       <React.Fragment key={gruppo}>
-        {(gruppo !== 'Generale' || sortedKeys.length > 1) && (
+        {(gruppo !== 'Generale' || categoryGroups.length > 1) && (
           <tr className="bg-slate-100/90 border-y-2 border-slate-300 font-bold print:bg-slate-100/90">
             <td colSpan={isPriceHidden ? 4 : 5} className="py-2 px-3 font-extrabold text-slate-900 text-[11px] uppercase tracking-wider">
-              <span className="text-slate-500 font-bold">{isPrint ? 'Matrice / Campione: ' : 'Matrice / Campione: '}</span>
-              <span className="text-blue-800 font-black ml-1 bg-blue-50 px-2 py-0.5 rounded border border-blue-100 print:bg-transparent print:border-none print:p-0">
-                {gruppo === 'Generale' ? 'Generale / Altre Prove' : gruppo}
-              </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-slate-500 font-bold">{isPrint ? 'Matrice / Categoria: ' : 'Matrice / Categoria: '}</span>
+                  <span className="text-blue-800 font-black ml-1 bg-blue-50 px-2 py-0.5 rounded border border-blue-100 print:bg-transparent print:border-none print:p-0">
+                    {gruppo === 'Generale' ? 'Generale / Altre Prove' : gruppo}
+                  </span>
+                </div>
+                {grpHasForfait && (
+                  <span className="px-2 py-0.5 text-[9px] font-black bg-amber-100 text-amber-800 border border-amber-300 rounded uppercase tracking-wider">
+                    A Forfait
+                  </span>
+                )}
+              </div>
             </td>
           </tr>
         )}
@@ -1772,7 +1827,34 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
             </React.Fragment>
           );
         })}
-        {!isPriceHidden && (
+        {grpHasForfait && grpSummary ? (
+          <tr className="bg-amber-50/85 border-t border-b-2 border-amber-300 print:bg-amber-50/60 avoid-break">
+            <td colSpan={isPriceHidden ? 4 : 5} className="py-2 px-3">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[10px]">
+                <span className="font-black uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
+                  <span>Totale a Forfait {gruppo === 'Generale' ? 'Generale / Altre Prove' : gruppo}</span>
+                  <span className="px-1.5 py-0.5 text-[8.5px] font-extrabold bg-amber-100 text-amber-800 border border-amber-300 rounded uppercase">
+                    A Forfait
+                  </span>
+                </span>
+                <div className="flex flex-wrap items-center gap-x-3.5 gap-y-0.5 font-mono">
+                  <span className="text-slate-800">
+                    <span className="font-sans text-[9.5px] font-semibold text-amber-900 mr-1">Imponibile Netto:</span>
+                    <strong className="font-black text-slate-950">{formatEuroIt(grpSummary.imponibileNetto)}</strong>
+                  </span>
+                  <span className="text-slate-700">
+                    <span className="font-sans text-[9.5px] font-semibold text-amber-900 mr-1">IVA (22%):</span>
+                    <strong className="font-bold text-slate-900">{formatEuroIt(grpSummary.iva)}</strong>
+                  </span>
+                  <span className="text-amber-950 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded">
+                    <span className="font-sans text-[9.5px] font-extrabold uppercase mr-1">TOTALE CON IVA:</span>
+                    <strong className="font-black">{formatEuroIt(grpSummary.totaleConIva)}</strong>
+                  </span>
+                </div>
+              </div>
+            </td>
+          </tr>
+        ) : !isPriceHidden && (
           <tr className="bg-slate-50/80 border-t border-b border-slate-300">
             <td colSpan={3} className="py-2 px-3 text-right text-slate-600 uppercase tracking-wider text-[10px] font-black">
               Totale parziale {gruppo === 'Generale' ? 'Generale / Altre Prove' : gruppo}:
@@ -1993,6 +2075,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
     }
 
     const totalCalculated = calcolaTotalePreventivo();
+    const activeGroupForfaitsMap = getActiveForfaitPerGruppoMap();
+    const forfaitPerGruppoToSave = Object.keys(activeGroupForfaitsMap).length > 0 ? activeGroupForfaitsMap : undefined;
     const profObj = clients.find(c => c.id === professionistaId);
     const cliFinObj = clients.find(c => c.id === clienteFinaleId);
 
@@ -2023,6 +2107,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
         nascondiPrezziSingoli: nascondiPrezziSingoli,
         isTotaleManualeForfait: isTotaleManualeForfait,
         totaleManualeForfait: isTotaleManualeForfait ? (Number(totaleManualeForfait) || 0) : undefined,
+        forfaitPerGruppo: forfaitPerGruppoToSave,
         note: quoteNotes.trim() || undefined,
         notaQualitaPersonalizzata: quoteQualityNote.trim() || undefined,
         validitaOfferta: quoteValidita,
@@ -2071,6 +2156,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
         nascondiPrezziSingoli: nascondiPrezziSingoli,
         isTotaleManualeForfait: isTotaleManualeForfait,
         totaleManualeForfait: isTotaleManualeForfait ? (Number(totaleManualeForfait) || 0) : undefined,
+        forfaitPerGruppo: forfaitPerGruppoToSave,
         note: quoteNotes.trim() || undefined,
         notaQualitaPersonalizzata: quoteQualityNote.trim() || undefined,
         validitaOfferta: quoteValidita,
@@ -2129,6 +2215,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
         nascondiPrezziSingoli: nascondiPrezziSingoli,
         isTotaleManualeForfait: isTotaleManualeForfait,
         totaleManualeForfait: isTotaleManualeForfait ? (Number(totaleManualeForfait) || 0) : undefined,
+        forfaitPerGruppo: forfaitPerGruppoToSave,
         note: quoteNotes.trim() || undefined,
         notaQualitaPersonalizzata: quoteQualityNote.trim() || undefined,
         validitaOfferta: quoteValidita,
@@ -2176,6 +2263,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
     setNascondiPrezziSingoli(false);
     setIsTotaleManualeForfait(false);
     setTotaleManualeForfait('');
+    setForfaitPerGruppo({});
     setQuoteCategoryFilter('Tutte');
     setSelectedQuoteProve([]);
     setSelectedQuotePacchetti([]);
@@ -2635,10 +2723,40 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
       ]);
     }
 
+    const csvGroups = groupQuoteItemsByCategory(
+      prev.proveSelezionate || [],
+      prev.pacchettiSelezionati || [],
+      (p) => getProvaInfo(p.provaId)?.categoriaMerceologica,
+      (pk) => getPacchettoInfo(pk.pacchettoId)?.categoriaMerceologica
+    );
+    const csvCatSummary = computeQuoteCategoryTotals({
+      groups: csvGroups,
+      discountPercent: prev.scontoPercentuale || 0,
+      isTotaleManualeForfait: Boolean(prev.isTotaleManualeForfait),
+      totaleManualeForfait: prev.totaleManualeForfait,
+      forfaitPerGruppo: prev.forfaitPerGruppo || {},
+    });
+
+    if (csvCatSummary.hasAnyGroupForfait) {
+      rows.push([]);
+      csvGroups.forEach((grp) => {
+        const gs = csvCatSummary.perGroup[grp.key];
+        if (!gs?.hasForfait) return;
+        rows.push([
+          `FORFAIT CATEGORIA / MATRICE: ${grp.key}`,
+          '', '', '', '',
+          `Imponibile Netto: ${gs.imponibileNetto.toFixed(2)} | IVA (22%): ${gs.iva.toFixed(2)} | TOTALE CON IVA: ${gs.totaleConIva.toFixed(2)}`,
+          '', '',
+          gs.iva.toFixed(2),
+          gs.imponibileNetto.toFixed(2)
+        ]);
+      });
+    }
+
     // Riga per il totale
     rows.push([]);
-    if (prev.scontoPercentuale && prev.scontoPercentuale > 0) {
-      const imponibile = prev.totale / (1 - prev.scontoPercentuale / 100);
+    if (csvCatSummary.scontoTotaleApplicato > 0 && prev.scontoPercentuale && prev.scontoPercentuale > 0) {
+      const imponibileLordoCsv = prev.totale + csvCatSummary.scontoTotaleApplicato;
       rows.push([
         'IMPONIBILE LORDO',
         '',
@@ -2649,7 +2767,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
         '',
         '',
         '',
-        imponibile.toFixed(2)
+        imponibileLordoCsv.toFixed(2)
       ]);
       rows.push([
         `SCONTO APPLICATO (${prev.scontoPercentuale}%)`,
@@ -2661,7 +2779,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
         '',
         '',
         '',
-        `-${(imponibile - prev.totale).toFixed(2)}`
+        `-${csvCatSummary.scontoTotaleApplicato.toFixed(2)}`
       ]);
     }
     const csvQuoteVat = computeVatBreakdownFromGross(prev.totale, 0);
@@ -2984,26 +3102,45 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                 </div>
 
                 {/* SEZIONE TOTALI PREVENTIVATI */}
+                {(() => {
+                  const standaloneGroups = groupQuoteItemsByCategory(
+                    prev.proveSelezionate || [],
+                    prev.pacchettiSelezionati || [],
+                    (p) => getProvaInfo(p.provaId)?.categoriaMerceologica,
+                    (pk) => getPacchettoInfo(pk.pacchettoId)?.categoriaMerceologica
+                  );
+                  const standaloneCatSummary = computeQuoteCategoryTotals({
+                    groups: standaloneGroups,
+                    discountPercent: prev.scontoPercentuale || 0,
+                    isTotaleManualeForfait: Boolean(prev.isTotaleManualeForfait),
+                    totaleManualeForfait: prev.totaleManualeForfait,
+                    forfaitPerGruppo: prev.forfaitPerGruppo || {},
+                  });
+                  return (
                 <div className="flex justify-end pt-2">
                   <div className="w-full sm:w-72 bg-slate-50/60 border border-slate-200 p-4 rounded-2xl space-y-2">
-                    {prev.scontoPercentuale ? (
+                    {standaloneCatSummary.scontoTotaleApplicato > 0 && prev.scontoPercentuale ? (
                       <>
                         <div className="flex justify-between text-xs text-slate-500">
                           <span>Imponibile Lordo:</span>
-                          <span className="font-mono">€{(prev.totale / (1 - prev.scontoPercentuale / 100)).toFixed(2)}</span>
+                          <span className="font-mono">€{(prev.totale + standaloneCatSummary.scontoTotaleApplicato).toFixed(2)}</span>
                         </div>
                         <div className="flex justify-between text-xs text-rose-600 font-semibold bg-rose-50/80 px-1.5 py-0.5 rounded border border-rose-100">
                           <span>Sconto ({prev.scontoPercentuale}%):</span>
-                          <span className="font-mono">-€{((prev.totale / (1 - prev.scontoPercentuale / 100)) - prev.totale).toFixed(2)}</span>
+                          <span className="font-mono">-€{standaloneCatSummary.scontoTotaleApplicato.toFixed(2)}</span>
                         </div>
                       </>
                     ) : null}
                     <div className="flex justify-between text-xs text-slate-700 font-bold">
-                      <span className="flex items-center gap-1.5">
+                      <span className="flex items-center gap-1.5 flex-wrap">
                         Imponibile Netto:
-                        {prev.isTotaleManualeForfait && (
+                        {prev.isTotaleManualeForfait ? (
                           <span className="px-1.5 py-0.5 text-[8px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">A Forfait</span>
-                        )}
+                        ) : standaloneCatSummary.hasAnyGroupForfait ? (
+                          <span className="px-1.5 py-0.5 text-[8px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">
+                            {standaloneCatSummary.allIncludedGroupsForfait ? 'A Forfait' : 'Forfait Categorie'}
+                          </span>
+                        ) : null}
                       </span>
                       <span className="font-mono">€{taxableAmount.toFixed(2)}</span>
                     </div>
@@ -3023,6 +3160,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     </div>
                   </div>
                 </div>
+                  );
+                })()}
 
                 {/* TERMINI ED AREA FIRME (ORGANIZZAZIONE COMPLETA ED ELEGANTE) */}
                 <div className="pt-4 border-t border-slate-200 text-xs text-slate-800 space-y-3 avoid-break">
@@ -4857,15 +4996,65 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     Riepilogo Costi Calcolati
                   </h5>
 
-                  {/* Lista carrello prove */}
+                  {/* Lista carrello prove e pacchetti raggruppati per Categoria Merceologica / Matrice */}
                   {selectedQuoteProve.length === 0 && selectedQuotePacchetti.length === 0 ? (
                     <div className="text-center py-16 text-slate-400 text-xs flex-1 flex items-center justify-center">
                       Nessun servizio selezionato. Fai click sulle prove o sui pacchetti a sinistra per popolare il preventivo.
                     </div>
-                  ) : (
+                  ) : (() => {
+                    const cartGroups = getCartCategoryGroups();
+                    const cartCatTotals = getCartCategoryTotalsSummary();
+                    const hasMultipleCartPacks = selectedQuotePacchetti.length >= 2;
+                    const cartPackDiscount = isTotaleManualeForfait ? 0 : (quoteDiscount || 0);
+
+                    return (
                     <div className="space-y-3.5 flex-1 max-h-[65vh] lg:max-h-none overflow-y-auto pr-1">
-                    {/* Prove nel carrello */}
-                    {selectedQuoteProve.map(item => {
+                    {cartGroups.map((catGroup) => {
+                      const grpKey = catGroup.key;
+                      const grpDisplayName = grpKey === 'Generale' ? 'Generale / Altre Prove' : grpKey;
+                      const grpState = forfaitPerGruppo[grpKey];
+                      const isGrpForfaitEnabled = !isTotaleManualeForfait && Boolean(grpState?.enabled);
+                      const grpSummary = cartCatTotals.perGroup[grpKey];
+                      const grpItemsLabel = [
+                        catGroup.prove.length > 0 ? `${catGroup.prove.length} ${catGroup.prove.length === 1 ? 'prova' : 'prove'}` : '',
+                        catGroup.pacchetti.length > 0 ? `${catGroup.pacchetti.length} ${catGroup.pacchetti.length === 1 ? 'pacchetto' : 'pacchetti'}` : ''
+                      ].filter(Boolean).join(', ');
+
+                      return (
+                        <div
+                          key={grpKey}
+                          className={`rounded-xl border overflow-hidden shadow-2xs ${
+                            isGrpForfaitEnabled ? 'border-amber-300 bg-amber-50/20' : 'border-slate-200 bg-white/80'
+                          }`}
+                        >
+                          {/* Intestazione Categoria Merceologica / Matrice */}
+                          <div className={`px-3 py-2 border-b flex items-center justify-between gap-2 ${
+                            isGrpForfaitEnabled ? 'bg-amber-100/60 border-amber-200' : 'bg-slate-100/90 border-slate-200'
+                          }`}>
+                            <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
+                              <span className="text-[11px] font-black text-slate-800 uppercase tracking-wide truncate">
+                                🔬 {grpDisplayName}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded-full bg-white/90 border border-slate-200 text-[9.5px] font-bold text-slate-600 shrink-0">
+                                {grpItemsLabel}
+                              </span>
+                              {isGrpForfaitEnabled && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-900 border border-amber-300 text-[8.5px] font-black uppercase tracking-wider shrink-0">
+                                  A Forfait
+                                </span>
+                              )}
+                            </div>
+                            <span className={`font-mono font-black text-xs shrink-0 ${
+                              isGrpForfaitEnabled ? 'text-amber-900' : 'text-slate-700'
+                            }`}>
+                              {formatEuroIt(grpSummary?.imponibileNetto || 0)}
+                            </span>
+                          </div>
+
+                          {/* Prove e Pacchetti appartenenti a questa Categoria / Matrice */}
+                          <div className="p-2.5 space-y-2.5">
+                    {/* Prove nella categoria */}
+                    {catGroup.prove.map(item => {
                       const info = getProvaInfo(item.provaId);
                       return (
                         <div key={item.uniqueId} className={`p-2.5 rounded-lg border shadow-sm text-xs space-y-2 ${
@@ -4873,28 +5062,29 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                             ? 'bg-emerald-50/15 border-emerald-200 shadow-emerald-50/10' 
                             : 'bg-white border-slate-200'
                         }`}>
-                          <div className="flex justify-between font-bold text-slate-700">
-                            <span className="truncate max-w-[200px] flex items-center gap-1.5">
-                              <span>
-                                {info?.nome || 'Prova'}
-                                {info && !info.accreditataAccredia && (
-                                  <sup className="text-slate-700 font-black ml-0.5 text-[8.5px]" title="Prova NON accreditata da ACCREDIA">*</sup>
+                          <div className="flex justify-between items-start gap-2 font-bold text-slate-700">
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="leading-snug">
+                                  {info?.nome || 'Prova'}
+                                  {info && !info.accreditataAccredia && (
+                                    <sup className="text-slate-700 font-black ml-0.5 text-[8.5px]" title="Prova NON accreditata da ACCREDIA">*</sup>
+                                  )}
+                                </span>
+                                {info?.accreditataAccredia && (
+                                  <span className="px-1.5 py-0.5 bg-emerald-100/70 text-emerald-800 text-[8px] rounded font-black tracking-wider uppercase border border-emerald-300 shrink-0">
+                                    🛡️ Accredia
+                                  </span>
                                 )}
-                              </span>
-                              {info?.accreditataAccredia && (
-                                <span className="px-1.5 py-0.2 bg-emerald-100/70 text-emerald-800 text-[8px] rounded font-black tracking-wider uppercase border border-emerald-300">
-                                  🛡️ Accredia
-                                </span>
-                              )}
-                              {item.gruppo && (
-                                <span className="px-1.5 py-0.5 bg-blue-100/80 text-blue-800 text-[9px] rounded font-bold border border-blue-200">
-                                  {item.gruppo}
-                                </span>
-                              )}
-                            </span>
+                              </div>
+                              <div className="text-[10px] font-mono font-semibold text-slate-500 flex flex-wrap items-baseline gap-1">
+                                <span className="font-sans font-bold text-slate-400 uppercase text-[9px]">Metodo:</span>
+                                <span className="text-slate-600">{info?.metodoAnalitico || 'Non specificato'}</span>
+                              </div>
+                            </div>
                             <button
                               onClick={() => handleRemoveProvaFromQuote(item.uniqueId)}
-                              className="text-red-500 hover:text-red-700 font-bold"
+                              className="text-red-500 hover:text-red-700 font-bold shrink-0 px-1"
                             >
                               ×
                             </button>
@@ -5080,11 +5270,9 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       );
                     })}
 
-                    {/* Pacchetti nel carrello */}
-                    {selectedQuotePacchetti.map(item => {
+                    {/* Pacchetti nella categoria */}
+                    {catGroup.pacchetti.map(item => {
                       const info = getPacchettoInfo(item.pacchettoId);
-                      const hasMultipleCartPacks = selectedQuotePacchetti.length >= 2;
-                      const cartPackDiscount = isTotaleManualeForfait ? 0 : (quoteDiscount || 0);
                       const cartPkgVat = hasMultipleCartPacks
                         ? computePackageVatBreakdown(item, item.opzionale ? 0 : cartPackDiscount)
                         : null;
@@ -5094,15 +5282,31 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                             <div className="min-w-0 flex-1">
                               <span className="truncate flex items-center gap-1.5">
                                 {info?.nome || 'Pacchetto'}
-                                {item.gruppo && (
-                                  <span className="px-1.5 py-0.5 bg-blue-100/80 text-blue-800 text-[9px] rounded font-bold border border-blue-200">
-                                    {item.gruppo}
-                                  </span>
-                                )}
                               </span>
                               {info?.proveIds && info.proveIds.length > 0 && (
-                                <div className="text-[10px] font-medium text-purple-700 mt-0.5">
-                                  Include {info.proveIds.length} prove ({info.proveIds.map(pid => getProvaInfo(pid)?.nome).filter(Boolean).join(', ')})
+                                <div className="mt-1 space-y-0.5">
+                                  <div className="text-[9.5px] font-bold text-purple-700">
+                                    Include {info.proveIds.length} {info.proveIds.length === 1 ? 'prova' : 'prove'}:
+                                  </div>
+                                  <div className="pl-2 border-l-2 border-purple-200 space-y-0.5 text-[10px] font-medium text-slate-700">
+                                    {info.proveIds.map(pid => {
+                                      const pInfo = getProvaInfo(pid);
+                                      if (!pInfo) return null;
+                                      return (
+                                        <div key={pid} className="leading-snug flex flex-wrap items-baseline gap-x-1.5">
+                                          <span className="font-semibold text-purple-950">
+                                            • {pInfo.nome}
+                                            {!pInfo.accreditataAccredia && (
+                                              <sup className="text-slate-700 font-black ml-0.5 text-[8px]" title="Prova NON accreditata da ACCREDIA">*</sup>
+                                            )}
+                                          </span>
+                                          <span className="font-mono text-[9.5px] text-slate-500">
+                                            ({pInfo.metodoAnalitico || 'Metodo non specificato'})
+                                          </span>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
                                 </div>
                               )}
                             </div>
@@ -5176,8 +5380,97 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                         </div>
                       );
                     })}
+                          </div>
+
+                          {/* Forfait manuale dedicato alla singola Categoria Merceologica / Matrice */}
+                          <div className={`px-3 py-2 border-t text-[11px] space-y-2 ${
+                            isGrpForfaitEnabled
+                              ? 'bg-amber-50 border-amber-200'
+                              : 'bg-slate-50/80 border-slate-200/80'
+                          }`}>
+                            <div className="flex items-center justify-between gap-2">
+                              <label className={`flex items-center gap-1.5 font-bold cursor-pointer ${
+                                isTotaleManualeForfait ? 'text-slate-400 cursor-not-allowed' : 'text-slate-700'
+                              }`}>
+                                <input
+                                  type="checkbox"
+                                  disabled={isTotaleManualeForfait}
+                                  checked={isGrpForfaitEnabled}
+                                  onChange={(e) => {
+                                    const checked = e.target.checked;
+                                    setForfaitPerGruppo((prevMap) => ({
+                                      ...prevMap,
+                                      [grpKey]: {
+                                        enabled: checked,
+                                        value: checked
+                                          ? (prevMap[grpKey]?.value !== undefined && prevMap[grpKey]?.value !== ''
+                                              ? prevMap[grpKey].value
+                                              : (grpSummary?.calcolatoLordo ? grpSummary.calcolatoLordo.toFixed(2) : ''))
+                                          : ''
+                                      }
+                                    }));
+                                  }}
+                                  className="h-3.5 w-3.5 rounded border-slate-300 text-amber-500 focus:ring-amber-400 cursor-pointer disabled:opacity-40"
+                                />
+                                <span className="text-[10.5px]">
+                                  Forfait per <span className="text-amber-800 font-extrabold">{grpDisplayName}</span>
+                                </span>
+                              </label>
+                              {!isGrpForfaitEnabled && (
+                                <span className="text-[10px] font-mono text-slate-500">
+                                  Listino: <strong>{formatEuroIt(grpSummary?.calcolatoLordo || 0)}</strong>
+                                </span>
+                              )}
+                            </div>
+
+                            {isGrpForfaitEnabled && (
+                              <div className="space-y-1.5">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-extrabold text-amber-900 text-xs">€</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    placeholder={`es. ${(grpSummary?.calcolatoLordo || 150).toFixed(2)}`}
+                                    value={grpState?.value ?? ''}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setForfaitPerGruppo((prevMap) => ({
+                                        ...prevMap,
+                                        [grpKey]: { enabled: true, value: val }
+                                      }));
+                                    }}
+                                    className="flex-1 px-2.5 py-1 text-xs font-mono font-bold border border-amber-300 bg-white rounded-lg focus:ring-2 focus:ring-amber-400 focus:outline-none text-slate-900"
+                                  />
+                                  <span className="text-[9.5px] text-slate-500 shrink-0">
+                                    Listino: <strong className="font-mono text-slate-700">{formatEuroIt(grpSummary?.calcolatoLordo || 0)}</strong>
+                                  </span>
+                                </div>
+                                {grpSummary && (
+                                  <div className="grid grid-cols-3 gap-1.5 bg-white/80 px-2 py-1 rounded border border-amber-200 text-[9.5px]">
+                                    <div>
+                                      <span className="block text-[8.5px] font-semibold text-slate-500">Imponibile Netto</span>
+                                      <span className="font-mono font-bold text-slate-900">{formatEuroIt(grpSummary.imponibileNetto)}</span>
+                                    </div>
+                                    <div>
+                                      <span className="block text-[8.5px] font-semibold text-slate-500">IVA (22%)</span>
+                                      <span className="font-mono font-bold text-slate-700">{formatEuroIt(grpSummary.iva)}</span>
+                                    </div>
+                                    <div className="text-right">
+                                      <span className="block text-[8.5px] font-extrabold text-amber-800 uppercase">TOTALE CON IVA</span>
+                                      <span className="font-mono font-black text-amber-950">{formatEuroIt(grpSummary.totaleConIva)}</span>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                )}
+                    );
+                  })()}
               </div>
 
               {/* Box Calcolatore Finale delle tasse ed invio */}
@@ -5259,8 +5552,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   </div>
                 </div>
 
-                {/* Opzione nascondi prezzi singole prove (se prove > 1) */}
-                {selectedQuoteProve.length > 1 && (
+                {/* Opzione nascondi prezzi singole prove (se voci > 1) */}
+                {(selectedQuoteProve.length + selectedQuotePacchetti.length) > 1 && (
                   <div className="flex items-center justify-between gap-4 bg-slate-100 p-2.5 rounded-lg border border-slate-200 text-xs shadow-2xs">
                     <span className="font-bold text-slate-600 flex items-center gap-1.5">
                       <EyeOff className="h-3.5 w-3.5 text-indigo-500" /> Nascondi costi singoli prove:
@@ -5274,14 +5567,45 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   </div>
                 )}
 
-                {/* Opzione Totale Manuale a Forfait */}
+                {/* Riepilogo rapido Forfait per Categoria / Matrice (se attivo su 1+ categorie) */}
+                {(() => {
+                  const cartGroups = getCartCategoryGroups();
+                  const cartCatTotals = getCartCategoryTotalsSummary();
+                  if (!cartCatTotals.hasAnyGroupForfait) return null;
+                  return (
+                    <div className="bg-amber-50/80 border border-amber-300 rounded-xl p-2.5 space-y-1 text-xs">
+                      <div className="text-[10px] font-black uppercase tracking-wider text-amber-900 border-b border-amber-200 pb-1">
+                        Riepilogo per Categoria / Matrice ({cartGroups.length})
+                      </div>
+                      {cartGroups.map((g) => {
+                        const gs = cartCatTotals.perGroup[g.key];
+                        if (!gs) return null;
+                        return (
+                          <div key={g.key} className="flex justify-between items-center text-[11px]">
+                            <span className="font-semibold text-slate-700 flex items-center gap-1.5 truncate">
+                              <span className="truncate">{g.key === 'Generale' ? 'Generale' : g.key}</span>
+                              {gs.hasForfait && (
+                                <span className="px-1 py-0.2 bg-amber-100 text-amber-800 border border-amber-300 rounded text-[8.5px] font-black uppercase shrink-0">
+                                  Forfait
+                                </span>
+                              )}
+                            </span>
+                            <span className="font-mono font-bold text-slate-900 shrink-0">{formatEuroIt(gs.imponibileNetto)}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+
+                {/* Opzione Totale Manuale a Forfait Globale */}
                 <div className={`p-2.5 rounded-lg border text-xs shadow-2xs transition-all ${isTotaleManualeForfait ? 'bg-amber-50 border-amber-300' : 'bg-slate-100 border-slate-200'}`}>
                   <div className="flex items-center justify-between gap-4">
                     <span className="font-bold text-slate-600 flex items-center gap-1.5">
                       <svg className="h-3.5 w-3.5 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
                       </svg>
-                      Totale a Forfait / Corpo (inserimento manuale):
+                      Totale a Forfait / Corpo Unico (tutto il preventivo):
                     </span>
                     <input
                       type="checkbox"
@@ -5293,10 +5617,15 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       className="rounded border-slate-300 text-amber-500 focus:ring-amber-400 cursor-pointer h-4 w-4"
                     />
                   </div>
+                  {!isTotaleManualeForfait && getCartCategoryGroups().length >= 2 && (
+                    <p className="text-[9.5px] text-slate-500 mt-1.5 leading-snug">
+                      💡 Hai caricato {getCartCategoryGroups().length} categorie/matrici: puoi impostare un <strong>forfait separato per ciascuna categoria</strong> nei riquadri sopra, oppure attivare qui un <strong>forfait unico globale</strong>.
+                    </p>
+                  )}
                   {isTotaleManualeForfait && (
                     <div className="mt-2.5 space-y-1.5">
                       <p className="text-[10px] text-amber-700 font-semibold">
-                        ℹ️ Il totale che inserisci qui sostituisce il calcolo automatico dalle prove. I prezzi singoli restano visibili internamente, ma il totale fatturato sarà quello che indichi.
+                        ℹ️ Il totale che inserisci qui sostituisce il calcolo automatico e gli eventuali forfait per categoria. I prezzi singoli restano visibili internamente, ma il totale fatturato sarà quello che indichi.
                       </p>
                       <div className="flex items-center gap-2">
                         <span className="font-extrabold text-slate-700 text-sm">€</span>
@@ -5319,43 +5648,47 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   )}
                 </div>
 
-                {!isTotaleManualeForfait && quoteDiscount > 0 && (
-                  <div className="flex justify-between items-center text-xs text-rose-600 font-bold px-1">
-                    <span>Valore Sconto ({quoteDiscount}%):</span>
-                    <span>
-                      -€{((calcolaImponibileQuote() * quoteDiscount) / 100).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                )}
-
                 {(() => {
-                  const cartTotalVat = computeVatBreakdownFromGross(calcolaTotalePreventivo(), 0);
+                  const cartSummaryForTotals = getCartCategoryTotalsSummary();
+                  const cartTotalVat = cartSummaryForTotals.totale;
                   return (
-                    <div className={`pt-2 border-t space-y-1.5 ${isTotaleManualeForfait ? 'border-amber-300' : 'border-slate-200'}`}>
-                      <div className="flex justify-between items-center">
-                        <span className="font-extrabold text-slate-700 text-xs uppercase flex items-center gap-1.5">
-                          Imponibile Netto:
-                          {isTotaleManualeForfait && (
-                            <span className="px-1.5 py-0.5 text-[9px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">
-                              A Forfait
-                            </span>
-                          )}
-                        </span>
-                        <span className={`font-black text-base font-mono ${isTotaleManualeForfait ? 'text-amber-700' : 'text-slate-900'}`}>
-                          {formatEuroIt(cartTotalVat.imponibileNetto)}
-                        </span>
+                    <>
+                      {!isTotaleManualeForfait && cartSummaryForTotals.scontoTotaleApplicato > 0 && (
+                        <div className="flex justify-between items-center text-xs text-rose-600 font-bold px-1">
+                          <span>Valore Sconto ({quoteDiscount}%):</span>
+                          <span>-{formatEuroIt(cartSummaryForTotals.scontoTotaleApplicato)}</span>
+                        </div>
+                      )}
+                      <div className={`pt-2 border-t space-y-1.5 ${(isTotaleManualeForfait || cartSummaryForTotals.hasAnyGroupForfait) ? 'border-amber-300' : 'border-slate-200'}`}>
+                        <div className="flex justify-between items-center">
+                          <span className="font-extrabold text-slate-700 text-xs uppercase flex items-center gap-1.5 flex-wrap">
+                            Imponibile Netto:
+                            {isTotaleManualeForfait ? (
+                              <span className="px-1.5 py-0.5 text-[9px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">
+                                A Forfait
+                              </span>
+                            ) : cartSummaryForTotals.hasAnyGroupForfait ? (
+                              <span className="px-1.5 py-0.5 text-[9px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">
+                                {cartSummaryForTotals.allIncludedGroupsForfait ? 'A Forfait' : 'Forfait Categorie'}
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className={`font-black text-base font-mono ${(isTotaleManualeForfait || cartSummaryForTotals.hasAnyGroupForfait) ? 'text-amber-700' : 'text-slate-900'}`}>
+                            {formatEuroIt(cartTotalVat.imponibileNetto)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between items-center text-xs text-slate-500">
+                          <span className="font-bold">IVA (22%):</span>
+                          <span className="font-mono font-bold text-slate-700">{formatEuroIt(cartTotalVat.iva)}</span>
+                        </div>
+                        <div className="flex justify-between items-center pt-1.5 border-t border-slate-200">
+                          <span className="font-black text-slate-900 text-xs uppercase">TOTALE CON IVA:</span>
+                          <span className={`font-black text-lg font-mono ${(isTotaleManualeForfait || cartSummaryForTotals.hasAnyGroupForfait) ? 'text-amber-800' : 'text-slate-950'}`}>
+                            {formatEuroIt(cartTotalVat.totaleConIva)}
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex justify-between items-center text-xs text-slate-500">
-                        <span className="font-bold">IVA (22%):</span>
-                        <span className="font-mono font-bold text-slate-700">{formatEuroIt(cartTotalVat.iva)}</span>
-                      </div>
-                      <div className="flex justify-between items-center pt-1.5 border-t border-slate-200">
-                        <span className="font-black text-slate-900 text-xs uppercase">TOTALE CON IVA:</span>
-                        <span className={`font-black text-lg font-mono ${isTotaleManualeForfait ? 'text-amber-800' : 'text-slate-950'}`}>
-                          {formatEuroIt(cartTotalVat.totaleConIva)}
-                        </span>
-                      </div>
-                    </div>
+                    </>
                   );
                 })()}
 
@@ -6122,23 +6455,45 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     {/* Totali Riassunti */}
                     {(() => {
                       const detailVat = computeVatBreakdownFromGross(activeViewingQuote.totale, 0);
+                      const detailGroups = groupQuoteItemsByCategory(
+                        activeViewingQuote.proveSelezionate || [],
+                        activeViewingQuote.pacchettiSelezionati || [],
+                        (p) => getProvaInfo(p.provaId)?.categoriaMerceologica,
+                        (pk) => getPacchettoInfo(pk.pacchettoId)?.categoriaMerceologica
+                      );
+                      const detailCatSummary = computeQuoteCategoryTotals({
+                        groups: detailGroups,
+                        discountPercent: activeViewingQuote.scontoPercentuale || 0,
+                        isTotaleManualeForfait: Boolean(activeViewingQuote.isTotaleManualeForfait),
+                        totaleManualeForfait: activeViewingQuote.totaleManualeForfait,
+                        forfaitPerGruppo: activeViewingQuote.forfaitPerGruppo || {},
+                      });
                       return (
                         <div className="pt-4 border-t border-slate-200 flex flex-col items-end space-y-2">
                           <div className="w-full sm:w-80 bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2 shadow-2xs">
-                            {activeViewingQuote.scontoPercentuale && activeViewingQuote.scontoPercentuale > 0 ? (
+                            {detailCatSummary.scontoTotaleApplicato > 0 && activeViewingQuote.scontoPercentuale ? (
                               <>
                                 <div className="flex justify-between text-slate-500 font-medium text-xs">
                                   <span>Imponibile Lordo:</span>
-                                  <span className="font-mono font-bold text-slate-700">€{(activeViewingQuote.totale / (1 - activeViewingQuote.scontoPercentuale / 100)).toFixed(2)}</span>
+                                  <span className="font-mono font-bold text-slate-700">€{(activeViewingQuote.totale + detailCatSummary.scontoTotaleApplicato).toFixed(2)}</span>
                                 </div>
                                 <div className="flex justify-between text-rose-600 font-bold text-xs bg-rose-50 px-2 py-1 rounded-lg border border-rose-100">
                                   <span>Sconto Applicato ({activeViewingQuote.scontoPercentuale}%):</span>
-                                  <span className="font-mono">-€{((activeViewingQuote.totale / (1 - activeViewingQuote.scontoPercentuale / 100)) - activeViewingQuote.totale).toFixed(2)}</span>
+                                  <span className="font-mono">-€{detailCatSummary.scontoTotaleApplicato.toFixed(2)}</span>
                                 </div>
                               </>
                             ) : null}
                             <div className="flex justify-between items-center text-xs font-bold text-slate-800">
-                              <span>Imponibile Netto:</span>
+                              <span className="flex items-center gap-1.5 flex-wrap">
+                                Imponibile Netto:
+                                {activeViewingQuote.isTotaleManualeForfait ? (
+                                  <span className="px-1.5 py-0.5 text-[8px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">A Forfait</span>
+                                ) : detailCatSummary.hasAnyGroupForfait ? (
+                                  <span className="px-1.5 py-0.5 text-[8px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">
+                                    {detailCatSummary.allIncludedGroupsForfait ? 'A Forfait' : 'Forfait Categorie'}
+                                  </span>
+                                ) : null}
+                              </span>
                               <span className="font-mono">{formatEuroIt(detailVat.imponibileNetto)}</span>
                             </div>
                             <div className="flex justify-between items-center text-xs text-slate-600">
@@ -9942,22 +10297,46 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     })()}
 
                     {/* SEZIONE TOTALI PREVENTIVATI */}
+                    {(() => {
+                      const modalGroups = groupQuoteItemsByCategory(
+                        prev.proveSelezionate || [],
+                        prev.pacchettiSelezionati || [],
+                        (p) => getProvaInfo(p.provaId)?.categoriaMerceologica,
+                        (pk) => getPacchettoInfo(pk.pacchettoId)?.categoriaMerceologica
+                      );
+                      const modalCatSummary = computeQuoteCategoryTotals({
+                        groups: modalGroups,
+                        discountPercent: prev.scontoPercentuale || 0,
+                        isTotaleManualeForfait: Boolean(prev.isTotaleManualeForfait),
+                        totaleManualeForfait: prev.totaleManualeForfait,
+                        forfaitPerGruppo: prev.forfaitPerGruppo || {},
+                      });
+                      return (
                     <div className="flex justify-end pt-2">
                       <div className="w-full sm:w-72 bg-slate-50/60 border border-slate-200 p-4 rounded-2xl space-y-2">
-                        {prev.scontoPercentuale ? (
+                        {modalCatSummary.scontoTotaleApplicato > 0 && prev.scontoPercentuale ? (
                           <>
                             <div className="flex justify-between text-xs text-slate-500">
                               <span>Imponibile Lordo:</span>
-                              <span className="font-mono">€{(prev.totale / (1 - prev.scontoPercentuale / 100)).toFixed(2)}</span>
+                              <span className="font-mono">€{(prev.totale + modalCatSummary.scontoTotaleApplicato).toFixed(2)}</span>
                             </div>
                             <div className="flex justify-between text-xs text-rose-600 font-semibold bg-rose-50/80 px-1.5 py-0.5 rounded border border-rose-100">
                               <span>Sconto ({prev.scontoPercentuale}%):</span>
-                              <span className="font-mono">-€{((prev.totale / (1 - prev.scontoPercentuale / 100)) - prev.totale).toFixed(2)}</span>
+                              <span className="font-mono">-€{modalCatSummary.scontoTotaleApplicato.toFixed(2)}</span>
                             </div>
                           </>
                         ) : null}
                         <div className="flex justify-between text-xs text-slate-700 font-bold">
-                          <span>Imponibile Netto:</span>
+                          <span className="flex items-center gap-1.5 flex-wrap">
+                            Imponibile Netto:
+                            {prev.isTotaleManualeForfait ? (
+                              <span className="px-1.5 py-0.5 text-[8px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">A Forfait</span>
+                            ) : modalCatSummary.hasAnyGroupForfait ? (
+                              <span className="px-1.5 py-0.5 text-[8px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">
+                                {modalCatSummary.allIncludedGroupsForfait ? 'A Forfait' : 'Forfait Categorie'}
+                              </span>
+                            ) : null}
+                          </span>
                           <span className="font-mono">€{taxableAmount.toFixed(2)}</span>
                         </div>
                         {optionalTotal > 0 && (
@@ -9976,6 +10355,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                         </div>
                       </div>
                     </div>
+                      );
+                    })()}
 
                     {/* TERMINI ED AREA FIRME (ORGANIZZAZIONE COMPLETA ED ELEGANTE) */}
                     <div className="pt-4 border-t border-slate-200 text-xs text-slate-800 space-y-3 avoid-break">

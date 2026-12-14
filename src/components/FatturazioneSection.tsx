@@ -22,12 +22,22 @@ import {
   Plus,
   Ban,
   RotateCcw,
-  Mail
+  Mail,
+  Trash2,
+  Maximize2,
+  Minimize2,
+  ShieldAlert
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { logoAgenzia } from '../assets/images/logos';
 import { getOperatorQualificationLabel } from '../utils/operatorSanitizer';
 import { verifyOperatorPassword } from '../utils/limsHelpers';
+import {
+  FATTURAZIONE_START_DATE,
+  isPraticaFromBillingStart,
+  getDefaultBillingInvoiceDate,
+  isFatturazioneAdmin
+} from '../utils/fatturazioneHelpers';
 import { GoogleDriveXmlReconciliationModal } from './GoogleDriveXmlReconciliationModal';
 import { EmailComposerModal } from './EmailComposerModal';
 
@@ -171,6 +181,8 @@ interface FatturazioneSectionProps {
   onClearInitialSearchQuery?: () => void;
   onGoToClient?: (clientId: string, fromLabel?: string) => void;
   onGoToAccettazione?: (codeOrId: string, fromLabel?: string) => void;
+  userRole?: 'admin' | 'utente' | null;
+  actualRole?: string | null;
 }
 
 export function FatturazioneSection({
@@ -185,7 +197,9 @@ export function FatturazioneSection({
   initialSearchQuery,
   onClearInitialSearchQuery,
   onGoToClient,
-  onGoToAccettazione
+  onGoToAccettazione,
+  userRole,
+  actualRole
 }: FatturazioneSectionProps) {
   // Search & Filter state
   const [searchTerm, setSearchTerm] = useState('');
@@ -194,7 +208,43 @@ export function FatturazioneSection({
   const [amountFilter, setAmountFilter] = useState<'Tutti' | 'Zero' | 'Validi'>('Tutti');
   const [dateStart, setDateStart] = useState('');
   const [dateEnd, setDateEnd] = useState('');
+  const [includePre2027, setIncludePre2027] = useState(false);
+  const [isGridExpanded, setIsGridExpanded] = useState(false);
   const [reminderPratica, setReminderPratica] = useState<PraticaFatturazione | null>(null);
+
+  // Eliminazione definitiva fattura / pratica (Solo Amministratore con password)
+  const isAdmin = isFatturazioneAdmin(userRole, actualRole);
+  const [deletingPratica, setDeletingPratica] = useState<PraticaFatturazione | null>(null);
+  const [deleteOperator, setDeleteOperator] = useState('');
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  // Pratiche nel periodo regolare di fatturazione (decorrenza 01/01/2027)
+  const pre2027Count = useMemo(
+    () => pratiche.filter(p => !isPraticaFromBillingStart(p)).length,
+    [pratiche]
+  );
+
+  const praticheNelPeriodo = useMemo(() => {
+    const manualPre2027Date = Boolean(dateStart && dateStart < FATTURAZIONE_START_DATE);
+    if (includePre2027 || manualPre2027Date) {
+      return pratiche;
+    }
+    return pratiche.filter(p => isPraticaFromBillingStart(p));
+  }, [pratiche, includePre2027, dateStart]);
+
+  // Chiusura rapida griglia ampliata con tasto ESC
+  useEffect(() => {
+    if (!isGridExpanded) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !editingPraticaId && !deletingPratica) {
+        setIsGridExpanded(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isGridExpanded, editingPraticaId, deletingPratica]);
 
   const getOverdueDays = (p: PraticaFatturazione): number | null => {
     if (p.statoFatturazione !== 'Fatturato' || p.pagato || !p.dataFattura) return null;
@@ -213,7 +263,7 @@ export function FatturazioneSection({
   const overdueCounts = useMemo(() => {
     let over30 = 0;
     let over60 = 0;
-    pratiche.forEach(p => {
+    praticheNelPeriodo.forEach(p => {
       const days = getOverdueDays(p);
       if (days !== null) {
         if (days > 30) over30++;
@@ -221,7 +271,7 @@ export function FatturazioneSection({
       }
     });
     return { over30, over60 };
-  }, [pratiche]);
+  }, [praticheNelPeriodo]);
 
   useEffect(() => {
     if (initialSearchQuery !== undefined && initialSearchQuery !== null) {
@@ -236,7 +286,7 @@ export function FatturazioneSection({
   // Selezione multipla per azioni di blocco (Fattura cumulativa / Saldo rapido)
   const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(new Set());
   const [bulkInvoiceNum, setBulkInvoiceNum] = useState('');
-  const [bulkInvoiceDate, setBulkInvoiceDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [bulkInvoiceDate, setBulkInvoiceDate] = useState(() => getDefaultBillingInvoiceDate());
   const [showBulkInvoiceBar, setShowBulkInvoiceBar] = useState(false);
 
   // Sorting state
@@ -345,14 +395,16 @@ export function FatturazioneSection({
   React.useEffect(() => {
     if (operators && operators.length > 0) {
       setSelectedOperator(operators[0].nome);
+      setDeleteOperator(operators[0].nome);
     } else {
       setSelectedOperator('Dott. Chim. F. Lupo');
+      setDeleteOperator('Dott. Chim. F. Lupo');
     }
   }, [operators]);
 
-  // Filter & Search Logic
+  // Filter & Search Logic (decorrenza regolare dal 01/01/2027)
   const filteredPratiche = useMemo(() => {
-    return pratiche.filter(p => {
+    return praticheNelPeriodo.filter(p => {
       const cf = getCodiceFiscale(p);
       // 1. Search filter
       const matchesSearch = 
@@ -396,7 +448,7 @@ export function FatturazioneSection({
 
       return matchesSearch && matchesStatus && matchesPayment && matchesAmount && matchesDates;
     });
-  }, [pratiche, searchTerm, statusFilter, paymentFilter, amountFilter, dateStart, dateEnd, clients]);
+  }, [praticheNelPeriodo, searchTerm, statusFilter, paymentFilter, amountFilter, dateStart, dateEnd, clients]);
 
   // Sorted Pratiche
   const sortedPratiche = useMemo(() => {
@@ -498,16 +550,68 @@ export function FatturazioneSection({
     setSelectedStatus(presetStatus || pratica.statoFatturazione);
     setCancelReason('');
     setInvoiceNumber(pratica.numeroFattura || '');
-    // Default invoice date to today if empty
-    setInvoiceDate(pratica.dataFattura || new Date().toISOString().split('T')[0]);
+    // Default invoice date to 2027-01-01 (or today if >= 2027-01-01)
+    setInvoiceDate(pratica.dataFattura || getDefaultBillingInvoiceDate());
     setIsPaid(pratica.pagato || false);
-    setPaymentDate(pratica.dataPagamento || new Date().toISOString().split('T')[0]);
+    setPaymentDate(pratica.dataPagamento || getDefaultBillingInvoiceDate());
     setRdpProtocolNumber(pratica.numeroProtocolloRdP || '');
     setRdpSendDate(pratica.dataInvioRdP || '');
     setEditingImporto(pratica.importo.toFixed(2));
     setCustomNote(pratica.note || '');
     setOperatorPIN('');
     setModalError(null);
+  };
+
+  // Apertura modale di eliminazione definitiva (Solo Amministratore)
+  const openDeletePraticaModal = (pratica: PraticaFatturazione) => {
+    if (!isAdmin) return;
+    setDeletingPratica(pratica);
+    setDeleteOperator(selectedOperator || (operators && operators.length > 0 ? operators[0].nome : 'Amministratore'));
+    setDeletePassword('');
+    setDeleteReason('');
+    setDeleteError(null);
+  };
+
+  // Conferma eliminazione definitiva fattura/pratica con password Amministratore
+  const confirmDeletePratica = () => {
+    if (!deletingPratica) return;
+    if (!isAdmin) {
+      setDeleteError("Operazione non consentita: solo un profilo Amministratore può eliminare definitivamente una fattura dall'elenco.");
+      return;
+    }
+    if (!deletePassword.trim()) {
+      setDeleteError("Inserisci la password di firma dell'Amministratore per confermare l'eliminazione.");
+      return;
+    }
+    if (!verifyOperatorPassword(deleteOperator, deletePassword, operators)) {
+      setDeleteError(`La password inserita per l'operatore ${deleteOperator} non è corretta.`);
+      return;
+    }
+
+    const removed = deletingPratica;
+    const reasonText = deleteReason.trim() || 'Eliminazione amministrativa';
+    const nextPratiche = pratiche.filter(p => p.id !== removed.id);
+    onUpdatePratiche(nextPratiche);
+
+    setSelectedRowIds(prev => {
+      if (!prev.has(removed.id)) return prev;
+      const copy = new Set(prev);
+      copy.delete(removed.id);
+      return copy;
+    });
+
+    addAuditLogEntry(
+      deleteOperator || 'Amministratore',
+      'Fatturazione',
+      `Eliminazione Definitiva Fattura (Amministratore) — ${removed.numeroCampione}`,
+      `${removed.nomeCliente} | ${removed.statoFatturazione}${removed.numeroFattura ? ' (Fatt. ' + removed.numeroFattura + ')' : ''} | € ${removed.importo.toFixed(2)}`,
+      `Rimossa definitivamente dall'elenco — Motivo: ${reasonText}`
+    );
+
+    setDeletingPratica(null);
+    setDeletePassword('');
+    setDeleteReason('');
+    setDeleteError(null);
   };
 
   // Confirm Status Change
@@ -996,6 +1100,23 @@ export function FatturazioneSection({
           <p className="text-xs text-slate-500 mt-1 leading-relaxed">
             Gestisci ed esporta l&apos;elenco delle pratiche da fatturare collegate all&apos;accettazione campioni e preventivi approvati.
           </p>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold bg-indigo-50 text-indigo-800 border border-indigo-200">
+              <Calendar className="h-3 w-3 text-indigo-600" />
+              Decorrenza fatturazione regolare: dal 01/01/2027
+            </span>
+            {pre2027Count > 0 && (
+              <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-slate-100 hover:bg-slate-200/80 text-slate-700 border border-slate-200 cursor-pointer select-none transition">
+                <input
+                  type="checkbox"
+                  checked={includePre2027}
+                  onChange={(e) => setIncludePre2027(e.target.checked)}
+                  className="h-3 w-3 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                />
+                <span>Mostra anche storico pre-2027 ({pre2027Count})</span>
+              </label>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-2 shrink-0">
@@ -1139,8 +1260,8 @@ export function FatturazioneSection({
 
         {(() => {
           const clientPratiche = selectedMonitorClient === 'Tutti'
-            ? pratiche
-            : pratiche.filter(p => p.nomeCliente === selectedMonitorClient);
+            ? praticheNelPeriodo
+            : praticheNelPeriodo.filter(p => p.nomeCliente === selectedMonitorClient);
 
           const clientPraticheAttive = clientPratiche.filter(p => p.statoFatturazione !== 'Annullato');
           const totalCampioni = clientPraticheAttive.length;
@@ -1476,7 +1597,7 @@ export function FatturazioneSection({
                   type="text"
                   value={bulkInvoiceNum}
                   onChange={(e) => setBulkInvoiceNum(e.target.value)}
-                  placeholder="N. Fattura (es. FT-2026-015)"
+                  placeholder="N. Fattura (es. FT-2027-001)"
                   className="bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-mono font-bold text-slate-800"
                 />
                 <input
@@ -1499,11 +1620,96 @@ export function FatturazioneSection({
         )}
       </div>
 
-      {/* Main Excel-styled interactive Grid Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-md overflow-hidden">
-        <div className="overflow-x-auto print:overflow-visible">
-          <table className="w-full text-left border-collapse table-excel">
-            <thead>
+      {/* Main Excel-styled interactive Grid Table (con modalità Griglia Ampliata / Schermo Intero) */}
+      <div
+        className={
+          isGridExpanded
+            ? 'fixed inset-2 sm:inset-3 z-50 bg-white rounded-2xl border-2 border-indigo-300 shadow-2xl flex flex-col overflow-hidden'
+            : 'bg-white rounded-2xl border border-slate-200 shadow-md overflow-hidden'
+        }
+      >
+        {/* Barra Controllo Griglia & Vista Ampliata */}
+        <div className={`px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5 shrink-0 ${
+          isGridExpanded ? 'bg-slate-900 text-white' : 'bg-slate-50/90 text-slate-800'
+        }`}>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${
+              isGridExpanded ? 'text-white' : 'text-slate-800'
+            }`}>
+              <FileSpreadsheet className={`h-4 w-4 ${isGridExpanded ? 'text-amber-400' : 'text-indigo-600'}`} />
+              Griglia Fatture & Pratiche Contabili
+            </span>
+            <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-bold ${
+              isGridExpanded
+                ? 'bg-slate-800 text-amber-300 border border-slate-700'
+                : 'bg-white text-slate-700 border border-slate-200'
+            }`}>
+              {sortedPratiche.length} {sortedPratiche.length === 1 ? 'pratica' : 'pratiche'}
+            </span>
+            {!includePre2027 && !(dateStart && dateStart < FATTURAZIONE_START_DATE) && (
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                isGridExpanded
+                  ? 'bg-indigo-900/80 text-indigo-200 border border-indigo-700'
+                  : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+              }`}>
+                Dal 01/01/2027
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {isGridExpanded && (
+              <>
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder="Filtra campione, cliente, fattura..."
+                    className="bg-slate-800 border border-slate-700 text-white placeholder-slate-400 rounded-lg py-1.5 pl-8 pr-3 text-xs font-medium focus:outline-none focus:border-indigo-400 w-56"
+                  />
+                </div>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as any)}
+                  className="bg-slate-800 border border-slate-700 text-white rounded-lg py-1.5 px-2.5 text-xs font-semibold focus:outline-none"
+                >
+                  <option value="Tutti">Stato: Tutti</option>
+                  <option value="Da fatturare">⏳ Da fatturare</option>
+                  <option value="Fatturato">✅ Fatturato</option>
+                  <option value="Annullato">🚫 Annullato</option>
+                </select>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsGridExpanded(prev => !prev)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition flex items-center gap-1.5 cursor-pointer shadow-2xs ${
+                isGridExpanded
+                  ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                  : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+              }`}
+              title={isGridExpanded ? 'Torna alla vista normale (tasto ESC)' : 'Espandi la griglia delle fatture a tutto schermo per una lettura più ampia'}
+            >
+              {isGridExpanded ? (
+                <>
+                  <Minimize2 className="h-3.5 w-3.5" />
+                  <span>Riduci Griglia (ESC)</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  <span>Espandi Griglia</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        <div className={`${isGridExpanded ? 'flex-1 overflow-auto' : 'overflow-x-auto max-h-[74vh] overflow-y-auto'} print:overflow-visible print:max-h-none`}>
+          <table className={`w-full text-left border-collapse table-excel ${isGridExpanded ? 'min-w-[1480px]' : 'min-w-[1260px]'}`}>
+            <thead className="sticky top-0 z-10 shadow-2xs">
               <tr className="bg-amber-100 text-amber-900 text-[10.5px] uppercase tracking-wider font-bold">
                 <th className="py-3 px-2.5 border-r border-amber-200 text-center w-9 select-none">
                   <input
@@ -1607,7 +1813,7 @@ export function FatturazioneSection({
                     } ${!isAnnullato && isZero ? 'bg-amber-50/20' : ''}`}
                   >
                     {/* Checkbox Selezione */}
-                    <td className="py-3.5 px-2.5 border-r border-slate-155 text-center select-none">
+                    <td className="py-3.5 px-2.5 border-r border-slate-200 text-center select-none">
                       <input
                         type="checkbox"
                         disabled={isAnnullato}
@@ -1626,7 +1832,7 @@ export function FatturazioneSection({
                       />
                     </td>
                     {/* Numero Campione */}
-                    <td className="py-3.5 px-3 border-r border-slate-155 font-mono font-bold text-slate-800">
+                    <td className="py-3.5 px-3 border-r border-slate-200 font-mono font-bold text-slate-800">
                       {onGoToAccettazione ? (
                         <button
                           type="button"
@@ -1643,7 +1849,7 @@ export function FatturazioneSection({
                     </td>
 
                     {/* Protocollo & Data Invio RdP */}
-                    <td className="py-3.5 px-3 border-r border-slate-155 font-mono">
+                    <td className="py-3.5 px-3 border-r border-slate-200 font-mono">
                       {p.numeroProtocolloRdP ? (
                         <div className="flex flex-col gap-0.5">
                           <span className="text-[10.5px] font-bold text-blue-900 bg-blue-50 border border-blue-200/80 px-2 py-0.5 rounded font-mono inline-block w-fit">
@@ -1670,7 +1876,7 @@ export function FatturazioneSection({
                     </td>
 
                     {/* Cliente / Ragione Sociale */}
-                    <td className="py-3.5 px-4 border-r border-slate-155 font-bold text-slate-900 leading-tight">
+                    <td className="py-3.5 px-4 border-r border-slate-200 font-bold text-slate-900 leading-tight">
                       {onGoToClient && p.clienteId ? (
                         <button
                           type="button"
@@ -1687,14 +1893,14 @@ export function FatturazioneSection({
                     </td>
 
                     {/* Partita IVA */}
-                    <td className="py-3.5 px-3 border-r border-slate-155 font-mono text-slate-600 font-medium">
+                    <td className="py-3.5 px-3 border-r border-slate-200 font-mono text-slate-600 font-medium">
                       {p.partitaIva || (
                         <span className="text-[10px] text-rose-500 font-bold bg-rose-50 px-1.5 py-0.5 rounded">Mancante</span>
                       )}
                     </td>
 
                     {/* Codice Fiscale */}
-                    <td className="py-3.5 px-3 border-r border-slate-155 font-mono text-slate-700 font-medium text-[11px]">
+                    <td className="py-3.5 px-3 border-r border-slate-200 font-mono text-slate-700 font-medium text-[11px]">
                       {codFiscale ? (
                         <span className="bg-slate-50 text-slate-800 px-1.5 py-0.5 rounded font-mono font-bold">{codFiscale}</span>
                       ) : (
@@ -1703,7 +1909,7 @@ export function FatturazioneSection({
                     </td>
 
                     {/* Numero Offerta con collegamento */}
-                    <td className="py-3.5 px-3 border-r border-slate-155 font-mono">
+                    <td className="py-3.5 px-3 border-r border-slate-200 font-mono">
                       {p.numeroPreventivo && p.numeroPreventivo !== '-' && p.numeroPreventivo !== 'Senza Preventivo' ? (
                         <button
                           type="button"
@@ -1727,12 +1933,12 @@ export function FatturazioneSection({
                     </td>
 
                     {/* Data Accettazione */}
-                    <td className="py-3.5 px-3 border-r border-slate-155 text-slate-600 font-bold">
+                    <td className="py-3.5 px-3 border-r border-slate-200 text-slate-600 font-bold">
                       {p.dataAccettazione}
                     </td>
 
                     {/* Importo Netto & IVA Calcolata */}
-                    <td className={`py-3.5 px-3 border-r border-slate-155 text-right font-mono ${!isAnnullato && isZero ? 'text-rose-600 bg-red-50/30' : ''}`}>
+                    <td className={`py-3.5 px-3 border-r border-slate-200 text-right font-mono ${!isAnnullato && isZero ? 'text-rose-600 bg-red-50/30' : ''}`}>
                       {isAnnullato ? (
                         <div className="space-y-0.5 text-right">
                           <div className="text-xs font-bold text-slate-400 line-through">
@@ -1794,7 +2000,7 @@ export function FatturazioneSection({
                     </td>
 
                     {/* Stato Fatturazione */}
-                    <td className="py-3.5 px-3 border-r border-slate-155 text-center">
+                    <td className="py-3.5 px-3 border-r border-slate-200 text-center">
                       <div className="flex flex-col items-center gap-1">
                         <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border tracking-wide shadow-2xs ${
                           p.statoFatturazione === 'Fatturato'
@@ -1824,7 +2030,7 @@ export function FatturazioneSection({
                     </td>
 
                     {/* Numero Fattura */}
-                    <td className="py-3.5 px-3 border-r border-slate-155 font-mono text-[11px] text-center font-bold text-slate-800">
+                    <td className="py-3.5 px-3 border-r border-slate-200 font-mono text-[11px] text-center font-bold text-slate-800">
                       {p.numeroFattura ? (
                         <span className="bg-slate-100 text-slate-800 px-2 py-0.5 rounded font-mono font-bold text-[10.5px]">🧾 {p.numeroFattura}</span>
                       ) : p.fatturaPrecedenteAnnullata ? (
@@ -1837,12 +2043,12 @@ export function FatturazioneSection({
                     </td>
 
                     {/* Data Fattura */}
-                    <td className="py-3.5 px-3 border-r border-slate-155 text-center text-slate-500 font-mono text-[10.5px]">
+                    <td className="py-3.5 px-3 border-r border-slate-200 text-center text-slate-500 font-mono text-[10.5px]">
                       {p.dataFattura || '-'}
                     </td>
 
                     {/* Pagamento (Avvenuto Pagamento checkbox) */}
-                    <td className="py-3.5 px-4 border-r border-slate-155 text-center select-none">
+                    <td className="py-3.5 px-4 border-r border-slate-200 text-center select-none">
                       {isAnnullato ? (
                         <span className="text-[9.5px] text-rose-500 font-bold tracking-wide uppercase leading-none">
                           Annullata
@@ -1934,6 +2140,17 @@ export function FatturazioneSection({
                             <span>Annulla</span>
                           </button>
                         )}
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => openDeletePraticaModal(p)}
+                            className="p-1 px-2 py-1 bg-red-600 hover:bg-red-700 text-white border border-red-700 rounded-lg text-2xs font-extrabold transition flex items-center justify-center gap-1 cursor-pointer shadow-2xs"
+                            title="Elimina definitivamente questa fattura/pratica dall'elenco (Solo Amministratore — richiede password)"
+                          >
+                            <Trash2 className="h-2.5 w-2.5" />
+                            <span>Elimina</span>
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -1943,7 +2160,9 @@ export function FatturazioneSection({
               {sortedPratiche.length === 0 && (
                 <tr>
                   <td colSpan={14} className="py-12 text-center text-slate-400 font-semibold italic text-xs">
-                    Nessuna pratica contabile corrisponde ai filtri di ricerca selezionati.
+                    {!includePre2027 && pre2027Count > 0 && !searchTerm && statusFilter === 'Tutti' && paymentFilter === 'Tutti' && amountFilter === 'Tutti' && !dateStart && !dateEnd
+                      ? `Nessuna pratica di fatturazione registrata dal 01/01/2027. La fatturazione regolare decorre dal 1° gennaio 2027 (${pre2027Count} pratiche precedenti sono archiviate nello storico pre-2027).`
+                      : 'Nessuna pratica contabile corrisponde ai filtri di ricerca selezionati.'}
                   </td>
                 </tr>
               )}
@@ -1959,7 +2178,7 @@ export function FatturazioneSection({
           if (!matchingPratica) return null;
 
           return (
-            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn">
+            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[60] animate-fadeIn">
               <motion.div 
                 initial={{ scale: 0.95, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
@@ -2450,6 +2669,153 @@ export function FatturazioneSection({
         selectedOperator={selectedOperator}
         addAuditLogEntry={addAuditLogEntry}
       />
+
+      {/* MODALE ELIMINAZIONE DEFINITIVA FATTURA / PRATICA (SOLO AMMINISTRATORE CON PASSWORD) */}
+      <AnimatePresence>
+        {deletingPratica && (
+          <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 z-[60] animate-fadeIn">
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border border-rose-200 text-slate-700"
+            >
+              <div className="p-4 bg-rose-700 text-white flex justify-between items-center">
+                <div className="flex items-center gap-2.5">
+                  <ShieldAlert className="h-5 w-5 text-rose-100 shrink-0" />
+                  <div>
+                    <h3 className="font-extrabold text-sm uppercase tracking-wider">Eliminazione Definitiva Fattura</h3>
+                    <p className="text-[10px] text-rose-100 font-mono">
+                      Solo Amministratore &bull; Campione: {deletingPratica.numeroCampione}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDeletingPratica(null)}
+                  className="p-1 hover:bg-white/15 rounded-lg text-rose-100 hover:text-white transition cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 text-xs">
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-[11px] text-rose-900 space-y-1">
+                  <p className="font-extrabold text-rose-950">
+                    ⚠️ Attenzione: la fattura/pratica verrà rimossa definitivamente dall&apos;elenco e dal database.
+                  </p>
+                  <p className="text-rose-800 leading-snug">
+                    Non comparirà più nella griglia delle fatture. L&apos;operazione resterà comunque tracciata nel Registro Audit.
+                  </p>
+                </div>
+
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1 text-[11px]">
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Cliente:</span>
+                    <strong className="text-slate-900 text-right">{deletingPratica.nomeCliente}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Campione / Offerta:</span>
+                    <span className="font-mono font-bold text-slate-800">{deletingPratica.numeroCampione} ({deletingPratica.numeroPreventivo || '-'})</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Fattura / Stato:</span>
+                    <span className="font-mono font-bold text-slate-800">
+                      {deletingPratica.numeroFattura ? `${deletingPratica.numeroFattura} (${deletingPratica.dataFattura || '-'})` : deletingPratica.statoFatturazione}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Importo Netto:</span>
+                    <span className="font-mono font-black text-slate-900">
+                      € {deletingPratica.importo.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1">
+                      Amministratore Autorizzante (*)
+                    </label>
+                    <select
+                      value={deleteOperator}
+                      onChange={(e) => {
+                        setDeleteOperator(e.target.value);
+                        setDeleteError(null);
+                      }}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-rose-500"
+                    >
+                      {operators.map(op => (
+                        <option key={op.id} value={op.nome}>
+                          {op.nome} ({getOperatorQualificationLabel(op) || op.ruolo})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1">
+                      Password di Conferma (*)
+                    </label>
+                    <input
+                      type="password"
+                      value={deletePassword}
+                      onChange={(e) => {
+                        setDeletePassword(e.target.value);
+                        setDeleteError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') confirmDeletePratica();
+                      }}
+                      placeholder="Inserisci la tua password di firma..."
+                      autoFocus
+                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-400 focus:border-rose-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1">
+                      Motivazione (opzionale, registrata in Audit)
+                    </label>
+                    <input
+                      type="text"
+                      value={deleteReason}
+                      onChange={(e) => setDeleteReason(e.target.value)}
+                      placeholder="es. Inserimento errato, pratica duplicata..."
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:bg-white focus:outline-none focus:border-slate-400"
+                    />
+                  </div>
+                </div>
+
+                {deleteError && (
+                  <div className="p-2.5 bg-rose-50 border border-rose-300 text-rose-800 rounded-xl text-[11px] font-bold flex items-start gap-2">
+                    <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                    <span>{deleteError}</span>
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setDeletingPratica(null)}
+                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer"
+                  >
+                    Annulla
+                  </button>
+                  <button
+                    type="button"
+                    onClick={confirmDeletePratica}
+                    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-extrabold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Elimina Definitivamente</span>
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* MODALE PREPARAZIONE EMAIL SOLLECITO PAGAMENTO */}
       {reminderPratica && (() => {

@@ -157,6 +157,11 @@ export async function deleteClientFromSupabase(id: string): Promise<void> {
 const PROVE_EXT_META_KEY = 'lims_prove_ext_meta';
 const ACCETTAZIONI_INVIO_META_KEY = 'lims_accettazioni_rdp_invio_meta';
 const REAGENTI_EXT_META_KEY = 'lims_reagenti_ext_meta';
+const PREVENTIVI_EXT_META_KEY = 'lims_preventivi_ext_meta';
+
+interface PreventivoExtMeta {
+  forfaitPerGruppo?: Record<string, number>;
+}
 
 interface ReagenteExtMeta {
   quantitaIniziale?: number;
@@ -564,11 +569,62 @@ export function mapDbToPreventivo(db: any): Preventivo {
   };
 }
 
+function extractPreventivoExtMeta(p: Preventivo): PreventivoExtMeta | null {
+  if (!p.forfaitPerGruppo || typeof p.forfaitPerGruppo !== 'object') return null;
+  const cleaned: Record<string, number> = {};
+  for (const [k, v] of Object.entries(p.forfaitPerGruppo)) {
+    const key = k.trim();
+    const num = Number(v);
+    if (key && Number.isFinite(num) && num >= 0) {
+      cleaned[key] = num;
+    }
+  }
+  return Object.keys(cleaned).length > 0 ? { forfaitPerGruppo: cleaned } : null;
+}
+
+async function syncSinglePreventivoExtMeta(p: Preventivo): Promise<void> {
+  if (!supabase) return;
+  const metaMap = await fetchJsonMetaFromImpostazioni<PreventivoExtMeta>(PREVENTIVI_EXT_META_KEY);
+  const extracted = extractPreventivoExtMeta(p);
+  if (extracted) {
+    metaMap[p.id] = extracted;
+  } else {
+    delete metaMap[p.id];
+  }
+  await saveJsonMetaToImpostazioni(PREVENTIVI_EXT_META_KEY, metaMap);
+}
+
+async function syncAllPreventiviExtMeta(preventiviList: Preventivo[]): Promise<void> {
+  if (!supabase) return;
+  const metaMap = await fetchJsonMetaFromImpostazioni<PreventivoExtMeta>(PREVENTIVI_EXT_META_KEY);
+  for (const p of preventiviList) {
+    const extracted = extractPreventivoExtMeta(p);
+    if (extracted) {
+      metaMap[p.id] = extracted;
+    } else {
+      delete metaMap[p.id];
+    }
+  }
+  await saveJsonMetaToImpostazioni(PREVENTIVI_EXT_META_KEY, metaMap);
+}
+
 export async function fetchPreventiviFromSupabase(): Promise<Preventivo[]> {
   if (!supabase) return [];
-  const { data, error } = await supabase.from('preventivi').select('*').order('data_creazione', { ascending: false });
+  const [{ data, error }, extMetaMap] = await Promise.all([
+    supabase.from('preventivi').select('*').order('data_creazione', { ascending: false }),
+    fetchJsonMetaFromImpostazioni<PreventivoExtMeta>(PREVENTIVI_EXT_META_KEY)
+  ]);
   if (error) throw error;
-  return (data || []).map(mapDbToPreventivo);
+  return (data || []).map(row => {
+    const mapped = mapDbToPreventivo(row);
+    const meta = extMetaMap[mapped.id];
+    if (meta?.forfaitPerGruppo && Object.keys(meta.forfaitPerGruppo).length > 0) {
+      mapped.forfaitPerGruppo = meta.forfaitPerGruppo;
+    } else if (row.forfait_per_gruppo && typeof row.forfait_per_gruppo === 'object') {
+      mapped.forfaitPerGruppo = row.forfait_per_gruppo;
+    }
+    return mapped;
+  });
 }
 
 export async function insertPreventivoToSupabase(p: Preventivo): Promise<void> {
@@ -580,10 +636,12 @@ export async function insertPreventivoToSupabase(p: Preventivo): Promise<void> {
       const { numero_protocollo, data_protocollo, ...payloadWithoutProtocollo } = payload as any;
       const { error: retryError } = await supabase.from('preventivi').insert([payloadWithoutProtocollo]);
       if (retryError) throw retryError;
+      await syncSinglePreventivoExtMeta(p);
       return;
     }
     throw error;
   }
+  await syncSinglePreventivoExtMeta(p);
 }
 
 export async function updatePreventivoInSupabase(p: Preventivo): Promise<void> {
@@ -595,16 +653,23 @@ export async function updatePreventivoInSupabase(p: Preventivo): Promise<void> {
       const { numero_protocollo, data_protocollo, ...payloadWithoutProtocollo } = payload as any;
       const { error: retryError } = await supabase.from('preventivi').upsert([payloadWithoutProtocollo]);
       if (retryError) throw retryError;
+      await syncSinglePreventivoExtMeta(p);
       return;
     }
     throw error;
   }
+  await syncSinglePreventivoExtMeta(p);
 }
 
 export async function deletePreventivoFromSupabase(id: string): Promise<void> {
   if (!supabase) return;
   const { error } = await supabase.from('preventivi').delete().eq('id', id);
   if (error) throw error;
+  const metaMap = await fetchJsonMetaFromImpostazioni<PreventivoExtMeta>(PREVENTIVI_EXT_META_KEY);
+  if (id in metaMap) {
+    delete metaMap[id];
+    await saveJsonMetaToImpostazioni(PREVENTIVI_EXT_META_KEY, metaMap);
+  }
 }
 
 // ==========================================
@@ -1549,6 +1614,7 @@ export async function syncAllLocalDataToSupabase(
   if (preventivi.length > 0) {
     const { error } = await supabase.from('preventivi').upsert(preventivi.map(mapPreventivoToDb));
     if (error) throw new Error("Errore durante il caricamento dei Preventivi: " + error.message);
+    await syncAllPreventiviExtMeta(preventivi);
   }
 
   // Sync reagenti

@@ -23,6 +23,12 @@ import {
   parseScientificOrNumericValue,
   formatDilutionLabel
 } from '../utils/microbiologiaDiluizioni';
+import {
+  extractQuoteMatrixBuckets,
+  detectSelectedQuoteMatrix,
+  computeSelectedSampleTotalFromQuote,
+  formatEuroIt
+} from '../utils/preventiviPacchettiTotals';
 import { 
   Building,
   Layers, 
@@ -4240,7 +4246,76 @@ export function AccettazioneSection({
                     })()}
 
                     {/* UI per la selezione puntuale delle prove dal preventivo */}
-                    {preventivoId && (
+                    {preventivoId && (() => {
+                      const assocPrev = preventivi.find(p => p.id === preventivoId);
+                      if (!assocPrev) return null;
+
+                      const matrixExtraction = extractQuoteMatrixBuckets(assocPrev, prove, pacchetti);
+                      const currentMatriceLabel = matrice === 'Altro...' ? customMatrice.trim() : matrice;
+                      const activeMatrixKey = detectSelectedQuoteMatrix(
+                        proveSelezionateDaPreventivo,
+                        matrixExtraction,
+                        currentMatriceLabel
+                      );
+
+                      const handleSelectQuoteMatrix = (matrixKey: string) => {
+                        if (matrixKey === 'ALL') {
+                          const allDefault = matrixExtraction.allNonOptionalProvaIds.length > 0
+                            ? matrixExtraction.allNonOptionalProvaIds
+                            : matrixExtraction.allProvaIds;
+                          setProveSelezionateDaPreventivo(allDefault);
+                          return;
+                        }
+                        const bucket = matrixExtraction.buckets.find(b => b.key === matrixKey);
+                        if (!bucket) return;
+                        const targetIds = bucket.nonOptionalProvaIds.length > 0
+                          ? bucket.nonOptionalProvaIds
+                          : bucket.allProvaIds;
+                        setProveSelezionateDaPreventivo(targetIds);
+
+                        // Allinea automaticamente il campo Matrice / Categoria Merceologica del campione
+                        if (bucket.key && bucket.key !== 'Generale') {
+                          if (categorieMerceologicheDisponibili.includes(bucket.key)) {
+                            setMatrice(bucket.key);
+                            setCustomMatrice('');
+                          } else {
+                            setMatrice('Altro...');
+                            setCustomMatrice(bucket.key);
+                          }
+                          setCategoriaMerceologica(bucket.key);
+                        }
+                      };
+
+                      const handleToggleTest = (pid: string, isChecked: boolean) => {
+                        if (!proveSelezionateDaPreventivo) return;
+                        if (isChecked) {
+                          setProveSelezionateDaPreventivo(
+                            proveSelezionateDaPreventivo.includes(pid)
+                              ? proveSelezionateDaPreventivo
+                              : [...proveSelezionateDaPreventivo, pid]
+                          );
+                        } else {
+                          setProveSelezionateDaPreventivo(proveSelezionateDaPreventivo.filter(id => id !== pid));
+                        }
+                      };
+
+                      const handleTogglePackage = (packId: string, isChecked: boolean) => {
+                        if (!proveSelezionateDaPreventivo) return;
+                        const pack = pacchetti.find(x => x.id === packId);
+                        if (!pack) return;
+                        
+                        if (isChecked) {
+                          const newIds = new Set(proveSelezionateDaPreventivo);
+                          pack.proveIds?.forEach(pid => newIds.add(pid));
+                          setProveSelezionateDaPreventivo(Array.from(newIds));
+                        } else {
+                          const newIds = new Set(proveSelezionateDaPreventivo);
+                          pack.proveIds?.forEach(pid => newIds.delete(pid));
+                          setProveSelezionateDaPreventivo(Array.from(newIds));
+                        }
+                      };
+
+                      return (
                       <div className="mt-3 border border-slate-200 rounded-lg overflow-hidden">
                         <div className="bg-slate-50 p-2.5 border-b border-slate-200">
                           <p className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
@@ -4249,123 +4324,160 @@ export function AccettazioneSection({
                           </p>
                           <p className="text-[10px] text-slate-500 mt-0.5">Deseleziona le prove o i pacchetti che non devono essere eseguiti per questo specifico campione (ad esempio prove opzionali).</p>
                         </div>
+
+                        {/* Selettore rapido Matrice / Categoria Merceologica (quando il preventivo contiene 2+ categorie) */}
+                        {matrixExtraction.hasMultipleMatrices && (
+                          <div className="bg-indigo-50/70 px-3 py-2.5 border-b border-indigo-200 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[10.5px] font-extrabold text-indigo-950 uppercase tracking-wide flex items-center gap-1.5">
+                                🔬 Preventivo multi-categoria ({matrixExtraction.buckets.length} matrici): seleziona la matrice del campione
+                              </span>
+                              {activeMatrixKey === 'CUSTOM' && (
+                                <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-white text-indigo-700 border border-indigo-200">
+                                  Selezione manuale personalizzata
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleSelectQuoteMatrix('ALL')}
+                                className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border transition cursor-pointer flex items-center gap-1 ${
+                                  activeMatrixKey === 'ALL'
+                                    ? 'bg-indigo-700 text-white border-indigo-700 shadow-2xs'
+                                    : 'bg-white text-slate-700 border-slate-300 hover:bg-indigo-100/70 hover:border-indigo-300'
+                                }`}
+                              >
+                                <span>Tutte le Matrici</span>
+                                <span className={`text-[9.5px] font-mono ${activeMatrixKey === 'ALL' ? 'text-indigo-100' : 'text-slate-500'}`}>
+                                  ({matrixExtraction.allNonOptionalProvaIds.length || matrixExtraction.allProvaIds.length})
+                                </span>
+                              </button>
+                              {matrixExtraction.buckets.map((bucket) => {
+                                const isActive = activeMatrixKey === bucket.key;
+                                const bucketLabel = bucket.key === 'Generale' ? 'Generale / Altre Prove' : bucket.key;
+                                const bucketCount = bucket.nonOptionalProvaIds.length || bucket.allProvaIds.length;
+                                return (
+                                  <button
+                                    key={bucket.key}
+                                    type="button"
+                                    onClick={() => handleSelectQuoteMatrix(bucket.key)}
+                                    className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+                                      isActive
+                                        ? 'bg-emerald-700 text-white border-emerald-700 shadow-2xs'
+                                        : 'bg-white text-slate-800 border-indigo-200 hover:bg-emerald-50 hover:border-emerald-300'
+                                    }`}
+                                    title={`Seleziona automaticamente solo le prove del preventivo collegate alla matrice "${bucketLabel}"`}
+                                  >
+                                    <span>🔬 {bucketLabel}</span>
+                                    <span className={`text-[9.5px] font-mono ${isActive ? 'text-emerald-100' : 'text-slate-500'}`}>
+                                      ({bucketCount} {bucketCount === 1 ? 'prova' : 'prove'})
+                                    </span>
+                                    {bucket.forfaitImporto !== undefined && (
+                                      <span className={`text-[9px] font-extrabold px-1.5 py-0.2 rounded ${
+                                        isActive
+                                          ? 'bg-amber-300 text-amber-950'
+                                          : 'bg-amber-100 text-amber-800 border border-amber-300'
+                                      }`}>
+                                        Forfait {formatEuroIt(bucket.forfaitImporto)}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <p className="text-[9.5px] text-indigo-800/80 leading-snug">
+                              Cliccando una matrice selezioni in un attimo le prove ad essa collegate e imposti la matrice del campione; sotto restano comunque visibili e modificabili tutte le singole spunte del preventivo.
+                            </p>
+                          </div>
+                        )}
+
                         <div className="p-2 max-h-48 overflow-y-auto space-y-3 bg-white">
-                          {(() => {
-                            const assocPrev = preventivi.find(p => p.id === preventivoId);
-                            if (!assocPrev) return null;
-                            
-                            const handleToggleTest = (pid: string, isChecked: boolean) => {
-                              if (!proveSelezionateDaPreventivo) return;
-                              if (isChecked) {
-                                setProveSelezionateDaPreventivo([...proveSelezionateDaPreventivo, pid]);
-                              } else {
-                                setProveSelezionateDaPreventivo(proveSelezionateDaPreventivo.filter(id => id !== pid));
-                              }
-                            };
-
-                            const handleTogglePackage = (packId: string, isChecked: boolean) => {
-                              if (!proveSelezionateDaPreventivo) return;
-                              const pack = pacchetti.find(x => x.id === packId);
-                              if (!pack) return;
+                          <>
+                            {/* Pacchetti */}
+                            {assocPrev.pacchettiSelezionati?.map((item, packIdx) => {
+                              const pack = pacchetti.find(x => x.id === item.pacchettoId);
+                              if (!pack) return null;
+                              const isAllSelected = pack.proveIds.every(pid => proveSelezionateDaPreventivo?.includes(pid));
+                              const isSomeSelected = pack.proveIds.some(pid => proveSelezionateDaPreventivo?.includes(pid));
                               
-                              if (isChecked) {
-                                const newIds = new Set(proveSelezionateDaPreventivo);
-                                pack.proveIds?.forEach(pid => newIds.add(pid));
-                                setProveSelezionateDaPreventivo(Array.from(newIds));
-                              } else {
-                                const newIds = new Set(proveSelezionateDaPreventivo);
-                                pack.proveIds?.forEach(pid => newIds.delete(pid));
-                                setProveSelezionateDaPreventivo(Array.from(newIds));
-                              }
-                            };
+                              return (
+                                <div key={`${item.pacchettoId}-${item.gruppo || ''}-${packIdx}`} className="border border-purple-100 rounded-md p-2 bg-purple-50/20">
+                                  <div className="flex items-center gap-2 mb-2 pb-1 border-b border-purple-100/50">
+                                    <input 
+                                      type="checkbox" 
+                                      checked={isAllSelected}
+                                      ref={input => { if (input) input.indeterminate = !isAllSelected && isSomeSelected; }}
+                                      onChange={(e) => handleTogglePackage(item.pacchettoId, e.target.checked)}
+                                      className="h-3.5 w-3.5 text-purple-600 rounded border-slate-300"
+                                    />
+                                    <span className="text-xs font-bold text-purple-900 flex items-center gap-1.5 flex-wrap">
+                                      {item.gruppo && item.gruppo !== 'Generale' && (
+                                        <span className="text-[9px] bg-purple-200 text-purple-900 font-extrabold px-1.5 py-0.5 rounded tracking-wide uppercase shadow-2xs">
+                                          {item.gruppo}
+                                        </span>
+                                      )}
+                                      <span>{pack.nome}</span>
+                                      {item.opzionale && <span className="text-[9px] bg-slate-200 text-slate-600 px-1 rounded ml-1">Opzionale</span>}
+                                    </span>
+                                  </div>
+                                  <div className="pl-5 space-y-1">
+                                    {pack.proveIds.map(pid => {
+                                      const pInfo = prove.find(x => x.id === pid);
+                                      if (!pInfo) return null;
+                                      return (
+                                        <div key={pid} className="flex items-center gap-2">
+                                          <input 
+                                            type="checkbox"
+                                            checked={proveSelezionateDaPreventivo?.includes(pid) || false}
+                                            onChange={(e) => handleToggleTest(pid, e.target.checked)}
+                                            className="h-3 w-3 text-emerald-600 rounded border-slate-300"
+                                          />
+                                          <span className="text-[10px] text-slate-600">{pInfo.nome}</span>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
 
-                            return (
-                              <>
-                                {/* Pacchetti */}
-                                {assocPrev.pacchettiSelezionati?.map(item => {
-                                  const pack = pacchetti.find(x => x.id === item.pacchettoId);
-                                  if (!pack) return null;
-                                  const isAllSelected = pack.proveIds.every(pid => proveSelezionateDaPreventivo?.includes(pid));
-                                  const isSomeSelected = pack.proveIds.some(pid => proveSelezionateDaPreventivo?.includes(pid));
-                                  
-                                  return (
-                                    <div key={item.pacchettoId} className="border border-purple-100 rounded-md p-2 bg-purple-50/20">
-                                      <div className="flex items-center gap-2 mb-2 pb-1 border-b border-purple-100/50">
+                            {/* Prove Singole */}
+                            {assocPrev.proveSelezionate?.length > 0 && (
+                              <div className="border border-slate-200 rounded-md p-2">
+                                <div className="text-[10px] font-bold text-slate-500 mb-2 pb-1 border-b border-slate-100 uppercase tracking-wider">Prove Singole</div>
+                                <div className="space-y-1.5">
+                                  {assocPrev.proveSelezionate.map((item, provaIdx) => {
+                                    const pInfo = prove.find(x => x.id === item.provaId);
+                                    if (!pInfo) return null;
+                                    return (
+                                      <div key={`${item.provaId}-${item.gruppo || ''}-${provaIdx}`} className="flex items-center gap-2">
                                         <input 
-                                          type="checkbox" 
-                                          checked={isAllSelected}
-                                          ref={input => { if (input) input.indeterminate = !isAllSelected && isSomeSelected; }}
-                                          onChange={(e) => handleTogglePackage(item.pacchettoId, e.target.checked)}
-                                          className="h-3.5 w-3.5 text-purple-600 rounded border-slate-300"
+                                          type="checkbox"
+                                          checked={proveSelezionateDaPreventivo?.includes(item.provaId) || false}
+                                          onChange={(e) => handleToggleTest(item.provaId, e.target.checked)}
+                                          className="h-3.5 w-3.5 text-emerald-600 rounded border-slate-300"
                                         />
-                                        <span className="text-xs font-bold text-purple-900 flex items-center gap-1.5 flex-wrap">
+                                        <span className="text-xs text-slate-700 font-medium flex items-center gap-1.5 flex-wrap">
                                           {item.gruppo && item.gruppo !== 'Generale' && (
-                                            <span className="text-[9px] bg-purple-200 text-purple-900 font-extrabold px-1.5 py-0.5 rounded tracking-wide uppercase shadow-2xs">
+                                            <span className="text-[9px] bg-slate-200 text-slate-800 font-extrabold px-1.5 py-0.5 rounded tracking-wide uppercase">
                                               {item.gruppo}
                                             </span>
                                           )}
-                                          <span>{pack.nome}</span>
+                                          <span>{pInfo.nome}</span>
                                           {item.opzionale && <span className="text-[9px] bg-slate-200 text-slate-600 px-1 rounded ml-1">Opzionale</span>}
                                         </span>
                                       </div>
-                                      <div className="pl-5 space-y-1">
-                                        {pack.proveIds.map(pid => {
-                                          const pInfo = prove.find(x => x.id === pid);
-                                          if (!pInfo) return null;
-                                          return (
-                                            <div key={pid} className="flex items-center gap-2">
-                                              <input 
-                                                type="checkbox"
-                                                checked={proveSelezionateDaPreventivo?.includes(pid) || false}
-                                                onChange={(e) => handleToggleTest(pid, e.target.checked)}
-                                                className="h-3 w-3 text-emerald-600 rounded border-slate-300"
-                                              />
-                                              <span className="text-[10px] text-slate-600">{pInfo.nome}</span>
-                                            </div>
-                                          );
-                                        })}
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-
-                                {/* Prove Singole */}
-                                {assocPrev.proveSelezionate?.length > 0 && (
-                                  <div className="border border-slate-200 rounded-md p-2">
-                                    <div className="text-[10px] font-bold text-slate-500 mb-2 pb-1 border-b border-slate-100 uppercase tracking-wider">Prove Singole</div>
-                                    <div className="space-y-1.5">
-                                      {assocPrev.proveSelezionate.map(item => {
-                                        const pInfo = prove.find(x => x.id === item.provaId);
-                                        if (!pInfo) return null;
-                                        return (
-                                          <div key={item.provaId} className="flex items-center gap-2">
-                                            <input 
-                                              type="checkbox"
-                                              checked={proveSelezionateDaPreventivo?.includes(item.provaId) || false}
-                                              onChange={(e) => handleToggleTest(item.provaId, e.target.checked)}
-                                              className="h-3.5 w-3.5 text-emerald-600 rounded border-slate-300"
-                                            />
-                                            <span className="text-xs text-slate-700 font-medium flex items-center gap-1.5 flex-wrap">
-                                              {item.gruppo && item.gruppo !== 'Generale' && (
-                                                <span className="text-[9px] bg-slate-200 text-slate-800 font-extrabold px-1.5 py-0.5 rounded tracking-wide uppercase">
-                                                  {item.gruppo}
-                                                </span>
-                                              )}
-                                              <span>{pInfo.nome}</span>
-                                              {item.opzionale && <span className="text-[9px] bg-slate-200 text-slate-600 px-1 rounded ml-1">Opzionale</span>}
-                                            </span>
-                                          </div>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-                                )}
-                              </>
-                            );
-                          })()}
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+                          </>
                         </div>
                       </div>
-                    )}
+                      );
+                    })()}
 
                     {/* Avviso di Allerta / Blocco & Informazioni di Tracciabilità (Modalità Preventivo) */}
                     <div className={`mt-2.5 p-3 rounded-xl border text-[11px] leading-relaxed transition-all ${
@@ -4374,7 +4486,7 @@ export function AccettazioneSection({
                         : 'bg-emerald-50 border-emerald-200 text-emerald-800'
                     }`}>
                       <div className="flex gap-2 items-start">
-                        <AlertTriangle className={`h-4 w-4 shrink-0 mt-0.5 ${!preventivoId ? 'text-rose-650' : 'text-emerald-700'}`} />
+                        <AlertTriangle className={`h-4 w-4 shrink-0 mt-0.5 ${!preventivoId ? 'text-rose-600' : 'text-emerald-700'}`} />
                         <div>
                           <p className="font-extrabold uppercase text-[9.5px] tracking-wider">
                             {!preventivoId ? "⚠️ SELEZIONA UN PREVENTIVO O CAMBIA MODALITÀ" : "✅ COERENZA FLUSSO ACCETTAZIONE CON PREVENTIVO"}
@@ -4384,59 +4496,17 @@ export function AccettazioneSection({
                               ? "Seleziona un preventivo dall'elenco qui sopra, oppure clicca su '2. Diretta da Listino' o '3. Uso Interno / QC' se il campione non ha un preventivo." 
                               : "Preventivo correttamente collegato. All'atto del salvataggio, la scheda campione verrà inviata direttamente al modulo Fatturazione per €" + (() => {
                                 const assocPrev = preventivi.find(p => p.id === preventivoId);
-                                if (!assocPrev) return '0.00';
-                                if (assocPrev.isTotaleManualeForfait) {
-                                  return Number((assocPrev.totaleManualeForfait ?? assocPrev.totale) || 0).toFixed(2);
-                                }
-                                if (!proveSelezionateDaPreventivo || proveSelezionateDaPreventivo.length === 0) {
-                                  return Number(assocPrev.totale || 0).toFixed(2);
-                                }
-
-                                const nonOptIds = new Set<string>();
-                                const optIds = new Set<string>();
-                                assocPrev.proveSelezionate?.forEach(item => {
-                                  if (item.opzionale) optIds.add(item.provaId);
-                                  else nonOptIds.add(item.provaId);
-                                });
-                                assocPrev.pacchettiSelezionati?.forEach(item => {
-                                  const pack = pacchetti.find(x => x.id === item.pacchettoId);
-                                  pack?.proveIds?.forEach(pid => {
-                                    if (item.opzionale) optIds.add(pid);
-                                    else nonOptIds.add(pid);
-                                  });
-                                });
-
-                                const allNonOptSelected = nonOptIds.size > 0 && Array.from(nonOptIds).every(id => proveSelezionateDaPreventivo.includes(id));
-                                const anyOptSelected = Array.from(optIds).some(id => !nonOptIds.has(id) && proveSelezionateDaPreventivo.includes(id));
-                                if (allNonOptSelected && !anyOptSelected) {
-                                  return Number(assocPrev.totale || 0).toFixed(2);
-                                }
-
-                                let total = 0;
-                                assocPrev.proveSelezionate?.forEach(item => {
-                                  if (proveSelezionateDaPreventivo.includes(item.provaId)) {
-                                    total += (item.prezzoApplicato * item.quantita);
-                                  }
-                                });
-                                
-                                assocPrev.pacchettiSelezionati?.forEach(item => {
-                                  const pack = pacchetti.find(x => x.id === item.pacchettoId);
-                                  if (pack) {
-                                    const isSelected = pack.proveIds.some(pid => proveSelezionateDaPreventivo.includes(pid));
-                                    if (isSelected) {
-                                      total += (item.prezzoApplicato * item.quantita);
-                                    }
-                                  }
-                                });
-
-                                if (assocPrev.scontoPercentuale) {
-                                  total = total - (total * assocPrev.scontoPercentuale / 100);
-                                }
-                                
-                                return total.toFixed(2);
+                                const activeMatrice = matrice === 'Altro...' ? customMatrice.trim() : matrice;
+                                return computeSelectedSampleTotalFromQuote(
+                                  assocPrev,
+                                  proveSelezionateDaPreventivo,
+                                  prove,
+                                  pacchetti,
+                                  activeMatrice
+                                ).toFixed(2);
                               })() + "."}
                           </p>
-                          <p className="text-[10px] mt-1 text-slate-550 leading-relaxed font-normal">
+                          <p className="text-[10px] mt-1 text-slate-600 leading-relaxed font-normal">
                             💡 <strong>Multiuso Preventivo:</strong> Puoi associare lo stesso identico preventivo a più campioni differenti consegnati dallo stesso cliente.
                           </p>
                           {preventivoId && onViewPreventivo && (
@@ -5938,25 +6008,13 @@ export function AccettazioneSection({
                                     Codice: <strong className="text-slate-800">{assocPrev.codice}</strong>
                                   </p>
                                   <p>Data: {assocPrev.dataCreazione}</p>
-                                  <p>Totale Campione: <strong className="text-slate-800">€{(() => {
-                                    if (!acc.proveSelezionateDaPreventivo) return assocPrev.totale.toFixed(2);
-                                    let total = 0;
-                                    assocPrev.proveSelezionate?.forEach(item => {
-                                      if (acc.proveSelezionateDaPreventivo?.includes(item.provaId)) {
-                                        total += (item.prezzoApplicato * item.quantita);
-                                      }
-                                    });
-                                    assocPrev.pacchettiSelezionati?.forEach(item => {
-                                      const pack = pacchetti.find(x => x.id === item.pacchettoId);
-                                      if (pack && pack.proveIds.some(pid => acc.proveSelezionateDaPreventivo?.includes(pid))) {
-                                        total += (item.prezzoApplicato * item.quantita);
-                                      }
-                                    });
-                                    if (assocPrev.scontoPercentuale) {
-                                      total = total - (total * assocPrev.scontoPercentuale / 100);
-                                    }
-                                    return total.toFixed(2);
-                                  })()}</strong></p>
+                                  <p>Totale Campione: <strong className="text-slate-800">€{computeSelectedSampleTotalFromQuote(
+                                    assocPrev,
+                                    acc.proveSelezionateDaPreventivo,
+                                    prove,
+                                    pacchetti,
+                                    acc.matrice
+                                  ).toFixed(2)}</strong></p>
                                 </div>
                               ) : acc.modalitaAccettazione === 'uso_interno' ? (
                                 <div className="text-cyan-900 space-y-0.5">

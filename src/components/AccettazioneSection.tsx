@@ -29,6 +29,12 @@ import {
   computeSelectedSampleTotalFromQuote,
   formatEuroIt
 } from '../utils/preventiviPacchettiTotals';
+import {
+  doesPreventivoMatchAcceptanceContext,
+  resolveClientsWhenSelectingPreventivo,
+  shouldKeepSelectedPreventivoOnPayerChange,
+  isIntermediaryClientType
+} from '../utils/intermediarioPreventivoHelpers';
 import { 
   Building,
   Layers, 
@@ -1346,6 +1352,7 @@ export function AccettazioneSection({
   const [directTestsCategoryFilter, setDirectTestsCategoryFilter] = useState<string>('Tutte');
   const [autoApprovalBanner, setAutoApprovalBanner] = useState<{ quoteCode: string; sampleCode: string; isEdit?: boolean } | null>(null);
   const [mostraPreventiviScaduti, setMostraPreventiviScaduti] = useState<boolean>(false);
+  const [mostraPreventiviTerzi, setMostraPreventiviTerzi] = useState<boolean>(false);
 
   useEffect(() => {
     if (autoApprovalBanner) {
@@ -2093,6 +2100,7 @@ export function AccettazioneSection({
     setModalitaAccettazione('preventivo');
     setPreventivoId('');
     setProveSelezionateDaPreventivo(null);
+    setMostraPreventiviTerzi(false);
     setPacchettiDirettiSelezionati([]);
     setDirectTestsSearch('');
     setDirectTestsCategoryFilter('Tutte');
@@ -2324,14 +2332,19 @@ export function AccettazioneSection({
       const targetPrev = preventivi.find(p => p.id === pendingPreventivoId);
       if (targetPrev) {
         handleOpenAdd();
-        const billClientId = targetPrev.clienteId;
-        const rdpClientId = targetPrev.clienteFinaleId || targetPrev.clienteId;
-        setDestinatarioFatturaId(billClientId);
-        setIntestatarioId(rdpClientId);
-        setCopiaFattura(billClientId === rdpClientId);
+        const resolved = resolveClientsWhenSelectingPreventivo({
+          preventivo: targetPrev,
+          clients
+        });
+        setDestinatarioFatturaId(resolved.billClientId);
+        setIntestatarioId(resolved.rdpClientId);
+        setCopiaFattura(resolved.copiaFattura);
         setPreventivoId(targetPrev.id);
+        if (targetPrev.isPreventivoPerContoTerzi || targetPrev.fatturazioneACaricoClienteFinale) {
+          setMostraPreventiviTerzi(true);
+        }
 
-        const rdpClientName = clients.find(c => c.id === rdpClientId)?.denominazione || '';
+        const rdpClientName = clients.find(c => c.id === resolved.rdpClientId)?.denominazione || '';
         if (targetPrev.destinatarioFinale && targetPrev.destinatarioFinale !== 'Stesso Committente') {
           setDestinatarioFinale(targetPrev.destinatarioFinale);
           setIsDestinatarioModificatoManualmente(true);
@@ -2425,13 +2438,38 @@ export function AccettazioneSection({
 
   const handleClientePagatoreChange = (id: string) => {
     setDestinatarioFatturaId(id);
+    const nextRdpId = copiaFattura ? id : intestatarioId;
     if (copiaFattura) {
       setIntestatarioId(id);
       updateDestinatarioFinaleAutomaticamente(id);
     }
     if (modalitaAccettazione === 'preventivo') {
-      // Auto-seleziona l'ultimo preventivo valido/attivo per quel cliente pagatore (Approvato o In Approvazione)
-      const clientPrev = preventivi.filter(p => p.clienteId === id && (p.stato === 'Approvato' || p.stato === 'In Approvazione'));
+      const currentSelectedPrev = preventivi.find(p => p.id === preventivoId);
+      // Se è già selezionato un preventivo emesso ad Amministratore di Condominio / Commercialista / Studio (o modalità terzi attiva), NON azzerarlo!
+      if (
+        shouldKeepSelectedPreventivoOnPayerChange({
+          currentPreventivo: currentSelectedPrev,
+          newPayerId: id,
+          clients,
+          includeThirdPartyQuotes: mostraPreventiviTerzi
+        })
+      ) {
+        return;
+      }
+
+      // Altrimenti auto-seleziona l'ultimo preventivo valido/attivo pertinente per questo cliente o il suo studio collegato
+      const clientPrev = preventivi.filter(
+        p =>
+          (p.stato === 'Approvato' || p.stato === 'In Approvazione') &&
+          doesPreventivoMatchAcceptanceContext({
+            preventivo: p,
+            destinatarioFatturaId: id,
+            intestatarioId: nextRdpId,
+            clients,
+            includeThirdPartyQuotes: false
+          }) &&
+          !(p.isPreventivoPerContoTerzi && !p.clienteFinaleId && p.clienteId !== id && clients.find(c => c.id === id)?.studioIntermediarioId !== p.clienteId)
+      );
       if (clientPrev.length > 0) {
         setPreventivoId(clientPrev[clientPrev.length - 1].id);
       } else {
@@ -4140,30 +4178,50 @@ export function AccettazioneSection({
                 {/* CASO 1: Preventivo / Quotazione Associato */}
                 {modalitaAccettazione === 'preventivo' ? (
                   <div>
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-1">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 mb-1">
                       <label className="block text-xs font-extrabold text-slate-700 flex items-center gap-1">
                         <FileSpreadsheet className="h-3.5 w-3.5 text-amber-500" />
                         Preventivo o Offerta Associata al Campione (*)
                       </label>
-                      <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 cursor-pointer hover:text-slate-800 select-none">
-                        <input
-                          type="checkbox"
-                          checked={mostraPreventiviScaduti}
-                          onChange={(e) => setMostraPreventiviScaduti(e.target.checked)}
-                          className="rounded border-slate-300 text-amber-600 focus:ring-amber-500 h-3.5 w-3.5 cursor-pointer"
-                        />
-                        <span>Mostra anche Scaduti / Rifiutati</span>
-                      </label>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <label
+                          className="inline-flex items-center gap-1.5 text-[11px] font-bold text-indigo-700 cursor-pointer hover:text-indigo-900 select-none"
+                          title="Consente di richiamare un preventivo intestato ad Amministratore di Condominio, Commercialista o Studio mantenendo il Condominio/Cliente scelto sopra come soggetto pagatore e destinatario RdP"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={mostraPreventiviTerzi}
+                            onChange={(e) => setMostraPreventiviTerzi(e.target.checked)}
+                            className="rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500 h-3.5 w-3.5 cursor-pointer"
+                          />
+                          <span>🏢 Mostra anche preventivi di Amministratori / Commercialisti / Terzi</span>
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 cursor-pointer hover:text-slate-800 select-none">
+                          <input
+                            type="checkbox"
+                            checked={mostraPreventiviScaduti}
+                            onChange={(e) => setMostraPreventiviScaduti(e.target.checked)}
+                            className="rounded border-slate-300 text-amber-600 focus:ring-amber-500 h-3.5 w-3.5 cursor-pointer"
+                          />
+                          <span>Mostra anche Scaduti / Rifiutati</span>
+                        </label>
+                      </div>
                     </div>
                     <span className="text-[10px] text-slate-400 block mb-1">
-                      Seleziona il preventivo del cliente (oppure scegli sopra &ldquo;2. Diretta da Listino&rdquo; se il campione è stato consegnato senza offerta preventiva).
+                      Seleziona il preventivo del cliente o dell&apos;Amministratore di Condominio / Commercialista (oppure scegli sopra &ldquo;2. Diretta da Listino&rdquo;).
                     </span>
                     
                     <SearchableSelect<Preventivo>
                       items={preventivi.filter(p => {
-                        const matchesClient = !destinatarioFatturaId || p.clienteId === destinatarioFatturaId || p.clienteId === intestatarioId;
-                        if (!matchesClient) return false;
                         if (p.id === preventivoId) return true;
+                        const matchesClient = doesPreventivoMatchAcceptanceContext({
+                          preventivo: p,
+                          destinatarioFatturaId,
+                          intestatarioId,
+                          clients,
+                          includeThirdPartyQuotes: mostraPreventiviTerzi
+                        });
+                        if (!matchesClient) return false;
                         if (!mostraPreventiviScaduti && (p.stato === 'Scaduto' || p.stato === 'Rifiutato')) {
                           return false;
                         }
@@ -4174,16 +4232,25 @@ export function AccettazioneSection({
                         setPreventivoId(val);
                         const foundPrev = preventivi.find(p => p.id === val);
                         if (foundPrev && foundPrev.clienteId) {
-                          const billClientId = foundPrev.clienteId;
-                          const rdpClientId = foundPrev.clienteFinaleId || foundPrev.clienteId;
-                          setDestinatarioFatturaId(billClientId);
-                          setIntestatarioId(rdpClientId);
-                          setCopiaFattura(billClientId === rdpClientId);
-                          updateDestinatarioFinaleAutomaticamente(rdpClientId);
+                          const resolved = resolveClientsWhenSelectingPreventivo({
+                            preventivo: foundPrev,
+                            currentDestinatarioFatturaId: destinatarioFatturaId,
+                            currentIntestatarioId: intestatarioId,
+                            currentCopiaFattura: copiaFattura,
+                            preserveCurrentPayerIfThirdParty: mostraPreventiviTerzi,
+                            clients
+                          });
+                          setDestinatarioFatturaId(resolved.billClientId);
+                          setIntestatarioId(resolved.rdpClientId);
+                          setCopiaFattura(resolved.copiaFattura);
+                          updateDestinatarioFinaleAutomaticamente(resolved.rdpClientId);
                         }
                       }}
                       getDisplayValue={(p) => {
                         const clientName = clients.find(cl => cl.id === p.clienteId)?.denominazione || 'Sconosciuto';
+                        const finalClientName = p.clienteFinaleId
+                          ? (clients.find(cl => cl.id === p.clienteFinaleId)?.denominazione || p.nomeClienteFinale || '')
+                          : (p.nomeClienteFinale || '');
                         const badgeStato = p.stato === 'Scaduto' 
                           ? '⚠️ [SCADUTO]' 
                           : p.stato === 'Rifiutato' 
@@ -4191,16 +4258,76 @@ export function AccettazioneSection({
                             : p.stato === 'In Approvazione'
                               ? '⏳ [IN APPROVAZIONE]'
                               : '✅ [APPROVATO]';
-                        return `${p.codice} • ${badgeStato} • Totale: €${p.totale} (${clientName})`;
+                        const contextSuffix = finalClientName
+                          ? ` (${clientName} → ${finalClientName})`
+                          : (p.isPreventivoPerContoTerzi || p.fatturazioneACaricoClienteFinale)
+                          ? ` (${clientName} • Conto Condomini/Terzi)`
+                          : ` (${clientName})`;
+                        return `${p.codice} • ${badgeStato} • Totale: €${p.totale}${contextSuffix}`;
                       }}
                       getSearchText={(p) => {
                         const clientName = clients.find(cl => cl.id === p.clienteId)?.denominazione || 'Sconosciuto';
-                        return `${p.codice} ${p.totale} ${clientName} ${p.stato}`;
+                        const finalClientName = p.clienteFinaleId
+                          ? (clients.find(cl => cl.id === p.clienteFinaleId)?.denominazione || p.nomeClienteFinale || '')
+                          : (p.nomeClienteFinale || '');
+                        return `${p.codice} ${p.totale} ${clientName} ${finalClientName} ${p.nomeProfessionista || ''} ${p.stato}`;
                       }}
                       getItemId={(p) => p.id}
-                      placeholder="Digita per cercare il preventivo, offerta o cliente..."
+                      placeholder="Digita per cercare il preventivo, offerta, studio o cliente..."
                       required
                     />
+
+                    {/* Riepilogo trasparente quando il preventivo è intestato ad Amministratore / Commercialista diverso dal Condominio che paga */}
+                    {(() => {
+                      const selP = preventivi.find(p => p.id === preventivoId);
+                      if (!selP) return null;
+                      const quoteOwner = clients.find(c => c.id === selP.clienteId);
+                      const payerClient = clients.find(c => c.id === destinatarioFatturaId);
+                      const rdpTargetId = copiaFattura ? destinatarioFatturaId : intestatarioId;
+                      const rdpClient = clients.find(c => c.id === rdpTargetId);
+
+                      const isThirdParty =
+                        Boolean(selP.isPreventivoPerContoTerzi) ||
+                        Boolean(selP.fatturazioneACaricoClienteFinale) ||
+                        isIntermediaryClientType(quoteOwner) ||
+                        (Boolean(destinatarioFatturaId) && selP.clienteId !== destinatarioFatturaId);
+
+                      if (!isThirdParty) return null;
+
+                      const stillPointingToIntermediary =
+                        destinatarioFatturaId === selP.clienteId &&
+                        (selP.isPreventivoPerContoTerzi || selP.fatturazioneACaricoClienteFinale || isIntermediaryClientType(quoteOwner)) &&
+                        !selP.clienteFinaleId;
+
+                      return (
+                        <div className={`mt-2.5 p-3 rounded-xl border text-xs space-y-1 shadow-2xs ${
+                          stillPointingToIntermediary
+                            ? 'bg-amber-50 border-amber-300 text-amber-950'
+                            : 'bg-indigo-50/70 border-indigo-200 text-indigo-950'
+                        }`}>
+                          <div className="font-extrabold text-[11px] uppercase tracking-wide flex items-center gap-1.5">
+                            <span>🏢 Preventivo tramite Amministratore / Commercialista / Studio</span>
+                          </div>
+                          {stillPointingToIntermediary ? (
+                            <p className="text-[11px] text-amber-900 leading-snug">
+                              Il preventivo <strong>{selP.codice}</strong> è intestato a <strong>{quoteOwner?.denominazione || 'Studio/Amministratore'}</strong>. Seleziona ora qui sopra nel campo <strong>&ldquo;Il Cliente (Colui che paga)&rdquo;</strong> il <strong>Condominio / Cliente finale</strong> che consegna il campione e paga la fattura: il preventivo resterà agganciato automaticamente.
+                            </p>
+                          ) : (
+                            <div className="text-[11px] text-indigo-900 leading-snug space-y-0.5">
+                              <div>
+                                • <strong>Offerta di riferimento:</strong> <span className="font-mono font-bold">{selP.codice}</span> intestata a <strong>{quoteOwner?.denominazione || 'N/D'}</strong>
+                              </div>
+                              <div>
+                                • <strong>Chi paga (Fatturazione):</strong> <strong>{payerClient?.denominazione || 'N/D'}</strong>
+                              </div>
+                              <div>
+                                • <strong>Destinatario Rapporto di Prova (RdP):</strong> <strong>{rdpClient?.denominazione || 'N/D'}</strong>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {/* Avvisi Contestuali sullo Stato del Preventivo Selezionato */}
                     {(() => {

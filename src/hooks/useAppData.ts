@@ -15,6 +15,7 @@ import {
 } from '../types';
 import { computeSelectedSampleTotalFromQuote } from '../utils/preventiviPacchettiTotals';
 import { isDateFromBillingStart, isPraticaFromBillingStart } from '../utils/fatturazioneHelpers';
+import { buildBillingPracticeReferenceNote } from '../utils/intermediarioPreventivoHelpers';
 import {
   isSupabaseConfigured,
   supabase,
@@ -1570,7 +1571,12 @@ export function useAppData() {
         statoFatturazione: 'Da fatturare',
         numeroFattura: '',
         dataFattura: '',
-        note: newAcc.noteLab || ''
+        note: buildBillingPracticeReferenceNote({
+          baseNote: newAcc.noteLab || '',
+          preventivo,
+          billClientId: newAcc.destinatarioFatturaClienteId,
+          clients
+        })
       };
       setPraticheFatturazione(prev => [...prev, newPratica!]);
     }
@@ -1730,7 +1736,12 @@ export function useAppData() {
           // Pratiche già fatturate o annullate: l'importo registrato non viene alterato da modifiche al campione
           importo: isLockedPratica ? copy[idx].importo : fieldsToUpdate.importo,
           // Preserva le note amministrative già registrate sulla pratica (es. estremi fattura XML, CIG, note incasso)
-          note: copy[idx].note ? copy[idx].note : (updatedAcc.noteLab || '')
+          note: buildBillingPracticeReferenceNote({
+            baseNote: copy[idx].note ? copy[idx].note : (updatedAcc.noteLab || ''),
+            preventivo,
+            billClientId: updatedAcc.destinatarioFatturaClienteId,
+            clients
+          })
         };
         resolvedPractice = copy[idx];
         return copy;
@@ -1741,7 +1752,12 @@ export function useAppData() {
           statoFatturazione: 'Da fatturare',
           numeroFattura: '',
           dataFattura: '',
-          note: updatedAcc.noteLab || '',
+          note: buildBillingPracticeReferenceNote({
+            baseNote: updatedAcc.noteLab || '',
+            preventivo,
+            billClientId: updatedAcc.destinatarioFatturaClienteId,
+            clients
+          }),
           ...fieldsToUpdate
         };
         resolvedPractice = newPratica;

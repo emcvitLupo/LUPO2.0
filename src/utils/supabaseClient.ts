@@ -125,30 +125,88 @@ export function mapDbToClient(db: any): Client {
 
 export async function fetchClientsFromSupabase(): Promise<Client[]> {
   if (!supabase) return [];
-  const { data, error } = await supabase
-    .from('clienti')
-    .select('*')
-    .order('denominazione', { ascending: true });
+  const [{ data, error }, extMetaMap] = await Promise.all([
+    supabase.from('clienti').select('*').order('denominazione', { ascending: true }),
+    fetchJsonMetaFromImpostazioni<ClientExtMeta>(CLIENTI_EXT_META_KEY)
+  ]);
   if (error) throw error;
-  return (data || []).map(mapDbToClient);
+  return (data || []).map(row => {
+    const mapped = mapDbToClient(row);
+    const meta = extMetaMap[mapped.id];
+    if (meta?.tipologiaCliente) {
+      mapped.tipologiaCliente = meta.tipologiaCliente;
+    } else if (row.tipologia_cliente) {
+      mapped.tipologiaCliente = row.tipologia_cliente;
+    }
+    if (meta?.studioIntermediarioId) {
+      mapped.studioIntermediarioId = meta.studioIntermediarioId;
+    } else if (row.studio_intermediario_id) {
+      mapped.studioIntermediarioId = row.studio_intermediario_id;
+    }
+    return mapped;
+  });
+}
+
+function extractClientExtMeta(client: Client): ClientExtMeta | null {
+  const meta: ClientExtMeta = {};
+  if (client.tipologiaCliente && client.tipologiaCliente !== 'Diretto') {
+    meta.tipologiaCliente = client.tipologiaCliente;
+  }
+  if (client.studioIntermediarioId && client.studioIntermediarioId.trim()) {
+    meta.studioIntermediarioId = client.studioIntermediarioId.trim();
+  }
+  return Object.keys(meta).length > 0 ? meta : null;
+}
+
+async function syncSingleClientExtMeta(client: Client): Promise<void> {
+  if (!supabase) return;
+  const metaMap = await fetchJsonMetaFromImpostazioni<ClientExtMeta>(CLIENTI_EXT_META_KEY);
+  const extracted = extractClientExtMeta(client);
+  if (extracted) {
+    metaMap[client.id] = extracted;
+  } else {
+    delete metaMap[client.id];
+  }
+  await saveJsonMetaToImpostazioni(CLIENTI_EXT_META_KEY, metaMap);
+}
+
+async function syncAllClientiExtMeta(clientsList: Client[]): Promise<void> {
+  if (!supabase) return;
+  const metaMap = await fetchJsonMetaFromImpostazioni<ClientExtMeta>(CLIENTI_EXT_META_KEY);
+  for (const c of clientsList) {
+    const extracted = extractClientExtMeta(c);
+    if (extracted) {
+      metaMap[c.id] = extracted;
+    } else {
+      delete metaMap[c.id];
+    }
+  }
+  await saveJsonMetaToImpostazioni(CLIENTI_EXT_META_KEY, metaMap);
 }
 
 export async function insertClientToSupabase(client: Client): Promise<void> {
   if (!supabase) return;
   const { error } = await supabase.from('clienti').insert([mapClientToDb(client)]);
   if (error) throw error;
+  await syncSingleClientExtMeta(client);
 }
 
 export async function updateClientInSupabase(client: Client): Promise<void> {
   if (!supabase) return;
   const { error } = await supabase.from('clienti').upsert([mapClientToDb(client)]);
   if (error) throw error;
+  await syncSingleClientExtMeta(client);
 }
 
 export async function deleteClientFromSupabase(id: string): Promise<void> {
   if (!supabase) return;
   const { error } = await supabase.from('clienti').delete().eq('id', id);
   if (error) throw error;
+  const metaMap = await fetchJsonMetaFromImpostazioni<ClientExtMeta>(CLIENTI_EXT_META_KEY);
+  if (id in metaMap) {
+    delete metaMap[id];
+    await saveJsonMetaToImpostazioni(CLIENTI_EXT_META_KEY, metaMap);
+  }
 }
 
 // ==========================================
@@ -158,9 +216,17 @@ const PROVE_EXT_META_KEY = 'lims_prove_ext_meta';
 const ACCETTAZIONI_INVIO_META_KEY = 'lims_accettazioni_rdp_invio_meta';
 const REAGENTI_EXT_META_KEY = 'lims_reagenti_ext_meta';
 const PREVENTIVI_EXT_META_KEY = 'lims_preventivi_ext_meta';
+const CLIENTI_EXT_META_KEY = 'lims_clienti_ext_meta';
+
+interface ClientExtMeta {
+  tipologiaCliente?: Client['tipologiaCliente'];
+  studioIntermediarioId?: string;
+}
 
 interface PreventivoExtMeta {
   forfaitPerGruppo?: Record<string, number>;
+  isPreventivoPerContoTerzi?: boolean;
+  fatturazioneACaricoClienteFinale?: boolean;
 }
 
 interface ReagenteExtMeta {
@@ -570,16 +636,27 @@ export function mapDbToPreventivo(db: any): Preventivo {
 }
 
 function extractPreventivoExtMeta(p: Preventivo): PreventivoExtMeta | null {
-  if (!p.forfaitPerGruppo || typeof p.forfaitPerGruppo !== 'object') return null;
-  const cleaned: Record<string, number> = {};
-  for (const [k, v] of Object.entries(p.forfaitPerGruppo)) {
-    const key = k.trim();
-    const num = Number(v);
-    if (key && Number.isFinite(num) && num >= 0) {
-      cleaned[key] = num;
+  const meta: PreventivoExtMeta = {};
+  if (p.forfaitPerGruppo && typeof p.forfaitPerGruppo === 'object') {
+    const cleaned: Record<string, number> = {};
+    for (const [k, v] of Object.entries(p.forfaitPerGruppo)) {
+      const key = k.trim();
+      const num = Number(v);
+      if (key && Number.isFinite(num) && num >= 0) {
+        cleaned[key] = num;
+      }
+    }
+    if (Object.keys(cleaned).length > 0) {
+      meta.forfaitPerGruppo = cleaned;
     }
   }
-  return Object.keys(cleaned).length > 0 ? { forfaitPerGruppo: cleaned } : null;
+  if (p.isPreventivoPerContoTerzi) {
+    meta.isPreventivoPerContoTerzi = true;
+  }
+  if (p.fatturazioneACaricoClienteFinale) {
+    meta.fatturazioneACaricoClienteFinale = true;
+  }
+  return Object.keys(meta).length > 0 ? meta : null;
 }
 
 async function syncSinglePreventivoExtMeta(p: Preventivo): Promise<void> {
@@ -622,6 +699,12 @@ export async function fetchPreventiviFromSupabase(): Promise<Preventivo[]> {
       mapped.forfaitPerGruppo = meta.forfaitPerGruppo;
     } else if (row.forfait_per_gruppo && typeof row.forfait_per_gruppo === 'object') {
       mapped.forfaitPerGruppo = row.forfait_per_gruppo;
+    }
+    if (meta?.isPreventivoPerContoTerzi !== undefined) {
+      mapped.isPreventivoPerContoTerzi = Boolean(meta.isPreventivoPerContoTerzi);
+    }
+    if (meta?.fatturazioneACaricoClienteFinale !== undefined) {
+      mapped.fatturazioneACaricoClienteFinale = Boolean(meta.fatturazioneACaricoClienteFinale);
     }
     return mapped;
   });
@@ -1595,6 +1678,7 @@ export async function syncAllLocalDataToSupabase(
   if (clients.length > 0) {
     const { error } = await supabase.from('clienti').upsert(clients.map(mapClientToDb));
     if (error) throw new Error("Errore durante il caricamento dei Clienti: " + error.message);
+    await syncAllClientiExtMeta(clients);
   }
 
   // Sync prove

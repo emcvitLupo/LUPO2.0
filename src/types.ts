@@ -12,7 +12,14 @@ export interface Client {
   indirizzo?: string;
   comune?: string;
   note?: string;
-  tipologiaCliente?: 'Diretto' | 'Libero Professionista / Studio Tecnico' | 'Ente Pubblico' | 'Altro';
+  tipologiaCliente?:
+    | 'Diretto'
+    | 'Libero Professionista / Studio Tecnico'
+    | 'Amministratore di Condominio / Commercialista'
+    | 'Ente Pubblico'
+    | 'Altro';
+  // ID opzionale dell'Amministratore di Condominio / Commercialista / Studio Tecnico di riferimento
+  studioIntermediarioId?: string;
   // Fatturato annuo complessivo (es. { "2024": 15200, "2025": 18400 })
   fatturatoAnnuo: Record<string, number>;
   // Fatturato suddiviso per categoria merceologica e anno (es. { "Oli": { "2024": 5000, "2025": 6000 } })
@@ -137,11 +144,13 @@ export interface Preventivo {
   titoloModulo?: string;
   includePrivacy?: boolean;
   privacyText?: string;
-  // ── Libero Professionista & Cliente Finale Collegato ──
+  // ── Libero Professionista / Amministratore di Condominio & Cliente Finale Collegato ──
   professionistaId?: string;      // ID del Libero Professionista / Studio Tecnico intermediario
   nomeProfessionista?: string;    // Snapshot Nome Professionista / Studio
-  clienteFinaleId?: string;       // ID del Cliente Finale per conto del quale si fa l'analisi
+  clienteFinaleId?: string;       // ID del Cliente Finale / Condominio per conto del quale si fa l'analisi
   nomeClienteFinale?: string;     // Snapshot Nome Cliente Finale (se diverso da clienteId)
+  isPreventivoPerContoTerzi?: boolean;          // Preventivo richiesto da Amministratore/Commercialista per conto di condomini/clienti gestiti
+  fatturazioneACaricoClienteFinale?: boolean;   // Se true, fattura (chi paga) e RdP sono intestati al Condominio/Cliente Finale anziché all'intestatario del preventivo
   includeContract?: boolean;
   contractText?: string;
   contractModelName?: string;

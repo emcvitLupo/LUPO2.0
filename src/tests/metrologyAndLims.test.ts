@@ -69,6 +69,13 @@ import {
   isFatturazioneAdmin
 } from '../utils/fatturazioneHelpers';
 import {
+  isIntermediaryClientType,
+  doesPreventivoMatchAcceptanceContext,
+  resolveClientsWhenSelectingPreventivo,
+  shouldKeepSelectedPreventivoOnPayerChange,
+  buildBillingPracticeReferenceNote
+} from '../utils/intermediarioPreventivoHelpers';
+import {
   calculateMicrobiologiaDiluizioni,
   roundIso7218TwoSigFigs,
   formatIso7218Scientific,
@@ -1043,4 +1050,151 @@ test('22. Fatturazione: decorrenza dal 01/01/2027, data fattura predefinita e pe
   assert.equal(isFatturazioneAdmin('admin', 'AM'), false);
   assert.equal(isFatturazioneAdmin('utente', 'UTENTE'), false);
   assert.equal(isFatturazioneAdmin(null, null), true);
+});
+
+test('23. Flusso Amministratore di Condominio / Commercialista -> Fattura e RdP al Condominio / Cliente Finale', () => {
+  const clients = [
+    {
+      id: 'c-amm',
+      denominazione: 'Studio Amm. Rossi',
+      tipologiaCliente: 'Amministratore di Condominio / Commercialista' as const,
+      fatturatoAnnuo: {},
+      categorieFatturato: {}
+    },
+    {
+      id: 'c-cond1',
+      denominazione: 'Condominio Parco Verde',
+      tipologiaCliente: 'Diretto' as const,
+      studioIntermediarioId: 'c-amm',
+      fatturatoAnnuo: {},
+      categorieFatturato: {}
+    },
+    {
+      id: 'c-cond2',
+      denominazione: 'Condominio Sole',
+      tipologiaCliente: 'Diretto' as const,
+      fatturatoAnnuo: {},
+      categorieFatturato: {}
+    }
+  ];
+
+  assert.equal(isIntermediaryClientType(clients[0]), true);
+  assert.equal(isIntermediaryClientType(clients[1]), false);
+
+  // Caso A: Preventivo intestato allo Studio Amm. Rossi con Condominio Parco Verde già indicato e fatturazione a suo carico
+  const quoteSpecificCondo = {
+    id: 'pr-1',
+    codice: 'PREV-2027-010',
+    clienteId: 'c-amm',
+    clienteFinaleId: 'c-cond1',
+    nomeClienteFinale: 'Condominio Parco Verde',
+    isPreventivoPerContoTerzi: true,
+    fatturazioneACaricoClienteFinale: true,
+    dataCreazione: '2027-01-10',
+    stato: 'Approvato' as const,
+    proveSelezionate: [],
+    pacchettiSelezionati: [],
+    totale: 250
+  };
+
+  // Quando in Accettazione è selezionato Condominio Parco Verde, il preventivo dell'Amministratore compare subito
+  assert.equal(
+    doesPreventivoMatchAcceptanceContext({
+      preventivo: quoteSpecificCondo,
+      destinatarioFatturaId: 'c-cond1',
+      intestatarioId: 'c-cond1',
+      clients
+    }),
+    true
+  );
+
+  // Selezionando il preventivo, sia Chi Paga (Fattura) sia Destinatario RdP vengono impostati sul Condominio Parco Verde
+  const resolvedA = resolveClientsWhenSelectingPreventivo({
+    preventivo: quoteSpecificCondo,
+    clients
+  });
+  assert.equal(resolvedA.billClientId, 'c-cond1');
+  assert.equal(resolvedA.rdpClientId, 'c-cond1');
+  assert.equal(resolvedA.copiaFattura, true);
+
+  // Caso B: Preventivo quadro intestato allo Studio Amm. Rossi per più condomini (senza clienteFinaleId fisso)
+  const quoteUmbrella = {
+    id: 'pr-2',
+    codice: 'PREV-2027-011',
+    clienteId: 'c-amm',
+    isPreventivoPerContoTerzi: true,
+    fatturazioneACaricoClienteFinale: true,
+    dataCreazione: '2027-01-12',
+    stato: 'Approvato' as const,
+    proveSelezionate: [],
+    pacchettiSelezionati: [],
+    totale: 180
+  };
+
+  // Se l'operatore ha già scelto Condominio Sole come pagatore e seleziona il preventivo quadro, Condominio Sole NON viene sovrascritto
+  const resolvedB = resolveClientsWhenSelectingPreventivo({
+    preventivo: quoteUmbrella,
+    currentDestinatarioFatturaId: 'c-cond2',
+    currentIntestatarioId: 'c-cond2',
+    currentCopiaFattura: true,
+    clients
+  });
+  assert.equal(resolvedB.billClientId, 'c-cond2');
+  assert.equal(resolvedB.rdpClientId, 'c-cond2');
+
+  // Se l'operatore seleziona prima il preventivo dell'Amministratore e POI cambia il pagatore in Condominio Sole, il preventivo NON viene azzerato
+  assert.equal(
+    shouldKeepSelectedPreventivoOnPayerChange({
+      currentPreventivo: quoteUmbrella,
+      newPayerId: 'c-cond2',
+      clients
+    }),
+    true
+  );
+
+  // Caso C: Anche un preventivo ordinario dello Studio Amm. Rossi appare automaticamente scegliendo Condominio Parco Verde (grazie a studioIntermediarioId)
+  const quotePlainStudio = {
+    ...quoteUmbrella,
+    id: 'pr-3',
+    isPreventivoPerContoTerzi: undefined,
+    fatturazioneACaricoClienteFinale: undefined
+  };
+  assert.equal(
+    doesPreventivoMatchAcceptanceContext({
+      preventivo: quotePlainStudio,
+      destinatarioFatturaId: 'c-cond1',
+      intestatarioId: 'c-cond1',
+      clients
+    }),
+    true
+  );
+  assert.equal(
+    shouldKeepSelectedPreventivoOnPayerChange({
+      currentPreventivo: quotePlainStudio,
+      newPayerId: 'c-cond2',
+      clients
+    }),
+    true
+  );
+
+  // Nota trasparente per Fatturazione: fattura al Condominio, riferimento all'offerta dello Studio
+  const billingNote = buildBillingPracticeReferenceNote({
+    baseNote: 'Analisi legionella',
+    preventivo: quoteSpecificCondo,
+    billClientId: 'c-cond1',
+    clients
+  });
+  assert.equal(
+    billingNote,
+    'Analisi legionella — [Rif. Offerta PREV-2027-010 intestata a: Studio Amm. Rossi]'
+  );
+  assert.equal(
+    buildBillingPracticeReferenceNote({
+      baseNote: 'Nota diretta',
+      preventivo: quoteSpecificCondo,
+      billClientId: 'c-amm',
+      clients
+    }),
+    'Nota diretta'
+  );
 });

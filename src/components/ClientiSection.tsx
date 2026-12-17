@@ -163,7 +163,14 @@ export function ClientiSection({
   const [indirizzo, setIndirizzo] = useState('');
   const [comune, setComune] = useState('');
   const [note, setNote] = useState('');
-  const [tipologiaCliente, setTipologiaCliente] = useState<'Diretto' | 'Libero Professionista / Studio Tecnico' | 'Ente Pubblico' | 'Altro'>('Diretto');
+  const [tipologiaCliente, setTipologiaCliente] = useState<
+    | 'Diretto'
+    | 'Libero Professionista / Studio Tecnico'
+    | 'Amministratore di Condominio / Commercialista'
+    | 'Ente Pubblico'
+    | 'Altro'
+  >('Diretto');
+  const [studioIntermediarioId, setStudioIntermediarioId] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   
   // Notifica salvataggio/modifica con avviso P.IVA / CF
@@ -771,6 +778,7 @@ export function ClientiSection({
         indirizzo: indirizzoClean || undefined,
         comune: comuneClean || undefined,
         tipologiaCliente,
+        studioIntermediarioId: studioIntermediarioId.trim() || undefined,
         note: note.trim() || undefined,
         fatturatoAnnuo: selectedClient.fatturatoAnnuo || {},
         categorieFatturato: selectedClient.categorieFatturato || {}
@@ -792,6 +800,7 @@ export function ClientiSection({
         indirizzo: indirizzoClean || undefined,
         comune: comuneClean || undefined,
         tipologiaCliente,
+        studioIntermediarioId: studioIntermediarioId.trim() || undefined,
         note: note.trim() || undefined,
         fatturatoAnnuo: {},
         categorieFatturato: {}
@@ -815,6 +824,7 @@ export function ClientiSection({
     setIndirizzo('');
     setComune('');
     setTipologiaCliente('Diretto');
+    setStudioIntermediarioId('');
     setNote('');
     setInputAnniFatturato([{ anno: '2025', importo: '' }, { anno: '2026', importo: '' }]);
     setInputCategorieFatturato([
@@ -999,6 +1009,7 @@ export function ClientiSection({
                     setIndirizzo('');
                     setComune('');
                     setTipologiaCliente('Diretto');
+                    setStudioIntermediarioId('');
                     setNote('');
                     setInputAnniFatturato([{ anno: '2025', importo: '' }, { anno: '2026', importo: '' }]);
                     setInputCategorieFatturato([
@@ -1373,6 +1384,7 @@ export function ClientiSection({
                           setIndirizzo(selectedClient.indirizzo || '');
                           setComune(selectedClient.comune || '');
                           setTipologiaCliente(selectedClient.tipologiaCliente || 'Diretto');
+                          setStudioIntermediarioId(selectedClient.studioIntermediarioId || '');
                           setNote(selectedClient.note || '');
                           
                           const annualita = Object.entries(selectedClient.fatturatoAnnuo).map(([anno, valore]) => ({
@@ -1463,6 +1475,30 @@ export function ClientiSection({
                         )}
                       </span>
                     </div>
+
+                    {selectedClient.studioIntermediarioId && (() => {
+                      const linkedStudio = clients.find(c => c.id === selectedClient.studioIntermediarioId);
+                      if (!linkedStudio) return null;
+                      return (
+                        <div className="col-span-2 bg-indigo-50/70 p-3.5 rounded-xl border border-indigo-200 flex items-center justify-between gap-2">
+                          <div>
+                            <span className="text-indigo-700 font-extrabold block text-[9px] uppercase tracking-wider">
+                              🏢 Amministratore / Commercialista / Studio di Riferimento
+                            </span>
+                            <span className="text-indigo-950 font-black text-sm block mt-0.5">
+                              {linkedStudio.denominazione}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedClientId(linkedStudio.id)}
+                            className="px-2.5 py-1 bg-white hover:bg-indigo-100 text-indigo-800 border border-indigo-300 rounded-lg text-[10.5px] font-bold transition cursor-pointer shrink-0"
+                          >
+                            Apri Studio
+                          </button>
+                        </div>
+                      );
+                    })()}
 
                     {/* Email */}
                     <div className="space-y-1 relative">
@@ -2365,15 +2401,69 @@ export function ClientiSection({
                       </label>
                       <select
                         value={tipologiaCliente}
-                        onChange={(e) => setTipologiaCliente(e.target.value as any)}
+                        onChange={(e) => {
+                          const nextType = e.target.value as any;
+                          setTipologiaCliente(nextType);
+                          if (
+                            nextType === 'Amministratore di Condominio / Commercialista' ||
+                            nextType === 'Libero Professionista / Studio Tecnico'
+                          ) {
+                            setStudioIntermediarioId('');
+                          }
+                        }}
                         className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white font-medium"
                       >
-                        <option value="Diretto">Diretto (Azienda / Privato)</option>
+                        <option value="Diretto">Diretto (Azienda / Condominio / Privato)</option>
+                        <option value="Amministratore di Condominio / Commercialista">Amministratore di Condominio / Commercialista</option>
                         <option value="Libero Professionista / Studio Tecnico">Libero Professionista / Studio Tecnico</option>
                         <option value="Ente Pubblico">Ente Pubblico</option>
                         <option value="Altro">Altro</option>
                       </select>
                     </div>
+                    {tipologiaCliente !== 'Amministratore di Condominio / Commercialista' &&
+                      tipologiaCliente !== 'Libero Professionista / Studio Tecnico' && (
+                        <div className="md:col-span-2 bg-indigo-50/50 p-3 rounded-xl border border-indigo-200/80">
+                          <label className="block text-xs font-bold text-indigo-950 uppercase mb-1">
+                            🏢 Amministratore di Condominio / Commercialista / Studio di riferimento (Opzionale)
+                          </label>
+                          <select
+                            value={studioIntermediarioId}
+                            onChange={(e) => setStudioIntermediarioId(e.target.value)}
+                            className="w-full px-3 py-1.5 text-sm border border-indigo-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none bg-white font-medium text-slate-800"
+                          >
+                            <option value="">-- Nessuno (Cliente autonomo senza intermediario fisso) --</option>
+                            {clients
+                              .filter(c => !isEditMode || c.id !== selectedClientId)
+                              .sort((a, b) => {
+                                const aIsStudio =
+                                  a.tipologiaCliente === 'Amministratore di Condominio / Commercialista' ||
+                                  a.tipologiaCliente === 'Libero Professionista / Studio Tecnico';
+                                const bIsStudio =
+                                  b.tipologiaCliente === 'Amministratore di Condominio / Commercialista' ||
+                                  b.tipologiaCliente === 'Libero Professionista / Studio Tecnico';
+                                if (aIsStudio && !bIsStudio) return -1;
+                                if (!aIsStudio && bIsStudio) return 1;
+                                return (a.denominazione || '').localeCompare(b.denominazione || '');
+                              })
+                              .map(c => {
+                                const badge =
+                                  c.tipologiaCliente === 'Amministratore di Condominio / Commercialista'
+                                    ? ' [Amm. Condominio / Commercialista]'
+                                    : c.tipologiaCliente === 'Libero Professionista / Studio Tecnico'
+                                    ? ' [Studio Tecnico / Professionista]'
+                                    : '';
+                                return (
+                                  <option key={c.id} value={c.id}>
+                                    {c.denominazione}{badge}
+                                  </option>
+                                );
+                              })}
+                          </select>
+                          <p className="text-[11px] text-indigo-800/80 mt-1 leading-snug">
+                            Collegando qui lo Studio/Amministratore, in <strong>Accettazione Campioni</strong> quando selezionerai questo Condominio/Cliente compariranno automaticamente anche i preventivi intestati al suo Amministratore o Commercialista.
+                          </p>
+                        </div>
+                      )}
                     <div>
                       <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
                         Partita IVA (11 cifre)

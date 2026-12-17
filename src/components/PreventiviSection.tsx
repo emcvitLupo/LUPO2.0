@@ -410,6 +410,8 @@ export function PreventiviSection({
   const [clienteFinaleId, setClienteFinaleId] = useState<string>('');
   const [clienteFinaleSearchText, setClienteFinaleSearchText] = useState<string>('');
   const [isClienteFinaleDropdownOpen, setIsClienteFinaleDropdownOpen] = useState<boolean>(false);
+  const [isPreventivoPerContoTerzi, setIsPreventivoPerContoTerzi] = useState<boolean>(false);
+  const [fatturazioneACaricoClienteFinale, setFatturazioneACaricoClienteFinale] = useState<boolean>(false);
 
   const [clientSearchText, setClientSearchText] = useState(() => {
     const firstClient = clients[0];
@@ -1133,6 +1135,8 @@ export function PreventiviSection({
     setClienteFinaleId(prev.clienteFinaleId || '');
     const exCliFin = clients.find(c => c.id === prev.clienteFinaleId);
     setClienteFinaleSearchText(exCliFin ? exCliFin.denominazione : (prev.nomeClienteFinale || ''));
+    setIsPreventivoPerContoTerzi(Boolean(prev.isPreventivoPerContoTerzi));
+    setFatturazioneACaricoClienteFinale(Boolean(prev.fatturazioneACaricoClienteFinale));
     const exC = clients.find(c => c.id === prev.clienteId);
     setClientSearchText(exC ? exC.denominazione : '');
     setQuoteNotes(prev.note || '');
@@ -1380,6 +1384,8 @@ export function PreventiviSection({
     if (typeof d.professionistaSearchText === 'string') setProfessionistaSearchText(d.professionistaSearchText);
     if (typeof d.clienteFinaleId === 'string') setClienteFinaleId(d.clienteFinaleId);
     if (typeof d.clienteFinaleSearchText === 'string') setClienteFinaleSearchText(d.clienteFinaleSearchText);
+    if (typeof d.isPreventivoPerContoTerzi === 'boolean') setIsPreventivoPerContoTerzi(d.isPreventivoPerContoTerzi);
+    if (typeof d.fatturazioneACaricoClienteFinale === 'boolean') setFatturazioneACaricoClienteFinale(d.fatturazioneACaricoClienteFinale);
     if (typeof d.quoteDestinatarioFinale === 'string') setQuoteDestinatarioFinale(d.quoteDestinatarioFinale);
     if (typeof d.destinatarioSearchText === 'string') setDestinatarioSearchText(d.destinatarioSearchText);
     if (Array.isArray(d.selectedQuoteProve)) setSelectedQuoteProve(d.selectedQuoteProve);
@@ -1413,6 +1419,8 @@ export function PreventiviSection({
         professionistaSearchText,
         clienteFinaleId,
         clienteFinaleSearchText,
+        isPreventivoPerContoTerzi,
+        fatturazioneACaricoClienteFinale,
         quoteDestinatarioFinale,
         destinatarioSearchText,
         selectedQuoteProve,
@@ -1448,6 +1456,8 @@ export function PreventiviSection({
     professionistaSearchText,
     clienteFinaleId,
     clienteFinaleSearchText,
+    isPreventivoPerContoTerzi,
+    fatturazioneACaricoClienteFinale,
     quoteDestinatarioFinale,
     destinatarioSearchText,
     selectedQuoteProve,
@@ -1486,6 +1496,8 @@ export function PreventiviSection({
     setClienteFinaleId('');
     setClienteFinaleSearchText('');
     setIsClienteFinaleDropdownOpen(false);
+    setIsPreventivoPerContoTerzi(false);
+    setFatturazioneACaricoClienteFinale(false);
 
     setSelectedQuoteProve([]);
     setSelectedQuotePacchetti([]);
@@ -2100,6 +2112,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
         nomeProfessionista: profObj ? profObj.denominazione : undefined,
         clienteFinaleId: clienteFinaleId || undefined,
         nomeClienteFinale: cliFinObj ? cliFinObj.denominazione : undefined,
+        isPreventivoPerContoTerzi: isPreventivoPerContoTerzi || undefined,
+        fatturazioneACaricoClienteFinale: fatturazioneACaricoClienteFinale || undefined,
         proveSelezionate: selectedQuoteProve,
         pacchettiSelezionati: selectedQuotePacchetti,
         totale: totalCalculated,
@@ -2147,6 +2161,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
         nomeProfessionista: profObj ? profObj.denominazione : undefined,
         clienteFinaleId: clienteFinaleId || undefined,
         nomeClienteFinale: cliFinObj ? cliFinObj.denominazione : undefined,
+        isPreventivoPerContoTerzi: isPreventivoPerContoTerzi || undefined,
+        fatturazioneACaricoClienteFinale: fatturazioneACaricoClienteFinale || undefined,
         dataCreazione: quoteDataCreazione || new Date().toISOString().split('T')[0],
         stato: 'In Approvazione',
         proveSelezionate: selectedQuoteProve,
@@ -2206,6 +2222,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
         nomeProfessionista: profObj ? profObj.denominazione : undefined,
         clienteFinaleId: clienteFinaleId || undefined,
         nomeClienteFinale: cliFinObj ? cliFinObj.denominazione : undefined,
+        isPreventivoPerContoTerzi: isPreventivoPerContoTerzi || undefined,
+        fatturazioneACaricoClienteFinale: fatturazioneACaricoClienteFinale || undefined,
         dataCreazione: quoteDataCreazione || new Date().toISOString().split('T')[0],
         stato: 'In Approvazione',
         proveSelezionate: selectedQuoteProve,
@@ -2254,6 +2272,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
     setClienteFinaleId('');
     setClienteFinaleSearchText('');
     setIsClienteFinaleDropdownOpen(false);
+    setIsPreventivoPerContoTerzi(false);
+    setFatturazioneACaricoClienteFinale(false);
     const defC = clients.find(c => c.id === (clients[0]?.id || ''));
     setClientSearchText(defC ? defC.denominazione : '');
     setIsClientDropdownOpen(false);
@@ -3046,12 +3066,41 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       {client?.partitaIva && <span>P.IVA: <strong className="font-mono">{client.partitaIva}</strong><br /></span>}
                       {client?.email && <span>✉️ {client.email} | 📞 {client.telefono}</span>}
                     </p>
-                    {prev.destinatarioFinale && prev.destinatarioFinale !== 'Stesso Committente' && prev.destinatarioFinale !== client?.denominazione && (
-                      <div className="mt-2.5 pt-2 border-t border-slate-200">
-                        <span className="text-[8.5px] font-black uppercase text-slate-400 tracking-wider block mb-0.5">Destinatario Finale RdP</span>
-                        <span className="text-[11px] font-bold text-slate-800 leading-tight block">🏢 {prev.destinatarioFinale}</span>
-                      </div>
-                    )}
+                    {(() => {
+                      const finalCli = prev.clienteFinaleId ? clients.find(c => c.id === prev.clienteFinaleId) : undefined;
+                      const finalCliLabel = finalCli?.denominazione || prev.nomeClienteFinale || '';
+                      if (prev.fatturazioneACaricoClienteFinale && finalCliLabel) {
+                        return (
+                          <div className="mt-2.5 pt-2 border-t border-slate-200">
+                            <span className="text-[8.5px] font-black uppercase text-indigo-700 tracking-wider block mb-0.5">
+                              Condominio / Cliente Finale (Intestatario Fattura &amp; RdP)
+                            </span>
+                            <span className="text-[11px] font-bold text-slate-900 leading-tight block">🏢 {finalCliLabel}</span>
+                          </div>
+                        );
+                      }
+                      if (prev.isPreventivoPerContoTerzi || prev.fatturazioneACaricoClienteFinale) {
+                        return (
+                          <div className="mt-2.5 pt-2 border-t border-slate-200">
+                            <span className="text-[8.5px] font-black uppercase text-indigo-700 tracking-wider block mb-0.5">
+                              Modalità Conto Terzi / Condomini Gestiti
+                            </span>
+                            <span className="text-[10.5px] font-semibold text-slate-700 leading-tight block">
+                              🏢 Fatturazione e Rapporto di Prova intestati al Condominio / Cliente Finale all&apos;accettazione del campione
+                            </span>
+                          </div>
+                        );
+                      }
+                      if (prev.destinatarioFinale && prev.destinatarioFinale !== 'Stesso Committente' && prev.destinatarioFinale !== client?.denominazione) {
+                        return (
+                          <div className="mt-2.5 pt-2 border-t border-slate-200">
+                            <span className="text-[8.5px] font-black uppercase text-slate-400 tracking-wider block mb-0.5">Destinatario Finale RdP</span>
+                            <span className="text-[11px] font-bold text-slate-800 leading-tight block">🏢 {prev.destinatarioFinale}</span>
+                          </div>
+                        );
+                      }
+                      return null;
+                    })()}
                   </div>
                 </div>
 
@@ -4265,11 +4314,58 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   );
                 })()}
 
-                {/* Sezione Libero Professionista & Cliente Finale Collegato */}
+                {/* Sezione Libero Professionista / Amministratore di Condominio & Cliente Finale Collegato */}
                 <div className="p-3 bg-indigo-50/60 border border-indigo-200 rounded-xl space-y-2.5 mt-3">
-                  <span className="text-[10px] font-black text-indigo-900 uppercase tracking-wider block">
-                    💼 Libero Professionista Intermediario & Cliente Finale (Opzionale)
-                  </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-black text-indigo-900 uppercase tracking-wider block">
+                      💼 Amministratore di Condominio / Commercialista / Studio &amp; Cliente Finale (Opzionale)
+                    </span>
+                  </div>
+
+                  {/* Opzioni rapide per Preventivo a Amministratore di Condominio / Commercialista */}
+                  <div className="bg-white/90 border border-indigo-200/80 rounded-lg p-2.5 space-y-2 text-xs">
+                    <label className="flex items-start gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={isPreventivoPerContoTerzi}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setIsPreventivoPerContoTerzi(checked);
+                          if (checked) {
+                            setFatturazioneACaricoClienteFinale(true);
+                          }
+                        }}
+                        className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                      />
+                      <div className="leading-snug">
+                        <span className="font-extrabold text-indigo-950 block text-[11px]">
+                          🏢 Preventivo intestato ad Amministratore di Condominio / Commercialista per conto di Condomini o Clienti
+                        </span>
+                        <span className="text-[10px] text-slate-500 block">
+                          Il preventivo è intestato allo Studio selezionato sopra, ma in Accettazione potrai associarlo a uno o più Condomini/Clienti.
+                        </span>
+                      </div>
+                    </label>
+
+                    <label className="flex items-start gap-2 cursor-pointer select-none pt-1.5 border-t border-slate-100">
+                      <input
+                        type="checkbox"
+                        checked={fatturazioneACaricoClienteFinale}
+                        onChange={(e) => setFatturazioneACaricoClienteFinale(e.target.checked)}
+                        className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                      />
+                      <div className="leading-snug">
+                        <span className="font-bold text-slate-800 block text-[11px]">
+                          💳 Fattura (chi paga) e Rapporto di Prova intestati al Condominio / Cliente Finale
+                        </span>
+                        <span className="text-[10px] text-slate-500 block">
+                          {clienteFinaleId
+                            ? 'In Accettazione verranno preimpostati automaticamente sia il Cliente che paga sia il Destinatario RdP sul Condominio/Cliente scelto qui sotto.'
+                            : 'Puoi selezionare già ora un Condominio/Cliente specifico qui sotto, oppure lasciarlo vuoto ("Preventivo quadro") e sceglierlo in fase di Accettazione del campione.'}
+                        </span>
+                      </div>
+                    </label>
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {/* Searchable input for Libero Professionista */}
                     <div className="relative">
@@ -4377,7 +4473,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     {/* Searchable input for Cliente Finale */}
                     <div className="relative">
                       <label className="block text-[10.5px] font-bold text-slate-600 uppercase mb-1">
-                        Cliente Finale (proprietario del campione)
+                        Condominio / Cliente Finale (chi paga &amp; RdP)
                       </label>
                       <div className="relative">
                         <input
@@ -4433,7 +4529,9 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                               }}
                               className={`w-full text-left px-3 py-1.5 italic text-slate-500 hover:bg-slate-50 border-b border-slate-100 ${!clienteFinaleId ? 'bg-indigo-50/50 font-bold text-indigo-900' : ''}`}
                             >
-                              -- Stesso Committente Selezionato Sopra --
+                              {isPreventivoPerContoTerzi || fatturazioneACaricoClienteFinale
+                                ? '-- Da specificare in Accettazione (Preventivo per più Condomini/Clienti) --'
+                                : '-- Stesso Committente Selezionato Sopra --'}
                             </button>
                             {(() => {
                               const query = clienteFinaleSearchText.toLowerCase().trim();
@@ -4461,6 +4559,10 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                       setClienteFinaleId(c.id);
                                       setClienteFinaleSearchText(c.denominazione);
                                       setIsClienteFinaleDropdownOpen(false);
+                                      if (!quoteDestinatarioFinale || quoteDestinatarioFinale === 'Stesso Committente') {
+                                        setQuoteDestinatarioFinale(c.denominazione);
+                                        setDestinatarioSearchText(c.denominazione);
+                                      }
                                     }}
                                     className={`w-full text-left px-3 py-1.5 flex flex-col hover:bg-indigo-50 transition cursor-pointer border-b border-slate-50 last:border-0 ${isSelected ? 'bg-indigo-50 font-bold text-indigo-950' : 'text-slate-700'}`}
                                   >
@@ -10234,12 +10336,41 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           {client?.partitaIva && <span>P.IVA: <strong className="font-mono">{client.partitaIva}</strong><br /></span>}
                           {client?.email && <span>✉️ {client.email} | 📞 {client.telefono}</span>}
                         </p>
-                        {prev.destinatarioFinale && prev.destinatarioFinale !== 'Stesso Committente' && prev.destinatarioFinale !== client?.denominazione && (
-                          <div className="mt-2.5 pt-2 border-t border-slate-200">
-                            <span className="text-[8.5px] font-black uppercase text-slate-400 tracking-wider block mb-0.5">Destinatario Finale RdP</span>
-                            <span className="text-[11px] font-bold text-slate-800 leading-tight block">🏢 {prev.destinatarioFinale}</span>
-                          </div>
-                        )}
+                        {(() => {
+                          const finalCli = prev.clienteFinaleId ? clients.find(c => c.id === prev.clienteFinaleId) : undefined;
+                          const finalCliLabel = finalCli?.denominazione || prev.nomeClienteFinale || '';
+                          if (prev.fatturazioneACaricoClienteFinale && finalCliLabel) {
+                            return (
+                              <div className="mt-2.5 pt-2 border-t border-slate-200">
+                                <span className="text-[8.5px] font-black uppercase text-indigo-700 tracking-wider block mb-0.5">
+                                  Condominio / Cliente Finale (Intestatario Fattura &amp; RdP)
+                                </span>
+                                <span className="text-[11px] font-bold text-slate-900 leading-tight block">🏢 {finalCliLabel}</span>
+                              </div>
+                            );
+                          }
+                          if (prev.isPreventivoPerContoTerzi || prev.fatturazioneACaricoClienteFinale) {
+                            return (
+                              <div className="mt-2.5 pt-2 border-t border-slate-200">
+                                <span className="text-[8.5px] font-black uppercase text-indigo-700 tracking-wider block mb-0.5">
+                                  Modalità Conto Terzi / Condomini Gestiti
+                                </span>
+                                <span className="text-[10.5px] font-semibold text-slate-700 leading-tight block">
+                                  🏢 Fatturazione e Rapporto di Prova intestati al Condominio / Cliente Finale all&apos;accettazione del campione
+                                </span>
+                              </div>
+                            );
+                          }
+                          if (prev.destinatarioFinale && prev.destinatarioFinale !== 'Stesso Committente' && prev.destinatarioFinale !== client?.denominazione) {
+                            return (
+                              <div className="mt-2.5 pt-2 border-t border-slate-200">
+                                <span className="text-[8.5px] font-black uppercase text-slate-400 tracking-wider block mb-0.5">Destinatario Finale RdP</span>
+                                <span className="text-[11px] font-bold text-slate-800 leading-tight block">🏢 {prev.destinatarioFinale}</span>
+                              </div>
+                            );
+                          }
+                          return null;
+                        })()}
                       </div>
                     </div>
 

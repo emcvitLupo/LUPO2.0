@@ -287,6 +287,19 @@ ALTER TABLE accettazioni ADD COLUMN IF NOT EXISTS stato_revisione TEXT DEFAULT '
 ALTER TABLE accettazioni ADD COLUMN IF NOT EXISTS is_locked BOOLEAN DEFAULT false;
 ALTER TABLE accettazioni ADD COLUMN IF NOT EXISTS dati_etichetta_nutrizionale JSONB;
 ALTER TABLE accettazioni ADD COLUMN IF NOT EXISTS dati_classificazione_rifiuto JSONB;
+ALTER TABLE accettazioni ADD COLUMN IF NOT EXISTS rdp_inviato_il TEXT;
+ALTER TABLE accettazioni ADD COLUMN IF NOT EXISTS rdp_inviato_canale TEXT;
+ALTER TABLE accettazioni ADD COLUMN IF NOT EXISTS rdp_inviato_destinatario TEXT;
+ALTER TABLE accettazioni ADD COLUMN IF NOT EXISTS stato_emissione_rdp TEXT;
+ALTER TABLE accettazioni ADD COLUMN IF NOT EXISTS riesaminato_da TEXT;
+ALTER TABLE accettazioni ADD COLUMN IF NOT EXISTS ruolo_riesaminatore TEXT;
+ALTER TABLE accettazioni ADD COLUMN IF NOT EXISTS data_ora_riesame TEXT;
+ALTER TABLE accettazioni ADD COLUMN IF NOT EXISTS note_riesame_tecnico TEXT;
+ALTER TABLE accettazioni ADD COLUMN IF NOT EXISTS approvato_da TEXT;
+ALTER TABLE accettazioni ADD COLUMN IF NOT EXISTS ruolo_approvatore TEXT;
+ALTER TABLE accettazioni ADD COLUMN IF NOT EXISTS data_ora_approvazione TEXT;
+ALTER TABLE accettazioni ADD COLUMN IF NOT EXISTS data_emissione_rdp TEXT;
+ALTER TABLE accettazioni ADD COLUMN IF NOT EXISTS hash_integrita_rdp TEXT;
 
 -- 8. TABELLA: operatori
 CREATE TABLE IF NOT EXISTS operatori (
@@ -384,6 +397,8 @@ CREATE TABLE IF NOT EXISTS profili (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
+ALTER TABLE profili ADD COLUMN IF NOT EXISTS attivo BOOLEAN DEFAULT true;
+
 -- =========================================================================
 -- CONFIGURAZIONE ROW LEVEL SECURITY (RLS) E POLICY DI SICUREZZA
 -- =========================================================================
@@ -442,8 +457,23 @@ CREATE POLICY "Fatturazione: tutto per autenticati" ON pratiche_fatturazione
     FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
 DROP POLICY IF EXISTS "Audit Logs: tutto per autenticati" ON audit_logs;
-CREATE POLICY "Audit Logs: tutto per autenticati" ON audit_logs
-    FOR ALL TO authenticated USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Audit Logs: lettura per autenticati" ON audit_logs;
+DROP POLICY IF EXISTS "Audit Logs: inserimento per autenticati" ON audit_logs;
+DROP POLICY IF EXISTS "Audit Logs: eliminazione archivio solo ADMIN/RT" ON audit_logs;
+-- ISO/IEC 17025: gli audit_logs sono immutabili (nessun UPDATE); eliminazione solo per archiviazione da ADMIN/RT
+CREATE POLICY "Audit Logs: lettura per autenticati" ON audit_logs
+    FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Audit Logs: inserimento per autenticati" ON audit_logs
+    FOR INSERT TO authenticated WITH CHECK (true);
+CREATE POLICY "Audit Logs: eliminazione archivio solo ADMIN/RT" ON audit_logs
+    FOR DELETE TO authenticated USING (
+        EXISTS (
+            SELECT 1 FROM profili
+            WHERE profili.id = auth.uid()
+              AND profili.ruolo IN ('ADMIN', 'RT')
+              AND profili.attivo = true
+        )
+    );
 
 DROP POLICY IF EXISTS "Strumenti: tutto per autenticati" ON strumenti;
 CREATE POLICY "Strumenti: tutto per autenticati" ON strumenti
@@ -452,3 +482,11 @@ CREATE POLICY "Strumenti: tutto per autenticati" ON strumenti
 DROP POLICY IF EXISTS "Impostazioni LIMS: tutto per autenticati" ON impostazioni_lims;
 CREATE POLICY "Impostazioni LIMS: tutto per autenticati" ON impostazioni_lims
     FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+-- =========================================================================
+-- INDICI PER PRESTAZIONI E CARICAMENTO FILTRATO PER ANNO
+-- =========================================================================
+CREATE INDEX IF NOT EXISTS idx_accettazioni_data_accettazione ON accettazioni (data_accettazione DESC);
+CREATE INDEX IF NOT EXISTS idx_preventivi_data_creazione ON preventivi (data_creazione DESC);
+CREATE INDEX IF NOT EXISTS idx_pratiche_fatturazione_data_accettazione ON pratiche_fatturazione (data_accettazione DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs (created_at DESC);

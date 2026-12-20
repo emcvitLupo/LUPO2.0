@@ -11,6 +11,7 @@ import {
   groupQuoteItemsByCategory,
   formatEuroIt,
 } from '../utils/preventiviPacchettiTotals';
+import { isIntermediaryClientType } from '../utils/intermediarioPreventivoHelpers';
 import { Plus, Search, FileText, CheckCircle2, XCircle, Clock, ShoppingBag, Trash2, Tag, Calendar, ChevronRight, Calculator, Download, Pencil, Eye, EyeOff, ChevronUp, ChevronDown, Printer, X, Settings, FolderPlus, Check, ArrowLeft, Copy, TestTubeDiagonal, BadgeEuro, ExternalLink } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -1496,8 +1497,9 @@ export function PreventiviSection({
     setClienteFinaleId('');
     setClienteFinaleSearchText('');
     setIsClienteFinaleDropdownOpen(false);
-    setIsPreventivoPerContoTerzi(false);
-    setFatturazioneACaricoClienteFinale(false);
+    const autoThirdParty = isIntermediaryClientType(defC);
+    setIsPreventivoPerContoTerzi(autoThirdParty);
+    setFatturazioneACaricoClienteFinale(autoThirdParty);
 
     setSelectedQuoteProve([]);
     setSelectedQuotePacchetti([]);
@@ -4246,6 +4248,13 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                   setQuoteClienteId(c.id);
                                   setClientSearchText(c.denominazione);
                                   setIsClientDropdownOpen(false);
+                                  if (isIntermediaryClientType(c)) {
+                                    setIsPreventivoPerContoTerzi(true);
+                                    setFatturazioneACaricoClienteFinale(true);
+                                  } else if (!clienteFinaleId) {
+                                    setIsPreventivoPerContoTerzi(false);
+                                    setFatturazioneACaricoClienteFinale(false);
+                                  }
                                 }}
                                 className={`w-full text-left px-3 py-2 text-xs flex flex-col gap-0.5 hover:bg-blue-50 transition cursor-pointer border-b border-slate-50 last:border-0 ${
                                   isSelected ? 'bg-blue-50/70 border-l-2 border-l-blue-600 font-extrabold text-blue-900' : 'text-slate-700 font-medium'
@@ -4314,270 +4323,189 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   );
                 })()}
 
-                {/* Sezione Libero Professionista / Amministratore di Condominio & Cliente Finale Collegato */}
-                <div className="p-3 bg-indigo-50/60 border border-indigo-200 rounded-xl space-y-2.5 mt-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[10px] font-black text-indigo-900 uppercase tracking-wider block">
-                      💼 Amministratore di Condominio / Commercialista / Studio &amp; Cliente Finale (Opzionale)
-                    </span>
-                  </div>
+                {/* Sezione Semplificata: Preventivo per conto di Condominio / Cliente Finale */}
+                {(() => {
+                  const quoteHolderClient = clients.find(c => c.id === quoteClienteId);
+                  const finalCondoClient = clienteFinaleId ? clients.find(c => c.id === clienteFinaleId) : undefined;
+                  const isContoTerziActive = isPreventivoPerContoTerzi || fatturazioneACaricoClienteFinale;
 
-                  {/* Opzioni rapide per Preventivo a Amministratore di Condominio / Commercialista */}
-                  <div className="bg-white/90 border border-indigo-200/80 rounded-lg p-2.5 space-y-2 text-xs">
-                    <label className="flex items-start gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={isPreventivoPerContoTerzi}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setIsPreventivoPerContoTerzi(checked);
-                          if (checked) {
-                            setFatturazioneACaricoClienteFinale(true);
-                          }
-                        }}
-                        className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                      />
-                      <div className="leading-snug">
-                        <span className="font-extrabold text-indigo-950 block text-[11px]">
-                          🏢 Preventivo intestato ad Amministratore di Condominio / Commercialista per conto di Condomini o Clienti
-                        </span>
-                        <span className="text-[10px] text-slate-500 block">
-                          Il preventivo è intestato allo Studio selezionato sopra, ma in Accettazione potrai associarlo a uno o più Condomini/Clienti.
-                        </span>
-                      </div>
-                    </label>
-
-                    <label className="flex items-start gap-2 cursor-pointer select-none pt-1.5 border-t border-slate-100">
-                      <input
-                        type="checkbox"
-                        checked={fatturazioneACaricoClienteFinale}
-                        onChange={(e) => setFatturazioneACaricoClienteFinale(e.target.checked)}
-                        className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-                      />
-                      <div className="leading-snug">
-                        <span className="font-bold text-slate-800 block text-[11px]">
-                          💳 Fattura (chi paga) e Rapporto di Prova intestati al Condominio / Cliente Finale
-                        </span>
-                        <span className="text-[10px] text-slate-500 block">
-                          {clienteFinaleId
-                            ? 'In Accettazione verranno preimpostati automaticamente sia il Cliente che paga sia il Destinatario RdP sul Condominio/Cliente scelto qui sotto.'
-                            : 'Puoi selezionare già ora un Condominio/Cliente specifico qui sotto, oppure lasciarlo vuoto ("Preventivo quadro") e sceglierlo in fase di Accettazione del campione.'}
-                        </span>
-                      </div>
-                    </label>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {/* Searchable input for Libero Professionista */}
-                    <div className="relative">
-                      <label className="block text-[10.5px] font-bold text-slate-600 uppercase mb-1">
-                        Libero Professionista / Studio Tecnico
-                      </label>
-                      <div className="relative">
+                  return (
+                    <div className={`p-3 rounded-xl border space-y-2.5 mt-3 transition-colors ${
+                      isContoTerziActive
+                        ? 'bg-indigo-50/75 border-indigo-300'
+                        : 'bg-slate-50 border-slate-200'
+                    }`}>
+                      {/* Unico interruttore semplice (si attiva anche da solo scegliendo un Amministratore / Commercialista) */}
+                      <label className="flex items-start gap-2.5 cursor-pointer select-none">
                         <input
-                          type="text"
-                          value={professionistaSearchText}
+                          type="checkbox"
+                          checked={isContoTerziActive}
                           onChange={(e) => {
-                            setProfessionistaSearchText(e.target.value);
-                            setIsProfessionistaDropdownOpen(true);
-                            if (!e.target.value.trim()) {
-                              setProfessionistaId('');
-                            }
-                          }}
-                          onFocus={(e) => {
-                            e.target.select();
-                            setIsProfessionistaDropdownOpen(true);
-                          }}
-                          placeholder="Cerca per nome o ragione sociale..."
-                          className="w-full pl-3 pr-14 py-1.5 text-xs border border-slate-300 bg-white rounded-lg font-bold text-slate-800 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none"
-                        />
-                        {professionistaSearchText && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setProfessionistaSearchText('');
-                              setProfessionistaId('');
-                              setIsProfessionistaDropdownOpen(true);
-                            }}
-                            className="absolute right-7 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer p-0.5 rounded-full hover:bg-slate-100"
-                            title="Svuota"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setIsProfessionistaDropdownOpen(!isProfessionistaDropdownOpen)}
-                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer p-0.5 rounded-full hover:bg-slate-100"
-                        >
-                          <ChevronDown className="h-4 w-4" />
-                        </button>
-                      </div>
-
-                      {isProfessionistaDropdownOpen && (
-                        <>
-                          <div className="fixed inset-0 z-40 cursor-default" onClick={() => setIsProfessionistaDropdownOpen(false)} />
-                          <div className="absolute left-0 right-0 mt-1 max-h-52 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg z-50 py-1 text-xs font-sans">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setProfessionistaId('');
-                                setProfessionistaSearchText('');
-                                setIsProfessionistaDropdownOpen(false);
-                              }}
-                              className={`w-full text-left px-3 py-1.5 italic text-slate-500 hover:bg-slate-50 border-b border-slate-100 ${!professionistaId ? 'bg-indigo-50/50 font-bold text-indigo-900' : ''}`}
-                            >
-                              -- Nessun Intermediario (Cliente Diretto) --
-                            </button>
-                            {(() => {
-                              const query = professionistaSearchText.toLowerCase().trim();
-                              const list = clients.filter(c => c && c.id !== quoteClienteId);
-                              const filtered = list.filter(c => {
-                                if (!query) return true;
-                                return (
-                                  (c.denominazione || '').toLowerCase().includes(query) ||
-                                  (c.nome && c.nome.toLowerCase().includes(query)) ||
-                                  (c.cognome && c.cognome.toLowerCase().includes(query)) ||
-                                  (c.partitaIva && c.partitaIva.toLowerCase().includes(query)) ||
-                                  (c.codiceFiscale && c.codiceFiscale.toLowerCase().includes(query))
-                                );
-                              });
-                              if (filtered.length === 0) {
-                                return <div className="px-3 py-2 text-slate-400 italic text-center text-[11px]">Nessun professionista trovato per &quot;{professionistaSearchText}&quot;</div>;
-                              }
-                              return filtered.map(c => {
-                                const isSelected = c.id === professionistaId;
-                                return (
-                                  <button
-                                    key={c.id}
-                                    type="button"
-                                    onClick={() => {
-                                      setProfessionistaId(c.id);
-                                      setProfessionistaSearchText(c.denominazione);
-                                      setIsProfessionistaDropdownOpen(false);
-                                    }}
-                                    className={`w-full text-left px-3 py-1.5 flex flex-col hover:bg-indigo-50 transition cursor-pointer border-b border-slate-50 last:border-0 ${isSelected ? 'bg-indigo-50 font-bold text-indigo-950' : 'text-slate-700'}`}
-                                  >
-                                    <span className="font-extrabold text-xs">{c.denominazione}</span>
-                                    <span className="text-[9.5px] text-slate-400 font-medium">
-                                      {c.tipologiaCliente === 'Libero Professionista / Studio Tecnico' ? '💼 Studio Tecnico / Consulente' : 'Cliente in Anagrafica'}
-                                    </span>
-                                  </button>
-                                );
-                              });
-                            })()}
-                          </div>
-                        </>
-                      )}
-                    </div>
-
-                    {/* Searchable input for Cliente Finale */}
-                    <div className="relative">
-                      <label className="block text-[10.5px] font-bold text-slate-600 uppercase mb-1">
-                        Condominio / Cliente Finale (chi paga &amp; RdP)
-                      </label>
-                      <div className="relative">
-                        <input
-                          type="text"
-                          value={clienteFinaleSearchText}
-                          onChange={(e) => {
-                            setClienteFinaleSearchText(e.target.value);
-                            setIsClienteFinaleDropdownOpen(true);
-                            if (!e.target.value.trim()) {
+                            const checked = e.target.checked;
+                            setIsPreventivoPerContoTerzi(checked);
+                            setFatturazioneACaricoClienteFinale(checked);
+                            if (!checked) {
                               setClienteFinaleId('');
-                            }
-                          }}
-                          onFocus={(e) => {
-                            e.target.select();
-                            setIsClienteFinaleDropdownOpen(true);
-                          }}
-                          placeholder="Cerca per nome cliente finale..."
-                          className="w-full pl-3 pr-14 py-1.5 text-xs border border-slate-300 bg-white rounded-lg font-bold text-slate-800 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none"
-                        />
-                        {clienteFinaleSearchText && (
-                          <button
-                            type="button"
-                            onClick={() => {
                               setClienteFinaleSearchText('');
-                              setClienteFinaleId('');
-                              setIsClienteFinaleDropdownOpen(true);
-                            }}
-                            className="absolute right-7 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer p-0.5 rounded-full hover:bg-slate-100"
-                            title="Svuota"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setIsClienteFinaleDropdownOpen(!isClienteFinaleDropdownOpen)}
-                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer p-0.5 rounded-full hover:bg-slate-100"
-                        >
-                          <ChevronDown className="h-4 w-4" />
-                        </button>
-                      </div>
+                            }
+                          }}
+                          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                        />
+                        <div className="leading-snug flex-1">
+                          <span className="font-extrabold text-indigo-950 block text-xs">
+                            🏢 Preventivo per conto di Condominio / Cliente (paga e riceve il RdP il Condominio/Cliente)
+                          </span>
+                          <span className="text-[10.5px] text-slate-600 block mt-0.5">
+                            {isIntermediaryClientType(quoteHolderClient)
+                              ? 'Attivato automaticamente perché l’intestatario del preventivo è un Amministratore / Commercialista / Studio.'
+                              : 'Spunta se il preventivo è intestato a un Amministratore di Condominio o Commercialista ma fattura e RdP andranno al Condominio/Cliente.'}
+                          </span>
+                        </div>
+                      </label>
 
-                      {isClienteFinaleDropdownOpen && (
-                        <>
-                          <div className="fixed inset-0 z-40 cursor-default" onClick={() => setIsClienteFinaleDropdownOpen(false)} />
-                          <div className="absolute left-0 right-0 mt-1 max-h-52 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg z-50 py-1 text-xs font-sans">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setClienteFinaleId('');
-                                setClienteFinaleSearchText('');
-                                setIsClienteFinaleDropdownOpen(false);
-                              }}
-                              className={`w-full text-left px-3 py-1.5 italic text-slate-500 hover:bg-slate-50 border-b border-slate-100 ${!clienteFinaleId ? 'bg-indigo-50/50 font-bold text-indigo-900' : ''}`}
-                            >
-                              {isPreventivoPerContoTerzi || fatturazioneACaricoClienteFinale
-                                ? '-- Da specificare in Accettazione (Preventivo per più Condomini/Clienti) --'
-                                : '-- Stesso Committente Selezionato Sopra --'}
-                            </button>
-                            {(() => {
-                              const query = clienteFinaleSearchText.toLowerCase().trim();
-                              const list = clients.filter(c => c && c.id !== quoteClienteId);
-                              const filtered = list.filter(c => {
-                                if (!query) return true;
-                                return (
-                                  (c.denominazione || '').toLowerCase().includes(query) ||
-                                  (c.nome && c.nome.toLowerCase().includes(query)) ||
-                                  (c.cognome && c.cognome.toLowerCase().includes(query)) ||
-                                  (c.partitaIva && c.partitaIva.toLowerCase().includes(query)) ||
-                                  (c.codiceFiscale && c.codiceFiscale.toLowerCase().includes(query))
-                                );
-                              });
-                              if (filtered.length === 0) {
-                                return <div className="px-3 py-2 text-slate-400 italic text-center text-[11px]">Nessun cliente trovato per &quot;{clienteFinaleSearchText}&quot;</div>;
-                              }
-                              return filtered.map(c => {
-                                const isSelected = c.id === clienteFinaleId;
-                                return (
+                      {isContoTerziActive && (
+                        <div className="space-y-2.5 pt-2 border-t border-indigo-200/80">
+                          {/* Selettore unico del Condominio / Cliente Finale (opzionale se vale per più condomini) */}
+                          <div className="relative">
+                            <label className="block text-[10.5px] font-extrabold text-indigo-950 uppercase mb-1">
+                              Condominio / Cliente che paga e riceve il RdP (Opzionale — lascia vuoto se vale per più condomini)
+                            </label>
+                            <div className="relative">
+                              <input
+                                type="text"
+                                value={clienteFinaleSearchText}
+                                onChange={(e) => {
+                                  setClienteFinaleSearchText(e.target.value);
+                                  setIsClienteFinaleDropdownOpen(true);
+                                  if (!e.target.value.trim()) {
+                                    setClienteFinaleId('');
+                                  }
+                                }}
+                                onFocus={(e) => {
+                                  e.target.select();
+                                  setIsClienteFinaleDropdownOpen(true);
+                                }}
+                                placeholder="Lascia vuoto per scegliere in Accettazione, oppure cerca un Condominio/Cliente..."
+                                className="w-full pl-3 pr-14 py-1.5 text-xs border border-indigo-300 bg-white rounded-lg font-bold text-slate-800 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-500 outline-none"
+                              />
+                              {clienteFinaleSearchText && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setClienteFinaleSearchText('');
+                                    setClienteFinaleId('');
+                                    setIsClienteFinaleDropdownOpen(true);
+                                  }}
+                                  className="absolute right-7 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer p-0.5 rounded-full hover:bg-slate-100"
+                                  title="Svuota (scegli il Condominio in Accettazione)"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setIsClienteFinaleDropdownOpen(!isClienteFinaleDropdownOpen)}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer p-0.5 rounded-full hover:bg-slate-100"
+                              >
+                                <ChevronDown className="h-4 w-4" />
+                              </button>
+                            </div>
+
+                            {isClienteFinaleDropdownOpen && (
+                              <>
+                                <div className="fixed inset-0 z-40 cursor-default" onClick={() => setIsClienteFinaleDropdownOpen(false)} />
+                                <div className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg z-50 py-1 text-xs font-sans">
                                   <button
-                                    key={c.id}
                                     type="button"
                                     onClick={() => {
-                                      setClienteFinaleId(c.id);
-                                      setClienteFinaleSearchText(c.denominazione);
+                                      setClienteFinaleId('');
+                                      setClienteFinaleSearchText('');
                                       setIsClienteFinaleDropdownOpen(false);
-                                      if (!quoteDestinatarioFinale || quoteDestinatarioFinale === 'Stesso Committente') {
-                                        setQuoteDestinatarioFinale(c.denominazione);
-                                        setDestinatarioSearchText(c.denominazione);
-                                      }
                                     }}
-                                    className={`w-full text-left px-3 py-1.5 flex flex-col hover:bg-indigo-50 transition cursor-pointer border-b border-slate-50 last:border-0 ${isSelected ? 'bg-indigo-50 font-bold text-indigo-950' : 'text-slate-700'}`}
+                                    className={`w-full text-left px-3 py-2 italic hover:bg-indigo-50 border-b border-slate-100 cursor-pointer ${!clienteFinaleId ? 'bg-indigo-50/70 font-extrabold text-indigo-900' : 'text-slate-600'}`}
                                   >
-                                    <span className="font-extrabold text-xs">{c.denominazione}</span>
-                                    {c.comune && <span className="text-[9.5px] text-slate-400 font-medium">{c.comune}</span>}
+                                    ✨ Sceglierò il Condominio / Cliente direttamente all&apos;Accettazione del campione (valido per più condomini)
                                   </button>
-                                );
-                              });
-                            })()}
+                                  {(() => {
+                                    const query = clienteFinaleSearchText.toLowerCase().trim();
+                                    const list = clients
+                                      .filter(c => c && c.id !== quoteClienteId)
+                                      .sort((a, b) => {
+                                        const aLinked = a.studioIntermediarioId === quoteClienteId;
+                                        const bLinked = b.studioIntermediarioId === quoteClienteId;
+                                        if (aLinked && !bLinked) return -1;
+                                        if (!aLinked && bLinked) return 1;
+                                        return (a.denominazione || '').localeCompare(b.denominazione || '');
+                                      });
+                                    const filtered = list.filter(c => {
+                                      if (!query) return true;
+                                      return (
+                                        (c.denominazione || '').toLowerCase().includes(query) ||
+                                        (c.nome && c.nome.toLowerCase().includes(query)) ||
+                                        (c.cognome && c.cognome.toLowerCase().includes(query)) ||
+                                        (c.partitaIva && c.partitaIva.toLowerCase().includes(query)) ||
+                                        (c.codiceFiscale && c.codiceFiscale.toLowerCase().includes(query))
+                                      );
+                                    });
+                                    if (filtered.length === 0) {
+                                      return <div className="px-3 py-2 text-slate-400 italic text-center text-[11px]">Nessun cliente trovato per &quot;{clienteFinaleSearchText}&quot;</div>;
+                                    }
+                                    return filtered.map(c => {
+                                      const isSelected = c.id === clienteFinaleId;
+                                      const isLinkedToStudio = c.studioIntermediarioId === quoteClienteId;
+                                      return (
+                                        <button
+                                          key={c.id}
+                                          type="button"
+                                          onClick={() => {
+                                            setClienteFinaleId(c.id);
+                                            setClienteFinaleSearchText(c.denominazione);
+                                            setIsClienteFinaleDropdownOpen(false);
+                                            if (!quoteDestinatarioFinale || quoteDestinatarioFinale === 'Stesso Committente') {
+                                              setQuoteDestinatarioFinale(c.denominazione);
+                                              setDestinatarioSearchText(c.denominazione);
+                                            }
+                                          }}
+                                          className={`w-full text-left px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-indigo-50 transition cursor-pointer border-b border-slate-50 last:border-0 ${isSelected ? 'bg-indigo-50 font-bold text-indigo-950' : 'text-slate-700'}`}
+                                        >
+                                          <div>
+                                            <span className="font-extrabold text-xs block">{c.denominazione}</span>
+                                            {c.comune && <span className="text-[9.5px] text-slate-400 font-medium">{c.comune}</span>}
+                                          </div>
+                                          {isLinkedToStudio && (
+                                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[9px] font-extrabold shrink-0">
+                                              ⭐ Collegato allo Studio
+                                            </span>
+                                          )}
+                                        </button>
+                                      );
+                                    });
+                                  })()}
+                                </div>
+                              </>
+                            )}
                           </div>
-                        </>
+
+                          {/* Riepilogo visivo immediato dei 3 ruoli */}
+                          <div className="bg-white/95 border border-indigo-200 rounded-lg px-3 py-2 text-[11px] grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                              <span className="text-[9.5px] font-bold uppercase text-slate-400 block">📄 Preventivo intestato a:</span>
+                              <strong className="text-slate-900">{quoteHolderClient?.denominazione || 'Seleziona sopra'}</strong>
+                            </div>
+                            <div>
+                              <span className="text-[9.5px] font-bold uppercase text-emerald-700 block">💳 Chi paga (Fattura) &amp; RdP:</span>
+                              <strong className="text-emerald-900">
+                                {finalCondoClient
+                                  ? finalCondoClient.denominazione
+                                  : 'Condominio / Cliente scelto in Accettazione'}
+                              </strong>
+                            </div>
+                          </div>
+                        </div>
                       )}
                     </div>
-                  </div>
-                </div>
+                  );
+                })()}
               </div>
 
               {/* Selettori rapidi prove con scelta categoria preventiva */}

@@ -22,13 +22,25 @@ interface AuditLogSectionProps {
   operators: Operator[];
   currentUser?: string | null;
   onClearLogs?: () => void;
+  isLoading?: boolean;
+  isCloudConnected?: boolean;
+  loadedLimit?: number;
+  onReloadLogs?: (limit?: number) => void;
+  canPruneOldLogs?: boolean;
+  onPruneOldLogs?: (olderThanYears?: number) => Promise<number>;
 }
 
 export function AuditLogSection({
   auditLogs,
   operators,
   currentUser,
-  onClearLogs
+  onClearLogs,
+  isLoading = false,
+  isCloudConnected = false,
+  loadedLimit = 500,
+  onReloadLogs,
+  canPruneOldLogs = false,
+  onPruneOldLogs
 }: AuditLogSectionProps) {
   // Local filter states
   const [searchTerm, setSearchTerm] = useState('');
@@ -38,6 +50,7 @@ export function AuditLogSection({
   const [pageSize, setPageSize] = useState<number>(25);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [isPruningOldLogs, setIsPruningOldLogs] = useState(false);
 
   // Available unique sections from logs
   const availableSections = useMemo(() => {
@@ -182,6 +195,31 @@ export function AuditLogSection({
     document.body.removeChild(link);
   };
 
+  const handleArchiveAndPruneOldLogs = async () => {
+    if (!onPruneOldLogs) return;
+    const confirmed = window.confirm(
+      'Archiviazione sicura Audit Log (> 2 anni):\n\n' +
+      '1) Verrà scaricato sul PC il file CSV dei log attualmente caricati (da salvare su Google Drive).\n' +
+      '2) I record su Supabase più vecchi di 2 anni verranno eliminati per liberare spazio nel database.\n\n' +
+      'Vuoi procedere?'
+    );
+    if (!confirmed) return;
+    handleExportCSV();
+    setIsPruningOldLogs(true);
+    try {
+      const deleted = await onPruneOldLogs(2);
+      if (deleted > 0) {
+        alert(`Archiviazione completata: eliminati ${deleted} log più vecchi di 2 anni dal database Cloud.`);
+      } else {
+        alert('Nessun log più vecchio di 2 anni presente su Supabase.');
+      }
+    } catch (err: any) {
+      alert(`Impossibile eliminare i log storici su Supabase:\n${err?.message || String(err)}`);
+    } finally {
+      setIsPruningOldLogs(false);
+    }
+  };
+
   return (
     <div className="space-y-6 animate-fadeIn pb-12 text-left">
       {/* HEADER PRINCIPALE */}
@@ -206,7 +244,31 @@ export function AuditLogSection({
         </div>
 
         {/* AZIONI TESTATA */}
-        <div className="flex items-center gap-2.5 shrink-0 self-end md:self-center">
+        <div className="flex items-center gap-2.5 shrink-0 self-end md:self-center flex-wrap">
+          {isCloudConnected && onReloadLogs && (
+            <>
+              <button
+                onClick={() => onReloadLogs(loadedLimit)}
+                disabled={isLoading}
+                className="bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                title="Ricarica i log più recenti dal database Cloud"
+              >
+                <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+                {isLoading ? 'Caricamento...' : 'Aggiorna'}
+              </button>
+              {loadedLimit > 0 && auditLogs.length >= loadedLimit && (
+                <button
+                  onClick={() => onReloadLogs(0)}
+                  disabled={isLoading}
+                  className="bg-amber-50 hover:bg-amber-100 disabled:opacity-50 text-amber-800 border border-amber-200 rounded-xl px-3 py-2.5 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                  title="Carica tutti gli audit log storici dal database Cloud"
+                >
+                  <History className="h-4 w-4" /> Carica tutto ({loadedLimit}+)
+                </button>
+              )}
+            </>
+          )}
+
           <button
             onClick={handleExportCSV}
             className="bg-indigo-650 hover:bg-indigo-700 text-white rounded-xl px-4 py-2.5 text-xs font-black uppercase tracking-wider flex items-center gap-2 transition shadow-2xs cursor-pointer"
@@ -214,6 +276,18 @@ export function AuditLogSection({
           >
             <Download className="h-4 w-4" /> Esporta CSV
           </button>
+
+          {isCloudConnected && canPruneOldLogs && onPruneOldLogs && (
+            <button
+              onClick={handleArchiveAndPruneOldLogs}
+              disabled={isPruningOldLogs || isLoading}
+              className="bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-800 border border-emerald-200 rounded-xl px-3 py-2.5 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+              title="Esporta i log in CSV e rimuove da Supabase quelli più vecchi di 2 anni (solo ADMIN/RT)"
+            >
+              <Download className="h-4 w-4" />
+              {isPruningOldLogs ? 'Pulizia...' : 'Archivia >2 anni'}
+            </button>
+          )}
 
           {onClearLogs && (
             <button

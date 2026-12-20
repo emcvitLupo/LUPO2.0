@@ -685,10 +685,14 @@ async function syncAllPreventiviExtMeta(preventiviList: Preventivo[]): Promise<v
   await saveJsonMetaToImpostazioni(PREVENTIVI_EXT_META_KEY, metaMap);
 }
 
-export async function fetchPreventiviFromSupabase(): Promise<Preventivo[]> {
+export async function fetchPreventiviFromSupabase(options?: { fromDate?: string }): Promise<Preventivo[]> {
   if (!supabase) return [];
+  let query = supabase.from('preventivi').select('*').order('data_creazione', { ascending: false });
+  if (options?.fromDate) {
+    query = query.gte('data_creazione', options.fromDate);
+  }
   const [{ data, error }, extMetaMap] = await Promise.all([
-    supabase.from('preventivi').select('*').order('data_creazione', { ascending: false }),
+    query,
     fetchJsonMetaFromImpostazioni<PreventivoExtMeta>(PREVENTIVI_EXT_META_KEY)
   ]);
   if (error) throw error;
@@ -1090,6 +1094,34 @@ export function mapAccettazioneToDb(a: AccettazioneCampione) {
   };
 }
 
+function mapAccettazioneNativeMetaColumns(a: AccettazioneCampione) {
+  return {
+    rdp_inviato_il: a.rdpInviatoIl || null,
+    rdp_inviato_canale: a.rdpInviatoCanale || null,
+    rdp_inviato_destinatario: a.rdpInviatoDestinatario || null,
+    stato_emissione_rdp: a.statoEmissioneRdp || null,
+    riesaminato_da: a.riesaminatoDa || null,
+    ruolo_riesaminatore: a.ruoloRiesaminatore || null,
+    data_ora_riesame: a.dataOraRiesame || null,
+    note_riesame_tecnico: a.noteRiesameTecnico || null,
+    approvato_da: a.approvatoDa || null,
+    ruolo_approvatore: a.ruoloApprovatore || null,
+    data_ora_approvazione: a.dataOraApprovazione || null,
+    data_emissione_rdp: a.dataEmissioneRdp || null,
+    hash_integrita_rdp: a.hashIntegritaRdp || null
+  };
+}
+
+// Cache runtime: true se le colonne DT-09/invio RdP esistono nativamente sulla tabella accettazioni
+let accettazioniSupportsNativeMetaColumns: boolean | null = null;
+
+function isMissingColumnError(error: any): boolean {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '').toLowerCase();
+  return code === '42703' || code === 'PGRST204' || msg.includes('schema cache') || (msg.includes('column') && msg.includes('does not exist'));
+}
+
 export function mapDbToAccettazione(db: any): AccettazioneCampione {
   const rawPrevId = db.preventivo_associato_id;
   let modalitaAccettazione: 'preventivo' | 'listino_diretto' | 'uso_interno' = 'preventivo';
@@ -1176,14 +1208,31 @@ export function mapDbToAccettazione(db: any): AccettazioneCampione {
       : undefined,
     datiClassificazioneRifiuto: db.dati_classificazione_rifiuto && typeof db.dati_classificazione_rifiuto === 'object'
       ? db.dati_classificazione_rifiuto
-      : undefined
+      : undefined,
+    rdpInviatoIl: db.rdp_inviato_il || undefined,
+    rdpInviatoCanale: db.rdp_inviato_canale || undefined,
+    rdpInviatoDestinatario: db.rdp_inviato_destinatario || undefined,
+    statoEmissioneRdp: db.stato_emissione_rdp || undefined,
+    riesaminatoDa: db.riesaminato_da || undefined,
+    ruoloRiesaminatore: db.ruolo_riesaminatore || undefined,
+    dataOraRiesame: db.data_ora_riesame || undefined,
+    noteRiesameTecnico: db.note_riesame_tecnico || undefined,
+    approvatoDa: db.approvato_da || undefined,
+    ruoloApprovatore: db.ruolo_approvatore || undefined,
+    dataOraApprovazione: db.data_ora_approvazione || undefined,
+    dataEmissioneRdp: db.data_emissione_rdp || undefined,
+    hashIntegritaRdp: db.hash_integrita_rdp || undefined
   };
 }
 
-export async function fetchAccettazioniFromSupabase(): Promise<AccettazioneCampione[]> {
+export async function fetchAccettazioniFromSupabase(options?: { fromDate?: string }): Promise<AccettazioneCampione[]> {
   if (!supabase) return [];
+  let query = supabase.from('accettazioni').select('*').order('data_accettazione', { ascending: false });
+  if (options?.fromDate) {
+    query = query.gte('data_accettazione', options.fromDate);
+  }
   const [{ data, error }, invioMetaMap] = await Promise.all([
-    supabase.from('accettazioni').select('*').order('data_accettazione', { ascending: false }),
+    query,
     fetchJsonMetaFromImpostazioni<AccettazioneInvioMeta>(ACCETTAZIONI_INVIO_META_KEY)
   ]);
   if (error) throw error;
@@ -1211,14 +1260,34 @@ export async function fetchAccettazioniFromSupabase(): Promise<AccettazioneCampi
 
 export async function insertAccettazioneToSupabase(a: AccettazioneCampione): Promise<void> {
   if (!supabase) return;
-  const { error } = await supabase.from('accettazioni').insert([mapAccettazioneToDb(a)]);
+  const baseRow = mapAccettazioneToDb(a);
+  if (accettazioniSupportsNativeMetaColumns !== false) {
+    const { error } = await supabase.from('accettazioni').insert([{ ...baseRow, ...mapAccettazioneNativeMetaColumns(a) }]);
+    if (!error) {
+      accettazioniSupportsNativeMetaColumns = true;
+      return;
+    }
+    if (!isMissingColumnError(error)) throw error;
+    accettazioniSupportsNativeMetaColumns = false;
+  }
+  const { error } = await supabase.from('accettazioni').insert([baseRow]);
   if (error) throw error;
   await syncSingleAccettazioneInvioMeta(a);
 }
 
 export async function updateAccettazioneInSupabase(a: AccettazioneCampione): Promise<void> {
   if (!supabase) return;
-  const { error } = await supabase.from('accettazioni').upsert([mapAccettazioneToDb(a)]);
+  const baseRow = mapAccettazioneToDb(a);
+  if (accettazioniSupportsNativeMetaColumns !== false) {
+    const { error } = await supabase.from('accettazioni').upsert([{ ...baseRow, ...mapAccettazioneNativeMetaColumns(a) }]);
+    if (!error) {
+      accettazioniSupportsNativeMetaColumns = true;
+      return;
+    }
+    if (!isMissingColumnError(error)) throw error;
+    accettazioniSupportsNativeMetaColumns = false;
+  }
+  const { error } = await supabase.from('accettazioni').upsert([baseRow]);
   if (error) throw error;
   await syncSingleAccettazioneInvioMeta(a);
 }
@@ -1359,9 +1428,13 @@ export function mapDbToPratica(db: any): PraticaFatturazione {
   };
 }
 
-export async function fetchPraticheFromSupabase(): Promise<PraticaFatturazione[]> {
+export async function fetchPraticheFromSupabase(options?: { fromDate?: string }): Promise<PraticaFatturazione[]> {
   if (!supabase) return [];
-  const { data, error } = await supabase.from('pratiche_fatturazione').select('*').order('data_accettazione', { ascending: false });
+  let query = supabase.from('pratiche_fatturazione').select('*').order('data_accettazione', { ascending: false });
+  if (options?.fromDate) {
+    query = query.gte('data_accettazione', options.fromDate);
+  }
+  const { data, error } = await query;
   if (error) throw error;
   return (data || []).map(mapDbToPratica);
 }
@@ -1411,9 +1484,14 @@ export function mapDbToAuditLog(db: any): AuditLog {
   };
 }
 
-export async function fetchAuditLogsFromSupabase(): Promise<AuditLog[]> {
+export async function fetchAuditLogsFromSupabase(options?: { limit?: number }): Promise<AuditLog[]> {
   if (!supabase) return [];
-  const { data, error } = await supabase.from('audit_logs').select('*').order('id', { ascending: false }).limit(500);
+  let query = supabase.from('audit_logs').select('*').order('id', { ascending: false });
+  const effectiveLimit = options?.limit !== undefined ? options.limit : 500;
+  if (effectiveLimit > 0 && Number.isFinite(effectiveLimit)) {
+    query = query.limit(effectiveLimit);
+  }
+  const { data, error } = await query;
   if (error) throw error;
   return (data || []).map(mapDbToAuditLog);
 }
@@ -1422,6 +1500,17 @@ export async function insertAuditLogToSupabase(a: AuditLog): Promise<void> {
   if (!supabase) return;
   const { error } = await supabase.from('audit_logs').insert([mapAuditLogToDb(a)]);
   if (error) throw error;
+}
+
+export async function deleteOldAuditLogsFromSupabase(cutoffIso: string): Promise<number> {
+  if (!supabase) return 0;
+  const { data, error } = await supabase
+    .from('audit_logs')
+    .delete()
+    .lt('created_at', cutoffIso)
+    .select('id');
+  if (error) throw error;
+  return Array.isArray(data) ? data.length : 0;
 }
 
 // ==========================================

@@ -71,9 +71,14 @@ export function doesPreventivoMatchAcceptanceContext(params: {
     return true;
   }
 
-  // 5. Se l'intestatario del preventivo è classificato in Anagrafica come Amministratore / Commercialista / Studio
-  // e ha il flag fatturazioneACaricoClienteFinale attivo senza clienteFinale fisso
+  // 5. Qualsiasi preventivo intestato a un Amministratore di Condominio / Commercialista / Studio
+  // che NON sia vincolato a un diverso clienteFinaleId specifico è sempre richiamabile direttamente
+  // (senza dover spuntare filtri aggiuntivi) quando si accetta il campione di un Condominio/Cliente.
   if (p.fatturazioneACaricoClienteFinale && !p.clienteFinaleId) {
+    return true;
+  }
+  const quoteOwner = clients.find((c) => c.id === p.clienteId);
+  if (isIntermediaryClientType(quoteOwner) && !p.clienteFinaleId) {
     return true;
   }
 
@@ -131,6 +136,7 @@ export function resolveClientsWhenSelectingPreventivo(params: {
   if (
     (preventivo.isPreventivoPerContoTerzi ||
       preventivo.fatturazioneACaricoClienteFinale ||
+      isIntermediaryClientType(quoteOwner) ||
       preserveCurrentPayerIfThirdParty) &&
     !preventivo.clienteFinaleId
   ) {
@@ -151,7 +157,9 @@ export function resolveClientsWhenSelectingPreventivo(params: {
       rdpClientId: preventivo.clienteId,
       copiaFattura: true,
       needsFinalClientSelection: Boolean(
-        preventivo.isPreventivoPerContoTerzi || preventivo.fatturazioneACaricoClienteFinale
+        preventivo.isPreventivoPerContoTerzi ||
+          preventivo.fatturazioneACaricoClienteFinale ||
+          isIntermediaryClientType(quoteOwner)
       ),
     };
   }

@@ -57,6 +57,7 @@ import {
   deletePraticaFromSupabase,
   fetchAuditLogsFromSupabase,
   insertAuditLogToSupabase,
+  deleteOldAuditLogsFromSupabase,
   fetchStrumentiFromSupabase,
   insertStrumentoToSupabase,
   updateStrumentoInSupabase,
@@ -81,6 +82,14 @@ import {
 import { sanitizeOperatorsList, getOperatorQualificationLabel } from '../utils/operatorSanitizer';
 import { isOfferExpired, NavigationEntry, SECTION_LABELS } from '../utils/limsHelpers';
 import { computeRdpIntegrityHash, formatItalianTimestampNow } from '../utils/rdpComplianceDt09';
+import {
+  safeSetLocalStorage,
+  safeSetLocalStorageJson,
+  clearHeavyLocalStorageCache
+} from '../utils/safeStorage';
+
+const RECENT_HISTORY_START_YEAR = new Date().getFullYear() - 1;
+const RECENT_HISTORY_FROM_DATE = `${RECENT_HISTORY_START_YEAR}-01-01`;
 
 const isOfferExpiredApp = isOfferExpired;
 
@@ -181,6 +190,11 @@ export function useAppData() {
 
   const [supabaseStatus, setSupabaseStatus] = useState<'idle' | 'loading' | 'connected' | 'error' | 'not_configured'>('idle');
   const [supabaseErrorMsg, setSupabaseErrorMsg] = useState<string | null>(null);
+  const [historyScope, setHistoryScope] = useState<'recent' | 'all'>('recent');
+  const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(false);
+  const [auditLogsLoaded, setAuditLogsLoaded] = useState<boolean>(!isSupabaseConfigured);
+  const [isLoadingAuditLogs, setIsLoadingAuditLogs] = useState<boolean>(false);
+  const [auditLogsLimit, setAuditLogsLimit] = useState<number>(500);
   const [userRole, setUserRole] = useState<'admin' | 'utente' | null>(() => {
     try {
       const saved = localStorage.getItem('lims_local_auth_session');
@@ -590,92 +604,103 @@ export function useAppData() {
       if (failedTables.indexOf('clienti') === -1) {
         const sanitized = (fetchedClientsList || []).filter(Boolean).map(sanitizeClient);
         setClients(sanitized);
-        localStorage.setItem('lab_clients', JSON.stringify(sanitized));
+        safeSetLocalStorageJson('lab_clients', sanitized);
       }
 
-      // 2. Fetch Prove
-      try {
-        const fetched = await fetchProveFromSupabase();
-        setProve(fetched);
-        localStorage.setItem('lab_prove', JSON.stringify(fetched));
-      } catch (err: any) {
-        console.error('Error fetching prove:', err);
-        if (isNetworkErr(err)) {
+      // 2-9b. Caricamento IN PARALLELO di tutte le tabelle principali per velocizzare l'avvio
+      const [
+        proveRes,
+        pacchettiRes,
+        preventiviRes,
+        reagentiRes,
+        reagentiRitRes,
+        accettazioniRes,
+        operatorsRes,
+        praticheRes,
+        strumentiRes
+      ] = await Promise.allSettled([
+        fetchProveFromSupabase(),
+        fetchPacchettiFromSupabase(),
+        fetchPreventiviFromSupabase({ fromDate: RECENT_HISTORY_FROM_DATE }),
+        fetchReagentiFromSupabase(),
+        fetchReagentiRitiratiFromSupabase(),
+        fetchAccettazioniFromSupabase({ fromDate: RECENT_HISTORY_FROM_DATE }),
+        fetchOperatorsFromSupabase(),
+        fetchPraticheFromSupabase({ fromDate: RECENT_HISTORY_FROM_DATE }),
+        fetchStrumentiFromSupabase()
+      ]);
+
+      // Se qualsiasi chiamata core fallisce per errore di rete, passa subito in modalità locale
+      const coreResults = [
+        proveRes,
+        pacchettiRes,
+        preventiviRes,
+        reagentiRes,
+        reagentiRitRes,
+        accettazioniRes,
+        operatorsRes,
+        praticheRes
+      ];
+      for (const r of coreResults) {
+        if (r.status === 'rejected' && isNetworkErr(r.reason)) {
           setSupabaseStatus('not_configured');
           setSupabaseErrorMsg(null);
           return;
         }
+      }
+
+      // 2. Prove
+      if (proveRes.status === 'fulfilled') {
+        setProve(proveRes.value);
+        safeSetLocalStorageJson('lab_prove', proveRes.value);
+      } else {
+        console.error('Error fetching prove:', proveRes.reason);
         failedTables.push('prove');
-        errorMsgs.push(`prove: ${err.message || String(err)}`);
+        errorMsgs.push(`prove: ${proveRes.reason?.message || String(proveRes.reason)}`);
       }
 
-      // 3. Fetch Pacchetti
-      try {
-        const fetched = await fetchPacchettiFromSupabase();
-        setPacchetti(fetched);
-        localStorage.setItem('lab_pacchetti', JSON.stringify(fetched));
-      } catch (err: any) {
-        console.error('Error fetching pacchetti:', err);
-        if (isNetworkErr(err)) {
-          setSupabaseStatus('not_configured');
-          setSupabaseErrorMsg(null);
-          return;
-        }
+      // 3. Pacchetti
+      if (pacchettiRes.status === 'fulfilled') {
+        setPacchetti(pacchettiRes.value);
+        safeSetLocalStorageJson('lab_pacchetti', pacchettiRes.value);
+      } else {
+        console.error('Error fetching pacchetti:', pacchettiRes.reason);
         failedTables.push('pacchetti');
-        errorMsgs.push(`pacchetti: ${err.message || String(err)}`);
+        errorMsgs.push(`pacchetti: ${pacchettiRes.reason?.message || String(pacchettiRes.reason)}`);
       }
 
-      // 4. Fetch Preventivi
-      try {
-        const fetched = await fetchPreventiviFromSupabase();
-        setPreventivi(fetched);
-        localStorage.setItem('lab_preventivi', JSON.stringify(fetched));
-      } catch (err: any) {
-        console.error('Error fetching preventivi:', err);
-        if (isNetworkErr(err)) {
-          setSupabaseStatus('not_configured');
-          setSupabaseErrorMsg(null);
-          return;
-        }
+      // 4. Preventivi (finestra recente: anno precedente + corrente)
+      if (preventiviRes.status === 'fulfilled') {
+        setPreventivi(preventiviRes.value);
+      } else {
+        console.error('Error fetching preventivi:', preventiviRes.reason);
         failedTables.push('preventivi');
-        errorMsgs.push(`preventivi: ${err.message || String(err)}`);
+        errorMsgs.push(`preventivi: ${preventiviRes.reason?.message || String(preventiviRes.reason)}`);
       }
 
-      // 5. Fetch Reagenti
-      try {
-        const fetched = await fetchReagentiFromSupabase();
-        setReagenti(fetched);
-        localStorage.setItem('lab_reagenti', JSON.stringify(fetched));
-      } catch (err: any) {
-        console.error('Error fetching reagenti:', err);
-        if (isNetworkErr(err)) {
-          setSupabaseStatus('not_configured');
-          setSupabaseErrorMsg(null);
-          return;
-        }
+      // 5. Reagenti
+      if (reagentiRes.status === 'fulfilled') {
+        setReagenti(reagentiRes.value);
+        safeSetLocalStorageJson('lab_reagenti', reagentiRes.value);
+      } else {
+        console.error('Error fetching reagenti:', reagentiRes.reason);
         failedTables.push('reagenti');
-        errorMsgs.push(`reagenti: ${err.message || String(err)}`);
+        errorMsgs.push(`reagenti: ${reagentiRes.reason?.message || String(reagentiRes.reason)}`);
       }
 
-      // 6. Fetch Reagenti Ritirati
-      try {
-        const fetched = await fetchReagentiRitiratiFromSupabase();
-        setReagentiRitirati(fetched);
-        localStorage.setItem('lab_reagenti_ritirati', JSON.stringify(fetched));
-      } catch (err: any) {
-        console.error('Error fetching reagenti_ritirati:', err);
-        if (isNetworkErr(err)) {
-          setSupabaseStatus('not_configured');
-          setSupabaseErrorMsg(null);
-          return;
-        }
+      // 6. Reagenti Ritirati
+      if (reagentiRitRes.status === 'fulfilled') {
+        setReagentiRitirati(reagentiRitRes.value);
+        safeSetLocalStorageJson('lab_reagenti_ritirati', reagentiRitRes.value);
+      } else {
+        console.error('Error fetching reagenti_ritirati:', reagentiRitRes.reason);
         failedTables.push('reagenti_ritirati');
-        errorMsgs.push(`reagenti_ritirati: ${err.message || String(err)}`);
+        errorMsgs.push(`reagenti_ritirati: ${reagentiRitRes.reason?.message || String(reagentiRitRes.reason)}`);
       }
 
-      // 7. Fetch Accettazioni (con recupero automatico dei campi locali salvati prima dell'aggiornamento SQL)
-      try {
-        const fetched = await fetchAccettazioniFromSupabase();
+      // 7. Accettazioni (finestra recente + eventuale recupero campi locali legacy)
+      if (accettazioniRes.status === 'fulfilled') {
+        const fetched = accettazioniRes.value;
         const savedLocalAcc = localStorage.getItem('lab_accettazioni');
         let mergedAcc = fetched;
         const toPushBackAcc: AccettazioneCampione[] = [];
@@ -724,24 +749,18 @@ export function useAppData() {
           } catch (e) {}
         }
         setAccettazioni(mergedAcc);
-        localStorage.setItem('lab_accettazioni', JSON.stringify(mergedAcc));
         for (const item of toPushBackAcc) {
           updateAccettazioneInSupabase(item).catch(e => console.warn('Auto-sync accettazione extra fields:', e));
         }
-      } catch (err: any) {
-        console.error('Error fetching accettazioni:', err);
-        if (isNetworkErr(err)) {
-          setSupabaseStatus('not_configured');
-          setSupabaseErrorMsg(null);
-          return;
-        }
+      } else {
+        console.error('Error fetching accettazioni:', accettazioniRes.reason);
         failedTables.push('accettazioni');
-        errorMsgs.push(`accettazioni: ${err.message || String(err)}`);
+        errorMsgs.push(`accettazioni: ${accettazioniRes.reason?.message || String(accettazioniRes.reason)}`);
       }
 
-      // 8. Fetch Operatori (senza reinserire operatori fantasma/eliminati da localStorage quando il DB Cloud è popolato)
-      try {
-        const fetched = await fetchOperatorsFromSupabase();
+      // 8. Operatori
+      if (operatorsRes.status === 'fulfilled') {
+        const fetched = operatorsRes.value;
         const savedLocal = localStorage.getItem('lab_operators');
         let finalOperators = fetched;
         if (savedLocal) {
@@ -771,21 +790,16 @@ export function useAppData() {
         }
         const sanitized = sanitizeOperatorsList(finalOperators);
         setOperators(sanitized);
-        localStorage.setItem('lab_operators', JSON.stringify(sanitized));
-      } catch (err: any) {
-        console.error('Error fetching operatori:', err);
-        if (isNetworkErr(err)) {
-          setSupabaseStatus('not_configured');
-          setSupabaseErrorMsg(null);
-          return;
-        }
+        safeSetLocalStorageJson('lab_operators', sanitized);
+      } else {
+        console.error('Error fetching operatori:', operatorsRes.reason);
         failedTables.push('operatori');
-        errorMsgs.push(`operatori: ${err.message || String(err)}`);
+        errorMsgs.push(`operatori: ${operatorsRes.reason?.message || String(operatorsRes.reason)}`);
       }
 
-      // 9. Fetch Pratiche Fatturazione (con recupero automatico di protocollo RdP e C.F. locali)
-      try {
-        const fetched = await fetchPraticheFromSupabase();
+      // 9. Pratiche Fatturazione
+      if (praticheRes.status === 'fulfilled') {
+        const fetched = praticheRes.value;
         const savedLocalPrat = localStorage.getItem('lab_pratiche_fatturazione');
         let mergedPrat = fetched;
         const toPushBackPrat: PraticaFatturazione[] = [];
@@ -822,55 +836,39 @@ export function useAppData() {
           } catch (e) {}
         }
         setPraticheFatturazione(mergedPrat);
-        localStorage.setItem('lab_pratiche_fatturazione', JSON.stringify(mergedPrat));
         for (const item of toPushBackPrat) {
           updatePraticaInSupabase(item).catch(e => console.warn('Auto-sync pratica extra fields:', e));
         }
-      } catch (err: any) {
-        console.error('Error fetching pratiche_fatturazione:', err);
-        if (isNetworkErr(err)) {
-          setSupabaseStatus('not_configured');
-          setSupabaseErrorMsg(null);
-          return;
-        }
+      } else {
+        console.error('Error fetching pratiche_fatturazione:', praticheRes.reason);
         failedTables.push('pratiche_fatturazione');
-        errorMsgs.push(`pratiche_fatturazione: ${err.message || String(err)}`);
+        errorMsgs.push(`pratiche_fatturazione: ${praticheRes.reason?.message || String(praticheRes.reason)}`);
       }
 
-      // 9b. Fetch Strumenti (Anagrafe Strumentazione ISO/IEC 17025)
-      try {
-        const fetchedStrumenti = await fetchStrumentiFromSupabase();
+      // 9b. Strumenti (Anagrafe Strumentazione ISO/IEC 17025)
+      if (strumentiRes.status === 'fulfilled') {
+        const fetchedStrumenti = strumentiRes.value;
         if (fetchedStrumenti.length > 0) {
           setStrumenti(fetchedStrumenti);
-          localStorage.setItem('lab_strumenti', JSON.stringify(fetchedStrumenti));
+          safeSetLocalStorageJson('lab_strumenti', fetchedStrumenti);
         } else if (strumenti.length > 0) {
           for (const s of strumenti) {
             updateStrumentoInSupabase(s).catch(e => console.warn('Auto-sync strumento to Supabase:', e));
           }
         }
-      } catch (err: any) {
-        console.warn('Avviso caricamento tabella strumenti (potrebbe non essere ancora presente):', err);
+      } else {
+        console.warn('Avviso caricamento tabella strumenti (potrebbe non essere ancora presente):', strumentiRes.reason);
       }
 
-      // 10. Fetch Audit Logs
-      try {
-        const fetched = await fetchAuditLogsFromSupabase();
-        setAuditLogs(fetched);
-        localStorage.setItem('lab_audit_logs', JSON.stringify(fetched));
-      } catch (err: any) {
-        console.error('Error fetching audit_logs:', err);
-        if (isNetworkErr(err)) {
-          setSupabaseStatus('not_configured');
-          setSupabaseErrorMsg(null);
-          return;
-        }
-        failedTables.push('audit_logs');
-        errorMsgs.push(`audit_logs: ${err.message || String(err)}`);
-      }
+      // 10. Audit Logs: caricati su richiesta all'apertura della scheda Audit Log o del Backup Drive
+      // per ridurre il traffico egress di Supabase e velocizzare l'avvio.
+      setAuditLogsLoaded(false);
 
       if (failedTables.length === 0) {
         setSupabaseStatus('connected');
         setSupabaseErrorMsg(null);
+        // Libera spazio in localStorage rimuovendo la copia locale delle tabelle storiche pesanti
+        clearHeavyLocalStorageCache();
         await fetchAndMergeLimsSettingsFromSupabase();
         await fetchUserRole();
       } else {
@@ -881,46 +879,133 @@ export function useAppData() {
     initSupabase();
   }, []);
 
-  // Salva i dati localmente al variare degli stati
+  // Caricamento su richiesta degli Audit Logs (solo quando serve)
+  const handleLoadAuditLogs = async (limit: number = 500) => {
+    if (!isSupabaseConfigured || supabaseStatus !== 'connected') return;
+    setIsLoadingAuditLogs(true);
+    try {
+      const fetched = await fetchAuditLogsFromSupabase({ limit });
+      setAuditLogs(fetched);
+      setAuditLogsLimit(limit);
+      setAuditLogsLoaded(true);
+    } catch (err) {
+      console.error('Errore caricamento audit_logs:', err);
+    } finally {
+      setIsLoadingAuditLogs(false);
+    }
+  };
+
+  // Archiviazione/pulizia sicura degli Audit Logs più vecchi di N anni (solo ADMIN/RT)
+  const handlePruneOldAuditLogs = async (olderThanYears: number = 2): Promise<number> => {
+    if (!isSupabaseConfigured || supabaseStatus !== 'connected') return 0;
+    const cutoff = new Date();
+    cutoff.setFullYear(cutoff.getFullYear() - olderThanYears);
+    const cutoffIso = cutoff.toISOString();
+    const deletedCount = await deleteOldAuditLogsFromSupabase(cutoffIso);
+    if (deletedCount > 0) {
+      await handleAddAuditLogEntry(
+        userProfileName || 'Amministratore',
+        'Sistema / Database',
+        'Archiviazione e Pulizia Audit Log Storici',
+        `Log antecedenti al ${cutoff.toLocaleDateString('it-IT')}`,
+        `Eliminati ${deletedCount} record storici già esportati in archivio`
+      );
+      await handleLoadAuditLogs(auditLogsLimit);
+    }
+    return deletedCount;
+  };
+
+  // Cambio finestra storica (Ultimi 2 anni vs Storico completo)
+  const handleToggleHistoryScope = async (targetScope?: 'recent' | 'all') => {
+    if (!isSupabaseConfigured || supabaseStatus !== 'connected') return;
+    const nextScope = targetScope || (historyScope === 'recent' ? 'all' : 'recent');
+    const fetchOpts = nextScope === 'recent' ? { fromDate: RECENT_HISTORY_FROM_DATE } : undefined;
+    setIsLoadingHistory(true);
+    try {
+      const [fetchedPrev, fetchedAcc, fetchedPrat] = await Promise.all([
+        fetchPreventiviFromSupabase(fetchOpts),
+        fetchAccettazioniFromSupabase(fetchOpts),
+        fetchPraticheFromSupabase(fetchOpts)
+      ]);
+      setPreventivi(fetchedPrev);
+      setAccettazioni(fetchedAcc);
+      setPraticheFatturazione(fetchedPrat);
+      setHistoryScope(nextScope);
+    } catch (err) {
+      console.error('Errore cambio finestra storica:', err);
+      alert(`Impossibile caricare lo storico richiesto:\n${formatSupabaseError(err)}`);
+    } finally {
+      setIsLoadingHistory(false);
+    }
+  };
+
+  // Lazy-load Audit Logs quando l'utente apre la sezione Registro Attività
   useEffect(() => {
-    localStorage.setItem('lab_clients', JSON.stringify(clients));
+    if (activeTab === 'audit' && supabaseStatus === 'connected' && !auditLogsLoaded && !isLoadingAuditLogs) {
+      handleLoadAuditLogs(500);
+    }
+  }, [activeTab, supabaseStatus, auditLogsLoaded, isLoadingAuditLogs]);
+
+  // Prima di aprire il Backup su Google Drive, assicura che sia caricato lo storico completo + audit logs
+  useEffect(() => {
+    if (!showBackupModal || supabaseStatus !== 'connected') return;
+    if (historyScope !== 'all' && !isLoadingHistory) {
+      handleToggleHistoryScope('all');
+    }
+    if ((!auditLogsLoaded || auditLogsLimit !== 0) && !isLoadingAuditLogs) {
+      handleLoadAuditLogs(0);
+    }
+  }, [showBackupModal, supabaseStatus]);
+
+  // Salva i dati localmente al variare degli stati (con protezione QuotaExceededError;
+  // le 4 tabelle storiche pesanti non vengono duplicate in localStorage quando Supabase è connesso)
+  useEffect(() => {
+    safeSetLocalStorageJson('lab_clients', clients);
   }, [clients]);
 
   useEffect(() => {
-    localStorage.setItem('lab_prove', JSON.stringify(prove));
+    safeSetLocalStorageJson('lab_prove', prove);
   }, [prove]);
 
   useEffect(() => {
-    localStorage.setItem('lab_pacchetti', JSON.stringify(pacchetti));
+    safeSetLocalStorageJson('lab_pacchetti', pacchetti);
   }, [pacchetti]);
 
   useEffect(() => {
-    localStorage.setItem('lab_preventivi', JSON.stringify(preventivi));
-  }, [preventivi]);
+    if (supabaseStatus !== 'connected') {
+      safeSetLocalStorageJson('lab_preventivi', preventivi);
+    }
+  }, [preventivi, supabaseStatus]);
 
   useEffect(() => {
-    localStorage.setItem('lab_reagenti', JSON.stringify(reagenti));
+    safeSetLocalStorageJson('lab_reagenti', reagenti);
   }, [reagenti]);
 
   useEffect(() => {
-    localStorage.setItem('lab_reagenti_ritirati', JSON.stringify(reagentiRitirati));
+    safeSetLocalStorageJson('lab_reagenti_ritirati', reagentiRitirati);
   }, [reagentiRitirati]);
 
   useEffect(() => {
-    localStorage.setItem('lab_accettazioni', JSON.stringify(accettazioni));
-  }, [accettazioni]);
+    if (supabaseStatus !== 'connected') {
+      safeSetLocalStorageJson('lab_accettazioni', accettazioni);
+    }
+  }, [accettazioni, supabaseStatus]);
 
   useEffect(() => {
-    localStorage.setItem('lab_operators', JSON.stringify(operators));
+    safeSetLocalStorageJson('lab_operators', operators);
   }, [operators]);
 
   useEffect(() => {
-    localStorage.setItem('lab_pratiche_fatturazione', JSON.stringify(praticheFatturazione));
-  }, [praticheFatturazione]);
+    if (supabaseStatus !== 'connected') {
+      safeSetLocalStorageJson('lab_pratiche_fatturazione', praticheFatturazione);
+    }
+  }, [praticheFatturazione, supabaseStatus]);
 
   useEffect(() => {
-    localStorage.setItem('lab_audit_logs', JSON.stringify(auditLogs));
-  }, [auditLogs]);
+    if (supabaseStatus !== 'connected') {
+      safeSetLocalStorageJson('lab_audit_logs', auditLogs);
+    }
+  }, [auditLogs, supabaseStatus]);
 
   // HANDLERS AUDIT SYSTEM LOGS
   const handleAddAuditLogEntry = async (
@@ -2379,24 +2464,24 @@ export function useAppData() {
     setOperators(nextOperators);
     setAuditLogs(nextAuditLogs);
 
-    localStorage.setItem('lab_clients', JSON.stringify(nextClients));
-    localStorage.setItem('lab_prove', JSON.stringify(nextProve));
-    localStorage.setItem('lab_pacchetti', JSON.stringify(nextPacchetti));
-    localStorage.setItem('lab_preventivi', JSON.stringify(nextPreventivi));
-    localStorage.setItem('lab_accettazioni', JSON.stringify(nextAccettazioni));
-    localStorage.setItem('lab_pratiche_fatturazione', JSON.stringify(nextPratiche));
-    localStorage.setItem('lab_reagenti', JSON.stringify(nextReagenti));
-    localStorage.setItem('lab_reagenti_ritirati', JSON.stringify(nextReagentiRitirati));
-    localStorage.setItem('lab_strumenti', JSON.stringify(nextStrumenti));
-    localStorage.setItem('lab_operators', JSON.stringify(nextOperators));
-    localStorage.setItem('lab_audit_logs', JSON.stringify(nextAuditLogs));
+    safeSetLocalStorageJson('lab_clients', nextClients);
+    safeSetLocalStorageJson('lab_prove', nextProve);
+    safeSetLocalStorageJson('lab_pacchetti', nextPacchetti);
+    safeSetLocalStorageJson('lab_reagenti', nextReagenti);
+    safeSetLocalStorageJson('lab_reagenti_ritirati', nextReagentiRitirati);
+    safeSetLocalStorageJson('lab_strumenti', nextStrumenti);
+    safeSetLocalStorageJson('lab_operators', nextOperators);
+    if (supabaseStatus !== 'connected') {
+      safeSetLocalStorageJson('lab_preventivi', nextPreventivi);
+      safeSetLocalStorageJson('lab_accettazioni', nextAccettazioni);
+      safeSetLocalStorageJson('lab_pratiche_fatturazione', nextPratiche);
+      safeSetLocalStorageJson('lab_audit_logs', nextAuditLogs);
+    }
 
     if (d.limsSettings && typeof d.limsSettings === 'object') {
       Object.entries(d.limsSettings).forEach(([k, v]) => {
         if (typeof v === 'string') {
-          try {
-            localStorage.setItem(k, v);
-          } catch {}
+          safeSetLocalStorage(k, v);
         }
       });
     }
@@ -2430,7 +2515,7 @@ export function useAppData() {
   const handleAddStrumento = async (newStrumento: Strumento) => {
     const updated = [...strumenti, newStrumento];
     setStrumenti(updated);
-    localStorage.setItem('lab_strumenti', JSON.stringify(updated));
+    safeSetLocalStorageJson('lab_strumenti', updated);
     handleAddAuditLogEntry(
       userProfileName || 'Sistema',
       'Strumentazione',
@@ -2452,7 +2537,7 @@ export function useAppData() {
     const old = strumenti.find(s => s.id === updatedStrumento.id);
     const updated = strumenti.map(s => s.id === updatedStrumento.id ? updatedStrumento : s);
     setStrumenti(updated);
-    localStorage.setItem('lab_strumenti', JSON.stringify(updated));
+    safeSetLocalStorageJson('lab_strumenti', updated);
     const oldTarCount = old?.storicoTarature?.length || 0;
     const newTarCount = updatedStrumento.storicoTarature?.length || 0;
     const actionLabel = newTarCount > oldTarCount ? 'Registrazione Nuova Taratura' : 'Modifica Scheda Strumento';
@@ -2477,7 +2562,7 @@ export function useAppData() {
     const deleted = strumenti.find(s => s.id === strumentoId);
     const updated = strumenti.filter(s => s.id !== strumentoId);
     setStrumenti(updated);
-    localStorage.setItem('lab_strumenti', JSON.stringify(updated));
+    safeSetLocalStorageJson('lab_strumenti', updated);
     if (deleted) {
       handleAddAuditLogEntry(
         userProfileName || 'Sistema',
@@ -2895,5 +2980,16 @@ export function useAppData() {
     // Strumentazione
     strumenti,
     setStrumenti,
+
+    // Ottimizzazione memoria / traffico (finestra storica + lazy audit logs)
+    historyScope,
+    recentHistoryStartYear: RECENT_HISTORY_START_YEAR,
+    isLoadingHistory,
+    handleToggleHistoryScope,
+    auditLogsLoaded,
+    isLoadingAuditLogs,
+    auditLogsLimit,
+    handleLoadAuditLogs,
+    handlePruneOldAuditLogs,
   };
 }

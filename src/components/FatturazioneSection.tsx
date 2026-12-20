@@ -402,19 +402,55 @@ export function FatturazioneSection({
     }
   }, [operators]);
 
+  // Risolve eventuale Amministratore di Condominio / Commercialista / Studio collegato alla pratica
+  const getIntermediarioForPratica = (p: PraticaFatturazione): { id?: string; denominazione: string } | null => {
+    const matchedPrev = preventivi?.find(
+      prev =>
+        prev.codice.trim().toLowerCase() === (p.numeroPreventivo || '').trim().toLowerCase() ||
+        prev.id === p.numeroPreventivo
+    );
+    if (matchedPrev) {
+      if (matchedPrev.clienteId && matchedPrev.clienteId !== p.clienteId) {
+        const holder = clients?.find(c => c.id === matchedPrev.clienteId);
+        if (holder && holder.denominazione.trim().toLowerCase() !== p.nomeCliente.trim().toLowerCase()) {
+          return { id: holder.id, denominazione: holder.denominazione };
+        }
+      }
+      if (matchedPrev.professionistaId && matchedPrev.professionistaId !== p.clienteId) {
+        const prof = clients?.find(c => c.id === matchedPrev.professionistaId);
+        const denom = prof?.denominazione || matchedPrev.nomeProfessionista || '';
+        if (denom && denom.trim().toLowerCase() !== p.nomeCliente.trim().toLowerCase()) {
+          return { id: prof?.id, denominazione: denom };
+        }
+      }
+    }
+    const payer = p.clienteId ? clients?.find(c => c.id === p.clienteId) : undefined;
+    if (payer?.studioIntermediarioId && payer.studioIntermediarioId !== p.clienteId) {
+      const studio = clients?.find(c => c.id === payer.studioIntermediarioId);
+      if (studio) {
+        return { id: studio.id, denominazione: studio.denominazione };
+      }
+    }
+    return null;
+  };
+
   // Filter & Search Logic (decorrenza regolare dal 01/01/2027)
   const filteredPratiche = useMemo(() => {
     return praticheNelPeriodo.filter(p => {
       const cf = getCodiceFiscale(p);
-      // 1. Search filter
+      const intermediario = getIntermediarioForPratica(p);
+      const q = searchTerm.toLowerCase();
+      // 1. Search filter (include anche nome Amministratore / Commercialista e note)
       const matchesSearch = 
-        p.numeroCampione.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        p.nomeCliente.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        p.partitaIva.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        cf.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        p.numeroPreventivo.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        p.numeroFattura.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        p.id.toLowerCase().includes(searchTerm.toLowerCase());
+        p.numeroCampione.toLowerCase().includes(q) ||
+        p.nomeCliente.toLowerCase().includes(q) ||
+        p.partitaIva.toLowerCase().includes(q) ||
+        cf.toLowerCase().includes(q) ||
+        p.numeroPreventivo.toLowerCase().includes(q) ||
+        p.numeroFattura.toLowerCase().includes(q) ||
+        (p.note || '').toLowerCase().includes(q) ||
+        (intermediario?.denominazione || '').toLowerCase().includes(q) ||
+        p.id.toLowerCase().includes(q);
 
       // 2. Status filter
       const matchesStatus = statusFilter === 'Tutti' || p.statoFatturazione === statusFilter;
@@ -448,7 +484,7 @@ export function FatturazioneSection({
 
       return matchesSearch && matchesStatus && matchesPayment && matchesAmount && matchesDates;
     });
-  }, [praticheNelPeriodo, searchTerm, statusFilter, paymentFilter, amountFilter, dateStart, dateEnd, clients]);
+  }, [praticheNelPeriodo, searchTerm, statusFilter, paymentFilter, amountFilter, dateStart, dateEnd, clients, preventivi]);
 
   // Sorted Pratiche
   const sortedPratiche = useMemo(() => {
@@ -958,7 +994,16 @@ export function FatturazioneSection({
                       )}
                     </td>
                     <td className="py-1.5 px-2.5 border-r border-slate-200 font-bold text-slate-900 leading-tight">
-                      {p.nomeCliente}
+                      <div>{p.nomeCliente}</div>
+                      {(() => {
+                        const inter = getIntermediarioForPratica(p);
+                        if (!inter) return null;
+                        return (
+                          <div className="text-[8px] font-semibold text-indigo-800 mt-0.5">
+                            Rif. Studio/Amm.: {inter.denominazione}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="py-1.5 px-2 border-r border-slate-200 font-mono text-slate-600">
                       {p.partitaIva || '-'}
@@ -1875,21 +1920,47 @@ export function FatturazioneSection({
                       )}
                     </td>
 
-                    {/* Cliente / Ragione Sociale */}
+                    {/* Cliente / Ragione Sociale (+ eventuale riferimento Amministratore / Commercialista) */}
                     <td className="py-3.5 px-4 border-r border-slate-200 font-bold text-slate-900 leading-tight">
-                      {onGoToClient && p.clienteId ? (
-                        <button
-                          type="button"
-                          onClick={() => onGoToClient(p.clienteId, `Fatturazione ${p.numeroCampione}`)}
-                          className="text-left hover:text-indigo-600 hover:underline transition cursor-pointer inline-flex items-center gap-1 group"
-                          title={`Apri anagrafica cliente: ${p.nomeCliente}`}
-                        >
-                          <span>{p.nomeCliente}</span>
-                          <ExternalLink className="h-2.5 w-2.5 opacity-0 group-hover:opacity-100 text-indigo-500 transition-opacity shrink-0" />
-                        </button>
-                      ) : (
-                        p.nomeCliente
-                      )}
+                      <div className="space-y-1">
+                        <div>
+                          {onGoToClient && p.clienteId ? (
+                            <button
+                              type="button"
+                              onClick={() => onGoToClient(p.clienteId, `Fatturazione ${p.numeroCampione}`)}
+                              className="text-left hover:text-indigo-600 hover:underline transition cursor-pointer inline-flex items-center gap-1 group"
+                              title={`Apri anagrafica cliente pagatore: ${p.nomeCliente}`}
+                            >
+                              <span>{p.nomeCliente}</span>
+                              <ExternalLink className="h-2.5 w-2.5 opacity-0 group-hover:opacity-100 text-indigo-500 transition-opacity shrink-0" />
+                            </button>
+                          ) : (
+                            p.nomeCliente
+                          )}
+                        </div>
+                        {(() => {
+                          const inter = getIntermediarioForPratica(p);
+                          if (!inter) return null;
+                          return (
+                            <div>
+                              {onGoToClient && inter.id ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onGoToClient(inter.id!, `Studio rif. ${p.numeroCampione}`)}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold transition cursor-pointer"
+                                  title={`Preventivo/incarico tramite: ${inter.denominazione} (clicca per aprire l'anagrafica dello Studio)`}
+                                >
+                                  <span>🏢 Rif. Studio/Amm.: {inter.denominazione}</span>
+                                </button>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold">
+                                  🏢 Rif. Studio/Amm.: {inter.denominazione}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </div>
                     </td>
 
                     {/* Partita IVA */}

@@ -1152,7 +1152,8 @@ test('23. Flusso Amministratore di Condominio / Commercialista -> Fattura e RdP 
     true
   );
 
-  // Caso C: Anche un preventivo ordinario dello Studio Amm. Rossi appare automaticamente scegliendo Condominio Parco Verde (grazie a studioIntermediarioId)
+  // Caso C: Qualsiasi preventivo ordinario dello Studio Amm. Rossi (senza spunte né collegamento preventivo)
+  // appare subito anche scegliendo Condominio Sole e mantiene Condominio Sole come pagatore e RdP!
   const quotePlainStudio = {
     ...quoteUmbrella,
     id: 'pr-3',
@@ -1162,12 +1163,21 @@ test('23. Flusso Amministratore di Condominio / Commercialista -> Fattura e RdP 
   assert.equal(
     doesPreventivoMatchAcceptanceContext({
       preventivo: quotePlainStudio,
-      destinatarioFatturaId: 'c-cond1',
-      intestatarioId: 'c-cond1',
+      destinatarioFatturaId: 'c-cond2',
+      intestatarioId: 'c-cond2',
       clients
     }),
     true
   );
+  const resolvedPlainStudio = resolveClientsWhenSelectingPreventivo({
+    preventivo: quotePlainStudio,
+    currentDestinatarioFatturaId: 'c-cond2',
+    currentIntestatarioId: 'c-cond2',
+    currentCopiaFattura: true,
+    clients
+  });
+  assert.equal(resolvedPlainStudio.billClientId, 'c-cond2');
+  assert.equal(resolvedPlainStudio.rdpClientId, 'c-cond2');
   assert.equal(
     shouldKeepSelectedPreventivoOnPayerChange({
       currentPreventivo: quotePlainStudio,

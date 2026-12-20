@@ -4300,25 +4300,57 @@ export function AccettazioneSection({
                         !selP.clienteFinaleId;
 
                       return (
-                        <div className={`mt-2.5 p-3 rounded-xl border text-xs space-y-1 shadow-2xs ${
+                        <div className={`mt-2.5 p-3 rounded-xl border text-xs space-y-2 shadow-2xs ${
                           stillPointingToIntermediary
                             ? 'bg-amber-50 border-amber-300 text-amber-950'
                             : 'bg-indigo-50/70 border-indigo-200 text-indigo-950'
                         }`}>
                           <div className="font-extrabold text-[11px] uppercase tracking-wide flex items-center gap-1.5">
-                            <span>🏢 Preventivo tramite Amministratore / Commercialista / Studio</span>
+                            <span>🏢 Preventivo tramite Amministratore / Commercialista ({quoteOwner?.denominazione || 'Studio'})</span>
                           </div>
                           {stillPointingToIntermediary ? (
-                            <p className="text-[11px] text-amber-900 leading-snug">
-                              Il preventivo <strong>{selP.codice}</strong> è intestato a <strong>{quoteOwner?.denominazione || 'Studio/Amministratore'}</strong>. Seleziona ora qui sopra nel campo <strong>&ldquo;Il Cliente (Colui che paga)&rdquo;</strong> il <strong>Condominio / Cliente finale</strong> che consegna il campione e paga la fattura: il preventivo resterà agganciato automaticamente.
-                            </p>
+                            <div className="space-y-2">
+                              <p className="text-[11px] text-amber-900 leading-snug">
+                                Il preventivo <strong>{selP.codice}</strong> è intestato a <strong>{quoteOwner?.denominazione || 'Studio'}</strong>. Scegli direttamente qui sotto il <strong>Condominio / Cliente</strong> che consegna il campione, paga la fattura e riceve il Rapporto di Prova:
+                              </p>
+                              <select
+                                value=""
+                                onChange={(e) => {
+                                  const condoId = e.target.value;
+                                  if (!condoId) return;
+                                  setDestinatarioFatturaId(condoId);
+                                  setIntestatarioId(condoId);
+                                  setCopiaFattura(true);
+                                  updateDestinatarioFinaleAutomaticamente(condoId);
+                                }}
+                                className="w-full bg-white border border-amber-400 rounded-lg px-3 py-1.5 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer"
+                              >
+                                <option value="">-- Seleziona il Condominio / Cliente che paga e riceve il RdP --</option>
+                                {clients
+                                  .filter(c => c.id !== selP.clienteId && c.id !== '__LAB_INTERNO__')
+                                  .sort((a, b) => {
+                                    const aLinked = a.studioIntermediarioId === selP.clienteId;
+                                    const bLinked = b.studioIntermediarioId === selP.clienteId;
+                                    if (aLinked && !bLinked) return -1;
+                                    if (!aLinked && bLinked) return 1;
+                                    return (a.denominazione || '').localeCompare(b.denominazione || '');
+                                  })
+                                  .map(c => (
+                                    <option key={c.id} value={c.id}>
+                                      {c.studioIntermediarioId === selP.clienteId ? '⭐ ' : ''}
+                                      {c.denominazione}
+                                      {c.partitaIva ? ` (P.IVA: ${c.partitaIva})` : c.codiceFiscale ? ` (C.F.: ${c.codiceFiscale})` : ''}
+                                    </option>
+                                  ))}
+                              </select>
+                            </div>
                           ) : (
                             <div className="text-[11px] text-indigo-900 leading-snug space-y-0.5">
                               <div>
-                                • <strong>Offerta di riferimento:</strong> <span className="font-mono font-bold">{selP.codice}</span> intestata a <strong>{quoteOwner?.denominazione || 'N/D'}</strong>
+                                • <strong>Preventivo richiamato:</strong> <span className="font-mono font-bold">{selP.codice}</span> (intestato a <strong>{quoteOwner?.denominazione || 'N/D'}</strong>)
                               </div>
                               <div>
-                                • <strong>Chi paga (Fatturazione):</strong> <strong>{payerClient?.denominazione || 'N/D'}</strong>
+                                • <strong>Cliente che paga (Fattura):</strong> <strong>{payerClient?.denominazione || 'N/D'}</strong>
                               </div>
                               <div>
                                 • <strong>Destinatario Rapporto di Prova (RdP):</strong> <strong>{rdpClient?.denominazione || 'N/D'}</strong>

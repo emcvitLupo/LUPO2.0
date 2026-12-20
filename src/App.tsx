@@ -209,7 +209,15 @@ export default function App() {
     instrumentsNearExpiry,
     instrumentsNearExpiryTotal,
     hasAccessTo,
-    strumenti
+    strumenti,
+    historyScope,
+    recentHistoryStartYear,
+    isLoadingHistory,
+    handleToggleHistoryScope,
+    isLoadingAuditLogs,
+    auditLogsLimit,
+    handleLoadAuditLogs,
+    handlePruneOldAuditLogs
   } = useAppData();
 
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
@@ -690,6 +698,27 @@ export default function App() {
                 <p className="text-[9px] text-slate-500 leading-normal font-medium">
                   I tuoi dati sono sincronizzati in tempo reale con Supabase.
                 </p>
+                <div className="flex items-center justify-between text-[9px] bg-white border border-slate-200 rounded-lg px-2 py-1">
+                  <span className="text-slate-500 font-semibold">Finestra dati:</span>
+                  <span className="font-black text-slate-800">
+                    {historyScope === 'recent'
+                      ? `${recentHistoryStartYear}–${new Date().getFullYear()}`
+                      : 'Storico completo'}
+                  </span>
+                </div>
+                <button
+                  onClick={() => handleToggleHistoryScope()}
+                  disabled={isLoadingHistory}
+                  className="w-full text-[9px] bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-700 border border-slate-200 font-extrabold uppercase tracking-wider py-1.5 px-2.5 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer"
+                  title="Carica solo gli ultimi 2 anni per risparmiare traffico, oppure tutto lo storico"
+                >
+                  <History className={`h-3 w-3 ${isLoadingHistory ? 'animate-spin' : ''}`} />
+                  {isLoadingHistory
+                    ? 'Caricamento...'
+                    : historyScope === 'recent'
+                    ? 'Carica tutto lo storico'
+                    : `Solo ${recentHistoryStartYear}–${new Date().getFullYear()}`}
+                </button>
                 <button
                   onClick={handleSyncLocalData}
                   className="w-full text-[9px] bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold uppercase tracking-wider py-1.5 px-3 rounded-lg transition-all duration-300 flex items-center justify-center gap-1 cursor-pointer"
@@ -995,13 +1024,25 @@ export default function App() {
                   </div>
                 </div>
                 {supabaseStatus === 'connected' && (
-                  <button
-                    onClick={() => { handleSyncLocalData(); setMobileMenuOpen(false); }}
-                    className="w-full text-[9px] bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold uppercase py-1.5 px-2.5 rounded-lg transition-all"
-                  >
-                    Sincronizza Cloud
-                  </button>
-
+                  <div className="space-y-1.5">
+                    <button
+                      onClick={() => handleToggleHistoryScope()}
+                      disabled={isLoadingHistory}
+                      className="w-full text-[9px] bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-700 border border-slate-200 font-extrabold uppercase py-1.5 px-2.5 rounded-lg transition-all"
+                    >
+                      {isLoadingHistory
+                        ? 'Caricamento...'
+                        : historyScope === 'recent'
+                        ? `Storico: ${recentHistoryStartYear}–${new Date().getFullYear()} (Carica tutto)`
+                        : `Storico completo (Torna a ${recentHistoryStartYear}–${new Date().getFullYear()})`}
+                    </button>
+                    <button
+                      onClick={() => { handleSyncLocalData(); setMobileMenuOpen(false); }}
+                      className="w-full text-[9px] bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold uppercase py-1.5 px-2.5 rounded-lg transition-all"
+                    >
+                      Sincronizza Cloud
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -2195,6 +2236,12 @@ export default function App() {
               auditLogs={auditLogs}
               operators={operators}
               currentUser={userProfileName}
+              isLoading={isLoadingAuditLogs}
+              isCloudConnected={supabaseStatus === 'connected'}
+              loadedLimit={auditLogsLimit}
+              onReloadLogs={handleLoadAuditLogs}
+              canPruneOldLogs={userRole === 'admin' || actualRole === 'RT' || actualRole === 'ADMIN'}
+              onPruneOldLogs={handlePruneOldAuditLogs}
               onClearLogs={() => {
                 setAuditLogs([]);
                 localStorage.removeItem('lab_audit_logs');

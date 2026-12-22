@@ -58,7 +58,11 @@ import {
   computeQuoteCategoryTotals,
   extractQuoteMatrixBuckets,
   detectSelectedQuoteMatrix,
-  computeSelectedSampleTotalFromQuote
+  computeSelectedSampleTotalFromQuote,
+  moveArrayItem,
+  reorderSubsetInArray,
+  reorderCategoryGroupsInArray,
+  resolveOrderedPackageProveIds
 } from '../utils/preventiviPacchettiTotals';
 import {
   FATTURAZIONE_START_DATE,
@@ -75,6 +79,28 @@ import {
   shouldKeepSelectedPreventivoOnPayerChange,
   buildBillingPracticeReferenceNote
 } from '../utils/intermediarioPreventivoHelpers';
+import {
+  BUILTIN_PLACEHOLDER_CONTRACT_TEXT,
+  BUILTIN_LEGACY_BIOCHEM_PRIVACY_TEXT,
+  isBuiltinPlaceholderSetting,
+  shouldRemoteOverwriteLocalSetting,
+  recoverContractPrivacyFromPreventivi
+} from '../utils/contractPrivacyPersistence';
+import {
+  getProvaExactSignature,
+  analyzeExactDuplicateProve,
+  applyProveIdRemapToRelations,
+  deduplicateProveForSelection
+} from '../utils/proveDeduplicator';
+import {
+  CLAUSE_OPTION_DEFAULTS,
+  readStoredStringArray,
+  markLocalSettingModified,
+  markLocalSettingSynced,
+  isLocalSettingDirty,
+  getLocalSettingTimestamp,
+  shouldKeepLocalOverRemoteSetting
+} from '../utils/clauseArchivePersistence';
 import {
   calculateMicrobiologiaDiluizioni,
   roundIso7218TwoSigFigs,
@@ -1206,5 +1232,329 @@ test('23. Flusso Amministratore di Condominio / Commercialista -> Fattura e RdP 
       clients
     }),
     'Nota diretta'
+  );
+});
+
+test('24. Modelli Contrattuali & Privacy: protezione contro sovrascritture da segnaposto e recupero dai preventivi', () => {
+  const customContract = 'CONDIZIONI GENERALI AGENZIA SVILUPPO — Art. 1 Validità e campionamento personalizzati.';
+  const customPrivacy = 'INFORMATIVA PRIVACY GDPR — Titolare: Agenzia per lo Sviluppo CCIAA Gran Sasso d\'Italia.';
+
+  // Riconoscimento segnaposto predefiniti vs testi personalizzati
+  assert.equal(isBuiltinPlaceholderSetting('lab_default_contract_text', BUILTIN_PLACEHOLDER_CONTRACT_TEXT), true);
+  assert.equal(isBuiltinPlaceholderSetting('lab_default_contract_text', customContract), false);
+  assert.equal(isBuiltinPlaceholderSetting('lab_default_privacy_text', BUILTIN_LEGACY_BIOCHEM_PRIVACY_TEXT), true);
+  assert.equal(isBuiltinPlaceholderSetting('lab_default_privacy_text', customPrivacy), false);
+
+  // Un segnaposto remoto NON deve mai sovrascrivere un testo personalizzato locale
+  assert.equal(
+    shouldRemoteOverwriteLocalSetting('lab_default_contract_text', customContract, BUILTIN_PLACEHOLDER_CONTRACT_TEXT),
+    false
+  );
+  assert.equal(
+    shouldRemoteOverwriteLocalSetting('lab_default_privacy_text', customPrivacy, BUILTIN_LEGACY_BIOCHEM_PRIVACY_TEXT),
+    false
+  );
+
+  // Un testo personalizzato remoto DEVE idratare uno stato locale vuoto o segnaposto
+  assert.equal(
+    shouldRemoteOverwriteLocalSetting('lab_default_contract_text', null, customContract),
+    true
+  );
+  assert.equal(
+    shouldRemoteOverwriteLocalSetting('lab_default_privacy_text', BUILTIN_LEGACY_BIOCHEM_PRIVACY_TEXT, customPrivacy),
+    true
+  );
+
+  // Recupero automatico dai preventivi salvati (ignora segnaposto, prende il più recente personalizzato)
+  const recovered = recoverContractPrivacyFromPreventivi([
+    {
+      id: 'pr-old',
+      dataCreazione: '2026-06-01',
+      contractText: 'Vecchio contratto personalizzato',
+      privacyText: 'Vecchia privacy personalizzata',
+      contractModelName: 'Allegato Old',
+      contractModelCode: 'PG 69 REV. 18'
+    },
+    {
+      id: 'pr-latest-placeholder',
+      dataCreazione: '2026-12-20',
+      contractText: BUILTIN_PLACEHOLDER_CONTRACT_TEXT,
+      privacyText: BUILTIN_LEGACY_BIOCHEM_PRIVACY_TEXT
+    },
+    {
+      id: 'pr-custom-recent',
+      dataCreazione: '2026-12-10',
+      contractText: customContract,
+      privacyText: customPrivacy,
+      contractModelName: 'Allegato 1 CONDIZIONI GENERALI UFFICIALI',
+      contractModelCode: 'PG 69 REV. 19'
+    }
+  ]);
+
+  assert.equal(recovered.contractText, customContract);
+  assert.equal(recovered.privacyText, customPrivacy);
+  assert.equal(recovered.contractModelName, 'Allegato 1 CONDIZIONI GENERALI UFFICIALI');
+  assert.equal(recovered.contractModelCode, 'PG 69 REV. 19');
+});
+
+test('25. Riordino prove nel Pacchetto e nel Preventivo (singole prove, multi-categoria, prove interne al pacchetto e categorie)', () => {
+  // 1. Riordino prove nel pacchetto (moveArrayItem)
+  const packProve = ['p1', 'p2', 'p3', 'p4'];
+  assert.deepEqual(moveArrayItem(packProve, 2, 0), ['p3', 'p1', 'p2', 'p4']);
+  assert.deepEqual(moveArrayItem(packProve, 0, 3), ['p2', 'p3', 'p4', 'p1']);
+  // Indici fuori range o uguali non alterano l'ordine
+  assert.deepEqual(moveArrayItem(packProve, -1, 2), ['p1', 'p2', 'p3', 'p4']);
+  assert.deepEqual(moveArrayItem(packProve, 1, 1), ['p1', 'p2', 'p3', 'p4']);
+
+  // 2. Riordino prove all'interno di una singola categoria in un preventivo multi-categoria
+  const quoteProve = [
+    { provaId: 't1', quantita: 1, prezzoApplicato: 40, gruppo: 'Tamponi' },
+    { provaId: 'a1', quantita: 1, prezzoApplicato: 50, gruppo: 'Acqua di Rete' },
+    { provaId: 't2', quantita: 1, prezzoApplicato: 45, gruppo: 'Tamponi' },
+    { provaId: 'a2', quantita: 1, prezzoApplicato: 60, gruppo: 'Acqua di Rete' },
+    { provaId: 't3', quantita: 1, prezzoApplicato: 35, gruppo: 'Tamponi' }
+  ];
+
+  const reorderedTamponi = reorderSubsetInArray(
+    quoteProve,
+    (p) => p.gruppo === 'Tamponi',
+    2,
+    0
+  );
+  // In Tamponi: t3 passa in prima posizione (t3, t1, t2), mentre Acqua di Rete resta invariata (a1, a2)
+  assert.deepEqual(
+    reorderedTamponi.filter((p) => p.gruppo === 'Tamponi').map((p) => p.provaId),
+    ['t3', 't1', 't2']
+  );
+  assert.deepEqual(
+    reorderedTamponi.filter((p) => p.gruppo === 'Acqua di Rete').map((p) => p.provaId),
+    ['a1', 'a2']
+  );
+
+  // 3. Riordino dei blocchi categoria (Acqua di Rete prima di Tamponi)
+  const reorderedByCat = reorderCategoryGroupsInArray(
+    reorderedTamponi,
+    () => undefined,
+    ['Acqua di Rete', 'Tamponi']
+  );
+  const groupedAfterCatMove = groupQuoteItemsByCategory(
+    reorderedByCat,
+    [],
+    () => undefined,
+    () => undefined
+  );
+  assert.deepEqual(groupedAfterCatMove.map((g) => g.key), ['Acqua di Rete', 'Tamponi']);
+  assert.deepEqual(groupedAfterCatMove[0].prove.map((p) => p.provaId), ['a1', 'a2']);
+  assert.deepEqual(groupedAfterCatMove[1].prove.map((p) => p.provaId), ['t3', 't1', 't2']);
+
+  // 4. Risoluzione ordine personalizzato prove interne a un pacchetto (resiliente a prove aggiunte/rimosse nel master)
+  const masterPackIds = ['p1', 'p2', 'p3', 'p4'];
+  assert.deepEqual(resolveOrderedPackageProveIds(masterPackIds, undefined), ['p1', 'p2', 'p3', 'p4']);
+  assert.deepEqual(
+    resolveOrderedPackageProveIds(masterPackIds, ['p3', 'p1', 'p_rimossa', 'p2']),
+    ['p3', 'p1', 'p2', 'p4']
+  );
+
+  // 5. extractQuoteMatrixBuckets rispetta proveIdsOrdinati sul pacchetto caricato nel preventivo
+  const extraction = extractQuoteMatrixBuckets(
+    {
+      totale: 180,
+      proveSelezionate: [],
+      pacchettiSelezionati: [
+        { pacchettoId: 'pk1', quantita: 1, prezzoApplicato: 180, proveIdsOrdinati: ['p3', 'p1', 'p2'] }
+      ]
+    },
+    [
+      { id: 'p1', categoriaMerceologica: 'Acqua di Rete' },
+      { id: 'p2', categoriaMerceologica: 'Acqua di Rete' },
+      { id: 'p3', categoriaMerceologica: 'Acqua di Rete' }
+    ],
+    [{ id: 'pk1', categoriaMerceologica: 'Acqua di Rete', proveIds: ['p1', 'p2', 'p3'] }]
+  );
+  assert.deepEqual(extraction.buckets[0].nonOptionalProvaIds, ['p3', 'p1', 'p2']);
+});
+
+test('26. Prove duplicate: distinzione tra stessa prova su matrici diverse vs veri duplicati e bonifica con remap riferimenti', () => {
+  const proveList: any[] = [
+    // Stesso nome + stesso metodo ma MATRICI DIVERSE -> NON sono duplicati!
+    {
+      id: 'p_ecoli_acqua',
+      nome: 'Escherichia coli',
+      metodoAnalitico: 'UNI EN ISO 9308-1',
+      categoriaMerceologica: 'Acqua di Rete',
+      prezzoListino: 25,
+      tempoEsecuzioneGiorni: 2,
+      accreditataAccredia: true,
+      unitaMisura: 'UFC/100mL'
+    },
+    {
+      id: 'p_ecoli_tamponi',
+      nome: 'Escherichia coli',
+      metodoAnalitico: 'UNI EN ISO 9308-1',
+      categoriaMerceologica: 'Tamponi',
+      prezzoListino: 22,
+      tempoEsecuzioneGiorni: 2,
+      accreditataAccredia: false,
+      unitaMisura: 'UFC/cm²'
+    },
+    // VERO DUPLICATO nella stessa categoria (con spazi/maiuscole diverse)
+    {
+      id: 'p_ph_dup_vuoto',
+      nome: '  pH ',
+      metodoAnalitico: 'APAT CNR IRSA 2060',
+      categoriaMerceologica: 'Acqua di Rete',
+      prezzoListino: 0,
+      tempoEsecuzioneGiorni: 1,
+      accreditataAccredia: false,
+      descrizione: 'Nota recuperata dal duplicato'
+    },
+    {
+      id: 'p_ph_completo',
+      nome: 'pH',
+      metodoAnalitico: 'apat cnr irsa   2060',
+      categoriaMerceologica: 'acqua di rete',
+      prezzoListino: 15,
+      tempoEsecuzioneGiorni: 1,
+      accreditataAccredia: true,
+      unitaMisura: 'Unità pH'
+    }
+  ];
+
+  // Firma distinta per matrici diverse
+  assert.notEqual(getProvaExactSignature(proveList[0]), getProvaExactSignature(proveList[1]));
+  // Firma identica per veri duplicati
+  assert.equal(getProvaExactSignature(proveList[2]), getProvaExactSignature(proveList[3]));
+
+  const analysis = analyzeExactDuplicateProve(proveList);
+  assert.equal(analysis.duplicateGroups.length, 1);
+  assert.equal(analysis.totalDuplicatesToRemove, 1);
+  // Vince la scheda più completa (p_ph_completo), integrando la descrizione mancante dal duplicato
+  assert.equal(analysis.duplicateGroups[0].winner.id, 'p_ph_completo');
+  assert.equal(analysis.duplicateGroups[0].mergedWinner.descrizione, 'Nota recuperata dal duplicato');
+  assert.equal(analysis.idRemap['p_ph_dup_vuoto'], 'p_ph_completo');
+
+  // Remap sicuro di Pacchetti, Preventivi e Accettazioni
+  const rel = applyProveIdRemapToRelations({
+    idRemap: analysis.idRemap,
+    pacchetti: [
+      {
+        id: 'pk1',
+        nome: 'Pack Acqua',
+        descrizione: '',
+        categoriaMerceologica: 'Acqua di Rete',
+        proveIds: ['p_ecoli_acqua', 'p_ph_dup_vuoto', 'p_ph_completo'],
+        prezzoScontato: 35
+      }
+    ],
+    preventivi: [
+      {
+        id: 'pr1',
+        codice: 'PREV-2026-001',
+        clienteId: 'c1',
+        dataCreazione: '2026-12-21',
+        stato: 'In Approvazione',
+        proveSelezionate: [
+          { provaId: 'p_ph_dup_vuoto', quantita: 1, prezzoApplicato: 15 }
+        ],
+        pacchettiSelezionati: [
+          { pacchettoId: 'pk1', quantita: 1, prezzoApplicato: 35, proveIdsOrdinati: ['p_ph_dup_vuoto', 'p_ecoli_acqua'] }
+        ],
+        totale: 50
+      }
+    ],
+    accettazioni: [
+      {
+        id: 'a1',
+        numeroCampione: '26/001',
+        clienteId: 'c1',
+        dataAccettazione: '2026-12-21',
+        descrizioneCampione: 'Acqua',
+        matrice: 'Acqua di Rete',
+        quantita: '1L',
+        stato: 'In Analisi',
+        proveSelezionateDaPreventivo: ['p_ph_dup_vuoto', 'p_ecoli_acqua'],
+        risultatiAnalisi: [{ provaId: 'p_ph_dup_vuoto', valore: '7.2', stato: 'Completata' }]
+      } as any
+    ]
+  });
+
+  assert.equal(rel.changedPacchetti.length, 1);
+  assert.deepEqual(rel.updatedPacchetti[0].proveIds, ['p_ecoli_acqua', 'p_ph_completo']);
+  assert.equal(rel.changedPreventivi.length, 1);
+  assert.equal(rel.updatedPreventivi[0].proveSelezionate[0].provaId, 'p_ph_completo');
+  assert.deepEqual(rel.updatedPreventivi[0].pacchettiSelezionati[0].proveIdsOrdinati, ['p_ph_completo', 'p_ecoli_acqua']);
+  assert.equal(rel.changedAccettazioni.length, 1);
+  assert.deepEqual(rel.updatedAccettazioni[0].proveSelezionateDaPreventivo, ['p_ph_completo', 'p_ecoli_acqua']);
+  assert.equal(rel.updatedAccettazioni[0].risultatiAnalisi?.[0].provaId, 'p_ph_completo');
+
+  // deduplicateProveForSelection nasconde il doppione identico ma mantiene entrambe le matrici di E. coli
+  const selectionList = deduplicateProveForSelection(proveList);
+  assert.deepEqual(selectionList.map((p) => p.id), ['p_ecoli_acqua', 'p_ecoli_tamponi', 'p_ph_completo']);
+});
+
+test('27. Archivio Clausole Commerciali: persistenza di tutte le 13 categorie e protezione modifiche locali (dirty/timestamp) durante sync Supabase', () => {
+  // Tutte le 13 categorie dell'Archivio Clausole hanno chiave di persistenza e default dedicati
+  assert.equal(Object.keys(CLAUSE_OPTION_DEFAULTS).length, 13);
+  assert.ok(CLAUSE_OPTION_DEFAULTS.lab_opzioni_modalita.length > 0);
+  assert.ok(CLAUSE_OPTION_DEFAULTS.lab_opzioni_campionamento.length > 0);
+  assert.ok(CLAUSE_OPTION_DEFAULTS.lab_opzioni_quantita_campione.length > 0);
+  assert.ok(CLAUSE_OPTION_DEFAULTS.lab_opzioni_tempo_consegna.length > 0);
+  assert.ok(CLAUSE_OPTION_DEFAULTS.lab_opzioni_invio_rapporto.length > 0);
+  assert.ok(CLAUSE_OPTION_DEFAULTS.lab_opzioni_prova_subappaltata.length > 0);
+
+  // Storage mock in memoria
+  const store = new Map<string, string>();
+  const mockStorage = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => { store.set(k, v); }
+  };
+
+  // Lettura fallback quando vuoto
+  assert.deepEqual(
+    readStoredStringArray(mockStorage, 'lab_opzioni_oggetto', CLAUSE_OPTION_DEFAULTS.lab_opzioni_oggetto),
+    [...CLAUSE_OPTION_DEFAULTS.lab_opzioni_oggetto]
+  );
+
+  // Utente aggiunge una nuova opzione in "Intestazioni & Validità" prima che il sync cloud finisca
+  const customOggetti = [...CLAUSE_OPTION_DEFAULTS.lab_opzioni_oggetto, 'Offerta Monitoraggio Acque 2027'];
+  const customRaw = JSON.stringify(customOggetti);
+  mockStorage.setItem('lab_opzioni_oggetto', customRaw);
+  markLocalSettingModified(mockStorage, 'lab_opzioni_oggetto', '2026-12-22T08:15:00.000Z');
+
+  assert.equal(isLocalSettingDirty(mockStorage, 'lab_opzioni_oggetto'), true);
+  assert.equal(getLocalSettingTimestamp(mockStorage, 'lab_opzioni_oggetto'), '2026-12-22T08:15:00.000Z');
+
+  // Arriva uno snapshot più vecchio da Supabase: la modifica locale "dirty" DEVE vincere!
+  const staleRemoteRaw = JSON.stringify(CLAUSE_OPTION_DEFAULTS.lab_opzioni_oggetto);
+  assert.equal(
+    shouldKeepLocalOverRemoteSetting({
+      key: 'lab_opzioni_oggetto',
+      localVal: customRaw,
+      remoteVal: staleRemoteRaw,
+      isDirty: isLocalSettingDirty(mockStorage, 'lab_opzioni_oggetto'),
+      localUpdatedAt: getLocalSettingTimestamp(mockStorage, 'lab_opzioni_oggetto'),
+      remoteUpdatedAt: '2026-12-21T10:00:00.000Z'
+    }),
+    true
+  );
+
+  // Dopo conferma di sync su Supabase, dirty si azzera; se però l'utente ha fatto un'altra modifica nel frattempo, resta dirty
+  markLocalSettingSynced(mockStorage, 'lab_opzioni_oggetto', staleRemoteRaw);
+  assert.equal(isLocalSettingDirty(mockStorage, 'lab_opzioni_oggetto'), true);
+
+  markLocalSettingSynced(mockStorage, 'lab_opzioni_oggetto', customRaw, '2026-12-22T08:15:01.000Z');
+  assert.equal(isLocalSettingDirty(mockStorage, 'lab_opzioni_oggetto'), false);
+
+  // Se arriva un aggiornamento più recente da un altro PC su Supabase (e non siamo dirty), il cloud vince
+  assert.equal(
+    shouldKeepLocalOverRemoteSetting({
+      key: 'lab_opzioni_oggetto',
+      localVal: customRaw,
+      remoteVal: JSON.stringify([...customOggetti, 'Nuova da altro PC']),
+      isDirty: false,
+      localUpdatedAt: '2026-12-22T08:15:01.000Z',
+      remoteUpdatedAt: '2026-12-22T09:00:00.000Z'
+    }),
+    false
   );
 });

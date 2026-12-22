@@ -14,6 +14,17 @@ import {
   Strumento
 } from '../types';
 import { sanitizeOperatorsList } from './operatorSanitizer';
+import {
+  LIMS_SETTINGS_SYNCED_EVENT,
+  isBuiltinPlaceholderSetting
+} from './contractPrivacyPersistence';
+import {
+  markLocalSettingModified,
+  markLocalSettingSynced,
+  isLocalSettingDirty,
+  getLocalSettingTimestamp,
+  shouldKeepLocalOverRemoteSetting
+} from './clauseArchivePersistence';
 
 // Retrieve Supabase config from environment variables (compatibile sia con Vite browser sia con Node/tsx per gli unit test)
 const metaEnv = (import.meta as any)?.env || (typeof process !== 'undefined' ? process.env : {}) || {};
@@ -1609,6 +1620,7 @@ export const SYNCED_LIMS_SETTINGS_KEYS: string[] = [
   'lab_default_include_privacy',
   'lab_default_nome_modulo',
   'lab_default_privacy_text',
+  'lab_contract_privacy_locked_at',
   'lab_default_quote_altro',
   'lab_default_quote_campionamento',
   'lab_default_quote_invio_rapporto',
@@ -1626,11 +1638,17 @@ export const SYNCED_LIMS_SETTINGS_KEYS: string[] = [
   'lab_default_titolo_modulo',
   'lab_normative_riferimento_prove',
   'lab_opzioni_altro_condizioni',
+  'lab_opzioni_campionamento',
+  'lab_opzioni_invio_rapporto',
   'lab_opzioni_materiali_campionamento',
+  'lab_opzioni_modalita',
   'lab_opzioni_note_accettazione',
   'lab_opzioni_oggetto',
   'lab_opzioni_premessa',
+  'lab_opzioni_prova_subappaltata',
   'lab_opzioni_qualita_accredia',
+  'lab_opzioni_quantita_campione',
+  'lab_opzioni_tempo_consegna',
   'lab_opzioni_validita',
   'lab_preset_nome_modulo_templates',
   'lab_preset_notes_templates',
@@ -1655,35 +1673,61 @@ export const SYNCED_LIMS_SETTINGS_KEYS: string[] = [
 
 export const SYNCED_LIMS_SETTINGS_SET = new Set(SYNCED_LIMS_SETTINGS_KEYS);
 
-export async function upsertLimsSettingToSupabase(chiave: string, rawValue: string): Promise<void> {
-  if (!supabase || !SYNCED_LIMS_SETTINGS_SET.has(chiave)) return;
+export async function upsertLimsSettingToSupabase(chiave: string, rawValue: string): Promise<boolean> {
+  if (!supabase || !SYNCED_LIMS_SETTINGS_SET.has(chiave)) return false;
   let parsed: any = rawValue;
   try {
     parsed = JSON.parse(rawValue);
   } catch {
     parsed = rawValue;
   }
+  const nowIso = new Date().toISOString();
   const { error } = await supabase.from('impostazioni_lims').upsert([
     {
       chiave,
-      valore: { raw: rawValue, parsed },
-      updated_at: new Date().toISOString()
+      valore: { raw: rawValue, parsed, clientUpdatedAt: nowIso },
+      updated_at: nowIso
     }
   ]);
   if (error) {
-    // Non bloccare il client se la tabella non è ancora stata creata su Supabase
+    // Non bloccare il client se la tabella non è ancora stata creata su Supabase o se la sessione non è pronta
     console.warn(`Avviso sync impostazione LIMS (${chiave}):`, error.message);
+    return false;
   }
+  if (typeof window !== 'undefined' && window.localStorage) {
+    const rawStorage = {
+      getItem: (k: string) => Storage.prototype.getItem.call(window.localStorage, k),
+      setItem: (k: string, v: string) => Storage.prototype.setItem.call(window.localStorage, k, v)
+    };
+    markLocalSettingSynced(rawStorage, chiave, rawValue, nowIso);
+  }
+  return true;
+}
+
+let isCloudBridgePushEnabled = false;
+export function setCloudBridgePushEnabled(enabled: boolean): void {
+  isCloudBridgePushEnabled = enabled;
 }
 
 export async function fetchAndMergeLimsSettingsFromSupabase(): Promise<void> {
-  if (!supabase || typeof window === 'undefined') return;
+  if (!supabase || typeof window === 'undefined') {
+    setCloudBridgePushEnabled(true);
+    return;
+  }
+  const updatedKeys: string[] = [];
   try {
-    const { data, error } = await supabase.from('impostazioni_lims').select('chiave, valore');
+    const { data, error } = await supabase.from('impostazioni_lims').select('chiave, valore, updated_at');
     if (error) return;
 
     const remoteKeys = new Set<string>();
     const rawSetItem = Storage.prototype.setItem;
+    const rawGetItem = Storage.prototype.getItem;
+    const rawStorage = {
+      getItem: (k: string) => rawGetItem.call(window.localStorage, k),
+      setItem: (k: string, v: string) => rawSetItem.call(window.localStorage, k, v)
+    };
+    const repairUpserts: Array<{ chiave: string; rawStr: string; valore: any; updated_at: string }> = [];
+    const nowIso = new Date().toISOString();
 
     for (const row of data || []) {
       const k = row.chiave;
@@ -1693,23 +1737,59 @@ export async function fetchAndMergeLimsSettingsFromSupabase(): Promise<void> {
       const rawStr = (valObj && typeof valObj === 'object' && typeof valObj.raw === 'string')
         ? valObj.raw
         : (typeof valObj === 'string' ? valObj : JSON.stringify(valObj));
+      const remoteUpdatedAt: string | null =
+        (valObj && typeof valObj === 'object' && typeof valObj.clientUpdatedAt === 'string' && valObj.clientUpdatedAt) ||
+        (typeof (row as any).updated_at === 'string' ? (row as any).updated_at : null);
+
       if (rawStr !== undefined && rawStr !== null) {
-        rawSetItem.call(window.localStorage, k, rawStr);
+        const localCurrent = rawGetItem.call(window.localStorage, k);
+        const keepLocal = shouldKeepLocalOverRemoteSetting({
+          key: k,
+          localVal: localCurrent,
+          remoteVal: rawStr,
+          isDirty: isLocalSettingDirty(rawStorage, k),
+          localUpdatedAt: getLocalSettingTimestamp(rawStorage, k),
+          remoteUpdatedAt
+        });
+
+        if (!keepLocal) {
+          rawSetItem.call(window.localStorage, k, rawStr);
+          markLocalSettingSynced(rawStorage, k, rawStr, remoteUpdatedAt || nowIso);
+          updatedKeys.push(k);
+        } else if (localCurrent !== null) {
+          // Il valore locale è più recente o contiene modifiche non ancora confermate su Supabase: ripara il cloud
+          let parsedLocal: any = localCurrent;
+          try { parsedLocal = JSON.parse(localCurrent); } catch {}
+          const localTs = getLocalSettingTimestamp(rawStorage, k) || nowIso;
+          repairUpserts.push({
+            chiave: k,
+            rawStr: localCurrent,
+            valore: { raw: localCurrent, parsed: parsedLocal, clientUpdatedAt: localTs },
+            updated_at: nowIso
+          });
+        }
       }
     }
 
     // Carica su Supabase eventuali impostazioni presenti in locale ma non ancora nel cloud
-    const missingUpserts: Array<{ chiave: string; valore: any; updated_at: string }> = [];
-    const nowIso = new Date().toISOString();
+    const missingUpserts: Array<{ chiave: string; rawStr: string; valore: any; updated_at: string }> = [...repairUpserts];
     for (const key of SYNCED_LIMS_SETTINGS_KEYS) {
       if (!remoteKeys.has(key)) {
-        const localRaw = window.localStorage.getItem(key);
+        const localRaw = rawGetItem.call(window.localStorage, key);
         if (localRaw !== null) {
+          if (
+            (key === 'lab_default_contract_text' || key === 'lab_default_privacy_text') &&
+            isBuiltinPlaceholderSetting(key, localRaw)
+          ) {
+            continue;
+          }
           let parsed: any = localRaw;
           try { parsed = JSON.parse(localRaw); } catch {}
+          const localTs = getLocalSettingTimestamp(rawStorage, key) || nowIso;
           missingUpserts.push({
             chiave: key,
-            valore: { raw: localRaw, parsed },
+            rawStr: localRaw,
+            valore: { raw: localRaw, parsed, clientUpdatedAt: localTs },
             updated_at: nowIso
           });
         }
@@ -1717,10 +1797,53 @@ export async function fetchAndMergeLimsSettingsFromSupabase(): Promise<void> {
     }
 
     if (missingUpserts.length > 0) {
-      await supabase.from('impostazioni_lims').upsert(missingUpserts);
+      const payload = missingUpserts.map(({ chiave, valore, updated_at }) => ({ chiave, valore, updated_at }));
+      const { error: upsertErr } = await supabase.from('impostazioni_lims').upsert(payload);
+      if (!upsertErr) {
+        for (const item of missingUpserts) {
+          markLocalSettingSynced(rawStorage, item.chiave, item.rawStr, item.updated_at);
+        }
+      }
     }
   } catch (e) {
     // Ignora errori silenziosamente se la tabella impostazioni_lims non è ancora presente
+  } finally {
+    setCloudBridgePushEnabled(true);
+    try {
+      window.dispatchEvent(new CustomEvent(LIMS_SETTINGS_SYNCED_EVENT, { detail: { updatedKeys } }));
+    } catch {
+      // ignore in non-DOM environments
+    }
+  }
+}
+
+export async function pushAllLocalLimsSettingsToSupabase(): Promise<void> {
+  if (!supabase || typeof window === 'undefined') return;
+  try {
+    const upserts: Array<{ chiave: string; valore: any; updated_at: string }> = [];
+    const nowIso = new Date().toISOString();
+    for (const key of SYNCED_LIMS_SETTINGS_KEYS) {
+      const localRaw = window.localStorage.getItem(key);
+      if (localRaw === null) continue;
+      if (
+        (key === 'lab_default_contract_text' || key === 'lab_default_privacy_text') &&
+        isBuiltinPlaceholderSetting(key, localRaw)
+      ) {
+        continue;
+      }
+      let parsed: any = localRaw;
+      try { parsed = JSON.parse(localRaw); } catch {}
+      upserts.push({
+        chiave: key,
+        valore: { raw: localRaw, parsed },
+        updated_at: nowIso
+      });
+    }
+    if (upserts.length > 0) {
+      await supabase.from('impostazioni_lims').upsert(upserts);
+    }
+  } catch {
+    // Non bloccare la sincronizzazione se impostazioni_lims non è ancora presente
   }
 }
 
@@ -1732,18 +1855,29 @@ export function installLocalStorageCloudBridge(): void {
   const originalSetItem = window.localStorage.setItem.bind(window.localStorage);
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
+  const rawStorageAdapter = {
+    getItem: (k: string) => Storage.prototype.getItem.call(window.localStorage, k),
+    setItem: (k: string, v: string) => originalSetItem(k, v)
+  };
+
   window.localStorage.setItem = (key: string, value: string) => {
+    const prevValue = rawStorageAdapter.getItem(key);
     originalSetItem(key, value);
-    if (isSupabaseConfigured && SYNCED_LIMS_SETTINGS_SET.has(key)) {
-      const existing = timers.get(key);
-      if (existing) clearTimeout(existing);
-      timers.set(
-        key,
-        setTimeout(() => {
-          timers.delete(key);
-          upsertLimsSettingToSupabase(key, value).catch(() => {});
-        }, 600)
-      );
+    if (SYNCED_LIMS_SETTINGS_SET.has(key)) {
+      if (prevValue !== value) {
+        markLocalSettingModified(rawStorageAdapter, key);
+      }
+      if (isSupabaseConfigured && isCloudBridgePushEnabled) {
+        const existing = timers.get(key);
+        if (existing) clearTimeout(existing);
+        timers.set(
+          key,
+          setTimeout(() => {
+            timers.delete(key);
+            upsertLimsSettingToSupabase(key, value).catch(() => {});
+          }, 600)
+        );
+      }
     }
   };
 }
@@ -1839,7 +1973,7 @@ export async function syncAllLocalDataToSupabase(
     }
   }
 
-  // Sync impostazioni & dizionari LIMS
-  await fetchAndMergeLimsSettingsFromSupabase();
+  // Sync impostazioni & dizionari LIMS locali verso Supabase (senza sovrascrivere i modelli locali con vecchi default)
+  await pushAllLocalLimsSettingsToSupabase();
 }
 

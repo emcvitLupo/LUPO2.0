@@ -117,6 +117,7 @@ export interface Preventivo {
     prezzoApplicato: number;
     opzionale?: boolean;
     gruppo?: string;
+    proveIdsOrdinati?: string[]; // Eventuale ordine personalizzato delle prove del pacchetto per questo preventivo
   }>;
   totale: number;
   scontoPercentuale?: number;

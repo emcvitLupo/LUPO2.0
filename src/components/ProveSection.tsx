@@ -8,7 +8,11 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { FORMULA_PRESETS, extractVariablesFromFormula } from '../utils/mathLims';
 import { getOperatorQualificationLabel } from '../utils/operatorSanitizer';
-import { insertProvaToSupabase } from '../utils/supabaseClient';
+import {
+  analyzeExactDuplicateProve,
+  getProvaExactSignature,
+  DeduplicateProveResult
+} from '../utils/proveDeduplicator';
 
 interface ProveSectionProps {
   operators?: any[];
@@ -16,11 +20,12 @@ interface ProveSectionProps {
   onAddProva: (newProva: Prova) => void;
   onDeleteProva: (id: string) => void;
   onUpdateProva: (updatedProva: Prova) => void;
+  onDeduplicateProve?: () => Promise<DeduplicateProveResult>;
   selectedProvaId?: string | null;
   onClearSelectedProvaId?: () => void;
   currentUser?: any;
   userRole?: 'admin' | 'utente' | null;
-  onGoToPacchetti?: () => void;
+  onGoToPacchetti?: (fromContextLabel?: string) => void;
 }
 
 export function calculateLinearRegression(punti: Array<{ concentrazione: number; incertezza: number }>) {
@@ -788,6 +793,7 @@ export function ProveSection({
   onAddProva,
   onDeleteProva,
   onUpdateProva,
+  onDeduplicateProve,
   selectedProvaId,
   onClearSelectedProvaId,
   currentUser = null,
@@ -823,12 +829,40 @@ export function ProveSection({
   // Import states
   const [showImportModal, setShowImportModal] = useState(false);
   const [importText, setImportText] = useState('');
+  const [importCategory, setImportCategory] = useState<string>('Generale');
   const [importError, setImportError] = useState<string | null>(null);
   const [importSuccessCount, setImportSuccessCount] = useState(0);
+  const [importSkippedCount, setImportSkippedCount] = useState(0);
+
+  // Verifica e bonifica prove duplicate (stesso Nome + stesso Metodo + stessa Categoria)
+  const [showDuplicateModal, setShowDuplicateModal] = useState(false);
+  const [isDeduplicating, setIsDeduplicating] = useState(false);
+  const [dedupFeedback, setDedupFeedback] = useState<string | null>(null);
+  const duplicateAnalysis = React.useMemo(() => analyzeExactDuplicateProve(prove), [prove]);
+
+  const handleRunDeduplicateProve = async () => {
+    if (!onDeduplicateProve || isDeduplicating) return;
+    setIsDeduplicating(true);
+    setDedupFeedback(null);
+    try {
+      const res = await onDeduplicateProve();
+      if (res.removedCount === 0) {
+        setDedupFeedback('Nessuna prova duplicata da rimuovere.');
+      } else {
+        setDedupFeedback(
+          `Bonifica completata: rimossi ${res.removedCount} duplicati in ${res.groupsCount} ${res.groupsCount === 1 ? 'gruppo' : 'gruppi'} ` +
+          `(aggiornati ${res.remappedPacchettiCount} pacchetti, ${res.remappedPreventiviCount} preventivi, ${res.remappedAccettazioniCount} accettazioni).`
+        );
+      }
+    } finally {
+      setIsDeduplicating(false);
+    }
+  };
 
   const handleImportProve = async () => {
     setImportError(null);
     setImportSuccessCount(0);
+    setImportSkippedCount(0);
     
     if (!importText.trim()) {
       setImportError('Incolla i dati dal foglio Excel.');
@@ -844,9 +878,11 @@ export function ProveSection({
     
     // Ignoriamo le intestazioni (prima riga)
     const dataLines = lines.slice(1);
-    const newProve = [];
+    const parsedProve: Prova[] = [];
+    const defaultImportCat = (importCategory || '').trim() || 'Generale';
     
-    for (const line of dataLines) {
+    for (let i = 0; i < dataLines.length; i++) {
+      const line = dataLines[i];
       const parts = line.split('\t').map(p => p.trim());
       
       let columns = parts;
@@ -856,17 +892,18 @@ export function ProveSection({
           columns = line.split(',').map(p => p.trim());
       }
       
-      // Structure: nome prova analitica | metodo analitico | standard
+      // Structure: nome prova analitica | metodo analitico | standard | [categoria opzionale]
       const nomeProva = columns[0] || '';
       const metodoAnalitico = columns[1] || '';
       const standard = columns[2] || '';
+      const rowCategory = (columns[3] || '').trim() || defaultImportCat;
       
       if (!nomeProva) continue;
 
-      const newProva = {
-        id: 'p_' + Date.now() + '_' + Math.floor(Math.random() * 10000),
+      const newProva: Prova = {
+        id: `p_${Date.now()}_${i}_${Math.floor(Math.random() * 10000)}`,
         nome: nomeProva,
-        categoriaMerceologica: 'Tutte', // Default category
+        categoriaMerceologica: rowCategory,
         metodoAnalitico: metodoAnalitico,
         prezzoListino: 0,
         tempoEsecuzioneGiorni: 1,
@@ -882,39 +919,41 @@ export function ProveSection({
         variabiliCalcolo: []
       };
       
-      newProve.push(newProva);
+      parsedProve.push(newProva);
     }
     
-    if (newProve.length === 0) {
+    if (parsedProve.length === 0) {
       setImportError('Nessuna prova valida trovata nei dati incollati.');
       return;
     }
     
     try {
+      // Controllo anti-duplicato su (Nome + Metodo + Categoria) sia rispetto all'archivio che dentro lo stesso foglio incollato
+      const seenSignatures = new Set(prove.map((p) => getProvaExactSignature(p)));
       let success = 0;
-      for (const prova of newProve) {
-          try {
-              const exists = prove.some(p => p.nome.toLowerCase() === prova.nome.toLowerCase());
-              if (!exists) {
-                  await insertProvaToSupabase(prova);
-                  success++;
-              }
-          } catch(e) {
-              console.error("Errore importazione riga:", e);
-          }
+      let skipped = 0;
+
+      for (const prova of parsedProve) {
+        const sig = getProvaExactSignature(prova);
+        if (seenSignatures.has(sig)) {
+          skipped++;
+          continue;
+        }
+        seenSignatures.add(sig);
+        onAddProva(prova);
+        success++;
       }
-      
+
+      setImportSkippedCount(skipped);
       if (success > 0) {
-          setImportSuccessCount(success);
-          setTimeout(() => {
-              window.location.reload();
-          }, 1500);
+        setImportSuccessCount(success);
       } else {
-          setImportError('Nessuna nuova prova importata. Potrebbero essere tutte duplicate.');
+        setImportError(
+          `Nessuna nuova prova importata: tutte le ${skipped} righe risultano già presenti nella stessa categoria con lo stesso metodo.`
+        );
       }
-      
     } catch (err: any) {
-       setImportError('Errore di connessione al database durante l\'importazione.');
+       setImportError('Errore durante l\'importazione delle prove.');
        console.error(err);
     }
   };
@@ -1740,6 +1779,24 @@ export function ProveSection({
 
     const finalTipoMetodo = tipoMetodoCalcolo !== 'nessuno' ? tipoMetodoCalcolo : undefined;
 
+    // Blocco anti-duplicato esatto (stesso Nome + stesso Metodo + stessa Categoria/Matrice)
+    const candidateSig = getProvaExactSignature({
+      nome: nome.trim(),
+      metodoAnalitico: metodo.trim(),
+      categoriaMerceologica: catMerceologica
+    });
+    const existingDuplicate = prove.find(
+      (p) => p.id !== editingProva?.id && getProvaExactSignature(p) === candidateSig
+    );
+    if (existingDuplicate) {
+      alert(
+        `Attenzione: esiste già una prova identica in archivio nella categoria "${catMerceologica}":\n` +
+        `• ${existingDuplicate.nome} (${existingDuplicate.metodoAnalitico || 'senza metodo'})\n\n` +
+        `Se devi registrare la stessa prova per un'altra matrice, seleziona una Categoria Merceologica diversa; altrimenti modifica la prova già esistente.`
+      );
+      return;
+    }
+
     if (editingProva) {
       const updatedProva: Prova = {
         ...editingProva,
@@ -1877,7 +1934,8 @@ export function ProveSection({
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
           {onGoToPacchetti && (
             <button
-              onClick={onGoToPacchetti}
+              type="button"
+              onClick={() => onGoToPacchetti('Prove & Metodi')}
               className="flex-1 sm:flex-initial bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 rounded-lg px-3.5 py-2 text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer"
               title="Vai alla gestione dei Pacchetti Analitici"
             >
@@ -1888,10 +1946,31 @@ export function ProveSection({
             <>
               <button
                 onClick={() => {
+                  setDedupFeedback(null);
+                  setShowDuplicateModal(true);
+                }}
+                className={`flex-1 sm:flex-initial rounded-lg px-3.5 py-2 text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer border ${
+                  duplicateAnalysis.totalDuplicatesToRemove > 0
+                    ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 shadow-2xs'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                }`}
+                title="Verifica e unifica eventuali prove duplicate (stesso Nome + Metodo + Categoria)"
+              >
+                <span>🔍 Verifica Duplicati</span>
+                {duplicateAnalysis.totalDuplicatesToRemove > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-black">
+                    {duplicateAnalysis.totalDuplicatesToRemove}
+                  </span>
+                )}
+              </button>
+              <button
+                onClick={() => {
                   setShowImportModal(true);
                   setImportText('');
+                  setImportCategory(selectedCategory !== 'Tutte' ? selectedCategory : (savedCategories[0] || 'Generale'));
                   setImportError(null);
                   setImportSuccessCount(0);
+                  setImportSkippedCount(0);
                 }}
                 className="flex-1 sm:flex-initial bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-2 text-sm font-semibold flex items-center justify-center gap-1.5 transition shadow cursor-pointer"
                 title="Importa da Excel"
@@ -1916,6 +1995,28 @@ export function ProveSection({
           )}
         </div>
       </div>
+
+      {/* Avviso automatico se presenti prove esattamente duplicate (stesso Nome + Metodo + Categoria) */}
+      {duplicateAnalysis.totalDuplicatesToRemove > 0 && (currentUser !== null || userRole === 'admin') && (
+        <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-amber-950">
+            <strong className="font-extrabold">
+              ⚠️ Rilevati {duplicateAnalysis.totalDuplicatesToRemove} {duplicateAnalysis.totalDuplicatesToRemove === 1 ? 'duplicato esatto' : 'duplicati esatti'} in archivio Prove
+            </strong>{' '}
+            (stesso Nome, stesso Metodo e stessa Categoria Merceologica). Le prove con lo stesso metodo su matrici diverse non vengono toccate.
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setDedupFeedback(null);
+              setShowDuplicateModal(true);
+            }}
+            className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-extrabold transition cursor-pointer shrink-0 shadow-2xs"
+          >
+            🧹 Verifica e Unifica
+          </button>
+        </div>
+      )}
 
       {/* Riquadro Filtri con Ricerca e Dropdown Categorie */}
       <div className="flex flex-col md:flex-row gap-3">
@@ -3863,33 +3964,51 @@ export function ProveSection({
                 </button>
               </div>
 
-              <div className="p-6 overflow-y-auto">
-                <div className="mb-4 bg-blue-50 text-blue-800 p-4 rounded-xl text-xs">
+              <div className="p-6 overflow-y-auto space-y-4">
+                <div className="bg-blue-50 text-blue-800 p-4 rounded-xl text-xs">
                   <strong className="block mb-1">Struttura richiesta (incluse le intestazioni nella prima riga):</strong>
                   <code className="bg-white px-2 py-1 rounded text-blue-900 font-mono text-[10px] border border-blue-100">
-                    nome prova analitica | metodo analitico | standard
+                    nome prova analitica | metodo analitico | standard | categoria (opzionale)
                   </code>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                  <label className="text-xs font-bold text-slate-700">
+                    Categoria Merceologica predefinita per le righe importate:
+                  </label>
+                  <select
+                    value={importCategory}
+                    onChange={(e) => setImportCategory(e.target.value)}
+                    className="px-3 py-1.5 text-xs font-bold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 min-w-[220px]"
+                  >
+                    {Array.from(new Set([...savedCategories, ...prove.map((p) => p.categoriaMerceologica).filter(Boolean), 'Generale'])).map((cat) => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
                 </div>
 
                 <textarea
                   value={importText}
                   onChange={(e) => setImportText(e.target.value)}
-                  className="w-full h-64 p-3 text-xs font-mono border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 resize-none whitespace-pre"
+                  className="w-full h-56 p-3 text-xs font-mono border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 resize-none whitespace-pre"
                   placeholder="Incolla qui i dati..."
                   disabled={importSuccessCount > 0}
                 />
 
                 {importError && (
-                  <div className="mt-4 p-3 bg-rose-50 text-rose-600 rounded-xl text-xs flex items-start gap-2">
+                  <div className="p-3 bg-rose-50 text-rose-600 rounded-xl text-xs flex items-start gap-2">
                     <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                     <p>{importError}</p>
                   </div>
                 )}
                 
                 {importSuccessCount > 0 && (
-                  <div className="mt-4 p-3 bg-emerald-50 text-emerald-600 rounded-xl text-xs flex items-center gap-2">
+                  <div className="p-3 bg-emerald-50 text-emerald-700 rounded-xl text-xs flex items-center gap-2">
                     <CheckCircle className="h-4 w-4 shrink-0" />
-                    <p><strong>{importSuccessCount}</strong> prove importate con successo! Ricaricamento in corso...</p>
+                    <p>
+                      <strong>{importSuccessCount}</strong> prove importate con successo!
+                      {importSkippedCount > 0 && ` (${importSkippedCount} duplicati già presenti saltati automaticamente).`}
+                    </p>
                   </div>
                 )}
               </div>
@@ -3908,6 +4027,103 @@ export function ProveSection({
                 >
                   Importa Dati
                 </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* MODALE VERIFICA E BONIFICA PROVE DUPLICATE */}
+      <AnimatePresence>
+        {showDuplicateModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[85vh]"
+            >
+              <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-slate-50">
+                <div>
+                  <h3 className="font-extrabold text-sm text-slate-800 uppercase tracking-wider">
+                    🔍 Verifica e Bonifica Prove Duplicate
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Controlla eventuali schede con identico Nome, Metodo Analitico e Categoria Merceologica.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowDuplicateModal(false)}
+                  className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-200 rounded-lg cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="p-5 overflow-y-auto space-y-4 text-xs">
+                {dedupFeedback && (
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold flex items-center gap-2">
+                    <CheckCircle className="h-4 w-4 text-emerald-600 shrink-0" />
+                    <span>{dedupFeedback}</span>
+                  </div>
+                )}
+
+                {duplicateAnalysis.totalDuplicatesToRemove === 0 ? (
+                  <div className="p-6 text-center bg-emerald-50/50 border border-emerald-200 rounded-xl space-y-2">
+                    <CheckCircle className="h-8 w-8 text-emerald-600 mx-auto" />
+                    <p className="font-extrabold text-emerald-950 text-sm">
+                      Nessuna prova duplicata rilevata!
+                    </p>
+                    <p className="text-slate-600 text-xs max-w-md mx-auto">
+                      Eventuali prove con lo stesso nome e metodo appartengono a <strong>Categorie Merceologiche / Matrici diverse</strong> (es. Acqua di Rete vs Tamponi) e sono quindi correttamente distinte.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-950 leading-relaxed">
+                      Sono stati trovati <strong>{duplicateAnalysis.totalDuplicatesToRemove}</strong> record duplicati distribuiti in{' '}
+                      <strong>{duplicateAnalysis.duplicateGroups.length}</strong> {duplicateAnalysis.duplicateGroups.length === 1 ? 'gruppo' : 'gruppi'}.
+                      Cliccando <strong>Unifica e Pulisci</strong>, il sistema manterrà la scheda più completa (integrando eventuali limiti, unità di misura o prezzi mancanti) e aggiornerà automaticamente tutti i collegamenti in Pacchetti, Preventivi e Accettazioni.
+                    </div>
+
+                    <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                      {duplicateAnalysis.duplicateGroups.map((grp) => (
+                        <div key={grp.signature} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-extrabold text-slate-800">{grp.winner.nome}</span>
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black">
+                              {grp.duplicatesToRemove.length + 1} copie → 1 scheda
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 font-mono">
+                            Metodo: {grp.winner.metodoAnalitico || 'Non specificato'} • Categoria: {grp.winner.categoriaMerceologica || 'Generale'}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="p-4 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowDuplicateModal(false)}
+                  className="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-200 hover:bg-slate-300 rounded-xl cursor-pointer"
+                >
+                  Chiudi
+                </button>
+                {duplicateAnalysis.totalDuplicatesToRemove > 0 && onDeduplicateProve && (
+                  <button
+                    type="button"
+                    disabled={isDeduplicating}
+                    onClick={handleRunDeduplicateProve}
+                    className="px-4 py-2 text-xs font-extrabold text-white bg-amber-600 hover:bg-amber-700 rounded-xl shadow-sm cursor-pointer disabled:opacity-50"
+                  >
+                    {isDeduplicating ? 'Pulizia in corso...' : `🧹 Unifica e Pulisci (${duplicateAnalysis.totalDuplicatesToRemove})`}
+                  </button>
+                )}
               </div>
             </motion.div>
           </div>

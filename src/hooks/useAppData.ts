@@ -17,6 +17,11 @@ import { computeSelectedSampleTotalFromQuote } from '../utils/preventiviPacchett
 import { isDateFromBillingStart, isPraticaFromBillingStart } from '../utils/fatturazioneHelpers';
 import { buildBillingPracticeReferenceNote } from '../utils/intermediarioPreventivoHelpers';
 import {
+  analyzeExactDuplicateProve,
+  applyProveIdRemapToRelations,
+  DeduplicateProveResult
+} from '../utils/proveDeduplicator';
+import {
   isSupabaseConfigured,
   supabase,
   fetchClientsFromSupabase,
@@ -64,6 +69,7 @@ import {
   deleteStrumentoFromSupabase,
   fetchAndMergeLimsSettingsFromSupabase,
   installLocalStorageCloudBridge,
+  setCloudBridgePushEnabled,
   syncAllLocalDataToSupabase,
   formatSupabaseError
 } from '../utils/supabaseClient';
@@ -258,9 +264,10 @@ export function useAppData() {
   const [showRestoreModal, setShowRestoreModal] = useState<boolean>(false);
   const [showBackupModal, setShowBackupModal] = useState<boolean>(false);
 
-  const buildCurrentContextSnapshot = (customLabel?: string): NavigationEntry => {
-    let computedLabel = customLabel || SECTION_LABELS[activeTab] || activeTab;
-    if (!customLabel) {
+  const buildCurrentContextSnapshot = (customLabel?: unknown): NavigationEntry => {
+    const safeCustomLabel = typeof customLabel === 'string' && customLabel.trim() ? customLabel.trim() : undefined;
+    let computedLabel = safeCustomLabel || SECTION_LABELS[activeTab] || activeTab;
+    if (!safeCustomLabel) {
       if (activeTab === 'clienti' && selectedClientId) {
         const c = clients.find(x => x.id === selectedClientId);
         if (c) computedLabel = `Clienti — ${c.denominazione}`;
@@ -516,10 +523,13 @@ export function useAppData() {
 
   useEffect(() => {
     if (!supabase) return;
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (session?.user) {
         setCurrentUser(session.user);
         fetchUserRole();
+        if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
+          fetchAndMergeLimsSettingsFromSupabase().catch(() => {});
+        }
       } else {
         try {
           if (localStorage.getItem('lims_local_auth_session')) return;
@@ -539,6 +549,7 @@ export function useAppData() {
     installLocalStorageCloudBridge();
     const initSupabase = async () => {
       if (!isSupabaseConfigured) {
+        setCloudBridgePushEnabled(false);
         setSupabaseStatus('not_configured');
         return;
       }
@@ -874,6 +885,7 @@ export function useAppData() {
       } else {
         setSupabaseStatus('error');
         setSupabaseErrorMsg(`Impossibile connettere alcune tabelle:\n` + errorMsgs.join('\n'));
+        await fetchAndMergeLimsSettingsFromSupabase();
       }
     };
     initSupabase();
@@ -1123,9 +1135,10 @@ export function useAppData() {
     setActiveTab('preventivi', { fromLabel: fromContextLabel });
   };
 
-  const handleGoToPacchetti = (fromContextLabel?: string) => {
+  const handleGoToPacchetti = (fromContextLabel?: unknown) => {
+    const safeLabel = typeof fromContextLabel === 'string' && fromContextLabel.trim() ? fromContextLabel.trim() : 'Prove & Tariffario';
     setPreventiviInitialSubTab('pacchetti');
-    setActiveTab('preventivi', { fromLabel: fromContextLabel || 'Prove & Tariffario' });
+    setActiveTab('preventivi', { fromLabel: safeLabel });
   };
 
   const handleCreatePreventivoForClient = (clientId: string, fromContextLabel?: string) => {
@@ -1327,6 +1340,89 @@ export function useAppData() {
         alert(`Errore di modifica "Prova" su Supabase:\n${formatSupabaseError(error)}`);
       }
     }
+  };
+
+  const handleDeduplicateProve = async (): Promise<DeduplicateProveResult> => {
+    const referencedIds = new Set<string>();
+    pacchetti.forEach((pk) => (pk.proveIds || []).forEach((pid) => referencedIds.add(pid)));
+    preventivi.forEach((pr) => {
+      (pr.proveSelezionate || []).forEach((item) => referencedIds.add(item.provaId));
+      (pr.pacchettiSelezionati || []).forEach((pk) => (pk.proveIdsOrdinati || []).forEach((pid) => referencedIds.add(pid)));
+    });
+    accettazioni.forEach((acc) => {
+      (acc.proveSelezionateDaPreventivo || []).forEach((pid) => referencedIds.add(pid));
+      (acc.risultatiAnalisi || []).forEach((r) => referencedIds.add(r.provaId));
+    });
+
+    const analysis = analyzeExactDuplicateProve(prove, referencedIds);
+    if (analysis.totalDuplicatesToRemove === 0) {
+      return {
+        removedCount: 0,
+        groupsCount: 0,
+        remappedPacchettiCount: 0,
+        remappedPreventiviCount: 0,
+        remappedAccettazioniCount: 0
+      };
+    }
+
+    const rel = applyProveIdRemapToRelations({
+      idRemap: analysis.idRemap,
+      pacchetti,
+      preventivi,
+      accettazioni
+    });
+
+    const removedIds = Object.keys(analysis.idRemap);
+    const removedSet = new Set(removedIds);
+    const mergedWinnersById = new Map(analysis.duplicateGroups.map((g) => [g.winner.id, g.mergedWinner]));
+
+    setProve((prev) =>
+      prev
+        .filter((p) => !removedSet.has(p.id))
+        .map((p) => mergedWinnersById.get(p.id) || p)
+    );
+    if (rel.changedPacchetti.length > 0) setPacchetti(rel.updatedPacchetti);
+    if (rel.changedPreventivi.length > 0) setPreventivi(rel.updatedPreventivi);
+    if (rel.changedAccettazioni.length > 0) setAccettazioni(rel.updatedAccettazioni);
+
+    handleAddAuditLogEntry(
+      userProfileName || 'Sistema',
+      'Prove & Metodi',
+      'Bonifica Prove Duplicate',
+      `${analysis.totalDuplicatesToRemove} duplicati (${analysis.duplicateGroups.length} gruppi)`,
+      `Unificati e rimossi in sicurezza (Pacchetti: ${rel.changedPacchetti.length}, Preventivi: ${rel.changedPreventivi.length}, Accettazioni: ${rel.changedAccettazioni.length})`
+    );
+
+    if (isSupabaseConfigured) {
+      try {
+        for (const group of analysis.duplicateGroups) {
+          await updateProvaInSupabase(group.mergedWinner);
+        }
+        for (const pk of rel.changedPacchetti) {
+          await updatePacchettoInSupabase(pk);
+        }
+        for (const pr of rel.changedPreventivi) {
+          await updatePreventivoInSupabase(pr);
+        }
+        for (const acc of rel.changedAccettazioni) {
+          await updateAccettazioneInSupabase(acc);
+        }
+        for (const remId of removedIds) {
+          await deleteProvaFromSupabase(remId);
+        }
+      } catch (error: any) {
+        console.error('Error syncing deduplicated prove to Supabase:', error);
+        alert(`Le prove duplicate sono state pulite in locale, ma si è verificato un errore durante la sincronizzazione su Supabase:\n${formatSupabaseError(error)}`);
+      }
+    }
+
+    return {
+      removedCount: analysis.totalDuplicatesToRemove,
+      groupsCount: analysis.duplicateGroups.length,
+      remappedPacchettiCount: rel.changedPacchetti.length,
+      remappedPreventiviCount: rel.changedPreventivi.length,
+      remappedAccettazioniCount: rel.changedAccettazioni.length
+    };
   };
 
   // HANDLERS PACCHETTI E PREVENTIVI
@@ -2929,6 +3025,7 @@ export function useAppData() {
     handleAddProva,
     handleDeleteProva,
     handleUpdateProva,
+    handleDeduplicateProve,
     handleAddPreventivo,
     handleAddPacchetto,
     handleUpdatePacchetto,

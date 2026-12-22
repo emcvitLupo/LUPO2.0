@@ -27,6 +27,7 @@ import {
   extractQuoteMatrixBuckets,
   detectSelectedQuoteMatrix,
   computeSelectedSampleTotalFromQuote,
+  resolveOrderedPackageProveIds,
   formatEuroIt
 } from '../utils/preventiviPacchettiTotals';
 import {
@@ -1378,14 +1379,14 @@ export function AccettazioneSection({
         assocPrev.pacchettiSelezionati?.forEach(item => {
           if (!item.opzionale) {
             const pack = pacchetti.find(x => x.id === item.pacchettoId);
-            pack?.proveIds?.forEach(pid => allIds.add(pid));
+            resolveOrderedPackageProveIds(pack?.proveIds, item.proveIdsOrdinati).forEach(pid => allIds.add(pid));
           }
         });
         if (allIds.size === 0) {
           assocPrev.proveSelezionate?.forEach(item => allIds.add(item.provaId));
           assocPrev.pacchettiSelezionati?.forEach(item => {
             const pack = pacchetti.find(x => x.id === item.pacchettoId);
-            pack?.proveIds?.forEach(pid => allIds.add(pid));
+            resolveOrderedPackageProveIds(pack?.proveIds, item.proveIdsOrdinati).forEach(pid => allIds.add(pid));
           });
         }
         setProveSelezionateDaPreventivo(Array.from(allIds));
@@ -3011,11 +3012,11 @@ export function AccettazioneSection({
           }
         });
 
-        // 2) Prove incluse nei pacchetti
+        // 2) Prove incluse nei pacchetti (rispettando l'ordine personalizzato del preventivo/pacchetto)
         assocPrev.pacchettiSelezionati?.forEach(item => {
           const pack = pacchetti.find(x => x.id === item.pacchettoId);
           if (pack) {
-            pack.proveIds?.forEach(pid => {
+            resolveOrderedPackageProveIds(pack.proveIds, item.proveIdsOrdinati).forEach(pid => {
               if (!addedIds.has(pid)) {
                 if (acc.proveSelezionateDaPreventivo && !acc.proveSelezionateDaPreventivo.includes(pid)) return;
                 const p = prove.find(x => x.id === pid);
@@ -4581,7 +4582,7 @@ export function AccettazioneSection({
                                     </span>
                                   </div>
                                   <div className="pl-5 space-y-1">
-                                    {pack.proveIds.map(pid => {
+                                    {resolveOrderedPackageProveIds(pack.proveIds, item.proveIdsOrdinati).map(pid => {
                                       const pInfo = prove.find(x => x.id === pid);
                                       if (!pInfo) return null;
                                       return (

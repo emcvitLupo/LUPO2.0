@@ -164,6 +164,7 @@ export default function App() {
     handleAddProva,
     handleDeleteProva,
     handleUpdateProva,
+    handleDeduplicateProve,
     handleAddPreventivo,
     handleAddPacchetto,
     handleUpdatePacchetto,
@@ -2061,6 +2062,7 @@ export default function App() {
               onAddProva={handleAddProva}
               onDeleteProva={handleDeleteProva}
               onUpdateProva={handleUpdateProva}
+              onDeduplicateProve={handleDeduplicateProve}
               selectedProvaId={selectedProvaId}
               onClearSelectedProvaId={() => setSelectedProvaId(null)}
               currentUser={currentUser}

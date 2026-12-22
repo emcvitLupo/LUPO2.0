@@ -7,6 +7,7 @@ export interface QuotePacchettoLineInput {
   opzionale?: boolean;
   gruppo?: string;
   uniqueId?: string;
+  proveIdsOrdinati?: string[];
 }
 
 export interface VatBreakdown {
@@ -375,6 +376,7 @@ export interface MinimalQuoteForMatrix {
     prezzoApplicato: number;
     opzionale?: boolean;
     gruppo?: string;
+    proveIdsOrdinati?: string[];
   }>;
 }
 
@@ -422,7 +424,8 @@ export function extractQuoteMatrixBuckets(
 
     grp.pacchetti.forEach((item) => {
       const pack = packById.get(item.pacchettoId);
-      (pack?.proveIds || []).forEach((pid) => {
+      const orderedIds = resolveOrderedPackageProveIds(pack?.proveIds, item.proveIdsOrdinati);
+      orderedIds.forEach((pid) => {
         allSet.add(pid);
         allIdsSet.add(pid);
         if (!item.opzionale) {
@@ -605,4 +608,134 @@ export function computeSelectedSampleTotalFromQuote(
   }
 
   return round2(total);
+}
+
+/**
+ * Sposta un elemento in un array dalla posizione `fromIndex` a `toIndex` in modo immutabile.
+ * Restituisce una copia invariata se gli indici sono uguali o fuori dai limiti.
+ */
+export function moveArrayItem<T>(items: readonly T[], fromIndex: number, toIndex: number): T[] {
+  const copy = [...items];
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= copy.length ||
+    toIndex >= copy.length
+  ) {
+    return copy;
+  }
+  const [moved] = copy.splice(fromIndex, 1);
+  copy.splice(toIndex, 0, moved);
+  return copy;
+}
+
+/**
+ * Riordina un sottoinsieme di elementi (es. le prove appartenenti a una specifica categoria/matrice)
+ * all'interno dell'array completo, mantenendo invariate le posizioni degli elementi delle altre categorie.
+ */
+export function reorderSubsetInArray<T>(
+  allItems: readonly T[],
+  subsetPredicate: (item: T) => boolean,
+  fromSubsetIndex: number,
+  toSubsetIndex: number
+): T[] {
+  const matchingSlots: number[] = [];
+  const subset: T[] = [];
+
+  allItems.forEach((item, index) => {
+    if (subsetPredicate(item)) {
+      matchingSlots.push(index);
+      subset.push(item);
+    }
+  });
+
+  if (
+    fromSubsetIndex === toSubsetIndex ||
+    fromSubsetIndex < 0 ||
+    toSubsetIndex < 0 ||
+    fromSubsetIndex >= subset.length ||
+    toSubsetIndex >= subset.length
+  ) {
+    return [...allItems];
+  }
+
+  const reorderedSubset = moveArrayItem(subset, fromSubsetIndex, toSubsetIndex);
+  const result = [...allItems];
+  matchingSlots.forEach((slotIdx, i) => {
+    result[slotIdx] = reorderedSubset[i];
+  });
+  return result;
+}
+
+/**
+ * Riordina i blocchi di categoria/matrice all'interno di un array di righe preventivo
+ * secondo `orderedCategoryKeys`, preservando l'ordine interno delle righe in ciascuna categoria.
+ */
+export function reorderCategoryGroupsInArray<T extends QuotePriceableLine>(
+  allItems: readonly T[],
+  getCategory: (item: T) => string | undefined,
+  orderedCategoryKeys: readonly string[]
+): T[] {
+  const buckets = new Map<string, T[]>();
+  allItems.forEach((item) => {
+    const key = resolveQuoteItemCategory(item.gruppo, getCategory(item));
+    const list = buckets.get(key) || [];
+    list.push(item);
+    buckets.set(key, list);
+  });
+
+  const result: T[] = [];
+  const usedKeys = new Set<string>();
+
+  orderedCategoryKeys.forEach((key) => {
+    const list = buckets.get(key);
+    if (list && list.length > 0) {
+      result.push(...list);
+      usedKeys.add(key);
+    }
+  });
+
+  buckets.forEach((list, key) => {
+    if (!usedKeys.has(key)) {
+      result.push(...list);
+    }
+  });
+
+  return result;
+}
+
+/**
+ * Risolve l'ordine effettivo degli ID delle prove di un pacchetto:
+ * se è presente un ordine personalizzato (`customOrder`), mantiene solo gli ID ancora validi nel pacchetto
+ * nell'ordine scelto e accoda eventuali nuove prove aggiunte successivamente al pacchetto master.
+ */
+export function resolveOrderedPackageProveIds(
+  baseProveIds: readonly string[] | undefined | null,
+  customOrder?: readonly string[] | null
+): string[] {
+  const base = Array.isArray(baseProveIds) ? baseProveIds : [];
+  if (!Array.isArray(customOrder) || customOrder.length === 0) {
+    return [...base];
+  }
+
+  const baseSet = new Set(base);
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+
+  for (const pid of customOrder) {
+    if (baseSet.has(pid) && !seen.has(pid)) {
+      ordered.push(pid);
+      seen.add(pid);
+    }
+  }
+
+  for (const pid of base) {
+    if (!seen.has(pid)) {
+      ordered.push(pid);
+      seen.add(pid);
+    }
+  }
+
+  return ordered;
 }

@@ -9,10 +9,28 @@ import {
   computeVatBreakdownFromGross,
   computeQuoteCategoryTotals,
   groupQuoteItemsByCategory,
+  resolveQuoteItemCategory,
+  moveArrayItem,
+  reorderSubsetInArray,
+  reorderCategoryGroupsInArray,
+  resolveOrderedPackageProveIds,
   formatEuroIt,
 } from '../utils/preventiviPacchettiTotals';
 import { isIntermediaryClientType } from '../utils/intermediarioPreventivoHelpers';
-import { Plus, Search, FileText, CheckCircle2, XCircle, Clock, ShoppingBag, Trash2, Tag, Calendar, ChevronRight, Calculator, Download, Pencil, Eye, EyeOff, ChevronUp, ChevronDown, Printer, X, Settings, FolderPlus, Check, ArrowLeft, Copy, TestTubeDiagonal, BadgeEuro, ExternalLink } from 'lucide-react';
+import { deduplicateProveForSelection } from '../utils/proveDeduplicator';
+import {
+  BUILTIN_PLACEHOLDER_CONTRACT_TEXT,
+  BUILTIN_PLACEHOLDER_PRIVACY_TEXT,
+  LIMS_SETTINGS_SYNCED_EVENT,
+  isBuiltinPlaceholderSetting,
+  recoverContractPrivacyFromPreventivi
+} from '../utils/contractPrivacyPersistence';
+import {
+  CLAUSE_OPTION_DEFAULTS,
+  readStoredStringArray
+} from '../utils/clauseArchivePersistence';
+import { upsertLimsSettingToSupabase } from '../utils/supabaseClient';
+import { Plus, Search, FileText, CheckCircle2, XCircle, Clock, ShoppingBag, Trash2, Tag, Calendar, ChevronRight, Calculator, Download, Pencil, Eye, EyeOff, ChevronUp, ChevronDown, Printer, X, Settings, FolderPlus, Check, ArrowLeft, Copy, TestTubeDiagonal, BadgeEuro, ExternalLink, GripVertical } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 const formatDateItalianFullMonth = (dateStr: string): string => {
@@ -282,7 +300,7 @@ export function PreventiviSection({
   onGoToAccettazione,
   onGoToFatturazione
 }: PreventiviSectionProps) {
-  const [activeTab, setActiveTab] = useState<'preventivi' | 'pacchetti' | 'condizioni'>('preventivi');
+  const [activeTab, setActiveTab] = useState<'preventivi' | 'pacchetti' | 'condizioni'>(() => initialSubTab || 'preventivi');
   const [condizioniSubTab, setCondizioniSubTab] = useState<'intestazione' | 'operativita' | 'consegna' | 'pagamento' | 'modelli'>('intestazione');
   const [showAddQuote, setShowAddQuote] = useState(false);
   const [showAddPackage, setShowAddPackage] = useState(false);
@@ -313,6 +331,11 @@ export function PreventiviSection({
   const [selectedPackProve, setSelectedPackProve] = useState<string[]>([]);
   const [packagePrice, setPackagePrice] = useState('');
   const [editingPacchetto, setEditingPacchetto] = useState<Pacchetto | null>(null);
+  const [dragPackProvaIdx, setDragPackProvaIdx] = useState<number | null>(null);
+  const [dragSavedPackProva, setDragSavedPackProva] = useState<{ packId: string; index: number } | null>(null);
+  const [dragCartItem, setDragCartItem] = useState<{ kind: 'prova' | 'pacchetto'; grpKey: string; index: number } | null>(null);
+  const [packProveCategoryFilter, setPackProveCategoryFilter] = useState<string>('Tutte');
+  const [packProveSearchTerm, setPackProveSearchTerm] = useState<string>('');
 
   // States per SALVA PREVENTIVO COME PACCHETTO
   const [saveAsPackageQuote, setSaveAsPackageQuote] = useState<Preventivo | null>(null);
@@ -565,25 +588,17 @@ export function PreventiviSection({
   const [showPresetNotesDropdown, setShowPresetNotesDropdown] = useState(false);
 
   // Custom Form Title, Privacy and Contract Options
-  // Master defaults for Contract Conditions (persisted)
+  // Master defaults for Contract Conditions (persisted — mai sovrascritti al mount!)
   const [defaultContractModelName, setDefaultContractModelName] = useState(() => {
     return localStorage.getItem('lab_default_contract_model_name') || 'Allegato 1 CONDIZIONI GENERALI - PG 69 Rev. 19 del 18/09/2024';
   });
 
   const [defaultContractText, setDefaultContractText] = useState(() => {
-    return localStorage.getItem('lab_default_contract_text') || (
-      '1. ACCETTAZIONE DEL MANDATO: L\'esecuzione delle prove richieste è subordinata all\'accettazione formale del presente preventivo da parte del Cliente tramite timbro, firma e restituzione dello stesso.\n' +
-      '2. LIMITAZIONE DI RESPONSABILITÀ: La responsabilità civile del Laboratorio nei confronti del Cliente per risarcimento danni di qualunque genere derivanti da negligenza o inadempienza è espressamente limitata a una somma massima non superiore all\'importo fatturato per la specifica prova o determinazione analitica che ha generato il danno.\n' +
-      '3. CONSERVAZIONE DEI CAMPIONI: I residui dei campioni analizzati saranno conservati presso i nostri laboratori per un periodo massimo di 30 giorni consecutivi a partire dalla data di emissione del relativo Rapporto di Prova, trascorsi i quali si procederà al loro smaltimento in conformità alle leggi vigenti.\n' +
-      '4. RISERVATEZZA E SEGRETO PROFESSIONALE: Le parti si impegnano a mantenere la massima riservatezza sulle informazioni scambiate e sui risultati analitici, che non saranno rivelati a soggetti esterni senza preventivo consenso scritto, salvo obblighi di legge.\n' +
-      '5. PAGAMENTI E FORO COMPETENTE: Il mancato pagamento nei termini concordati comporterà l\'addebito degli interessi di mora ex D.Lgs. 231/2002. Per ogni controversia è esclusivamente competente l\'Ufficio Giudiziario competente per il territorio della sede legale del Laboratorio.'
-    );
+    return localStorage.getItem('lab_default_contract_text') || BUILTIN_PLACEHOLDER_CONTRACT_TEXT;
   });
 
   const [defaultPrivacyText, setDefaultPrivacyText] = useState(() => {
-    return localStorage.getItem('lab_default_privacy_text') || (
-      'I dati personali forniti dal Cliente verranno trattati dal Laboratorio Biochem S.r.l. esclusivamente per l\'adempimento delle prestazioni contrattuali e degli obblighi di legge. Il trattamento avviene in modo lecito, secondo correttezza e con l\'adozione di idonee misure di sicurezza. I dati non saranno ceduti a terzi, se non per adempimenti di legge o per l\'esecuzione di servizi subappaltati espressamente autorizzati. In ogni momento il Cliente potrà esercitare i diritti previsti dal Regolamento UE scrivendo all\'indirizzo e-mail del Titolare.'
-    );
+    return localStorage.getItem('lab_default_privacy_text') || BUILTIN_PLACEHOLDER_PRIVACY_TEXT;
   });
 
   const [defaultIncludePrivacy, setDefaultIncludePrivacy] = useState<boolean>(() => {
@@ -594,13 +609,36 @@ export function PreventiviSection({
     return localStorage.getItem('lab_default_include_contract') !== 'false';
   });
 
-  React.useEffect(() => {
-    localStorage.setItem('lab_default_include_privacy', String(defaultIncludePrivacy));
-  }, [defaultIncludePrivacy]);
+  const [contractPrivacyLockedAt, setContractPrivacyLockedAt] = useState<string>(() => {
+    return localStorage.getItem('lab_contract_privacy_locked_at') || '';
+  });
+  const [contractPrivacyLockFeedback, setContractPrivacyLockFeedback] = useState<string | null>(null);
 
-  React.useEffect(() => {
-    localStorage.setItem('lab_default_include_contract', String(defaultIncludeContract));
-  }, [defaultIncludeContract]);
+  const persistContractPrivacySetting = (key: string, value: string) => {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // storage full
+    }
+    upsertLimsSettingToSupabase(key, value).catch(() => {});
+  };
+
+  // Salvataggio immediato (0ms) in localStorage + Supabase per tutte le opzioni e i default dell'Archivio Clausole
+  const [savedCardFeedback, setSavedCardFeedback] = useState<{ categoryKey: string; message: string } | null>(null);
+  const flashClauseCardSaved = (categoryKey: string, message = 'Memorizzato') => {
+    setSavedCardFeedback({ categoryKey, message });
+    setTimeout(() => {
+      setSavedCardFeedback((curr) => (curr?.categoryKey === categoryKey ? null : curr));
+    }, 2600);
+  };
+  const persistClauseSettingImmediate = (key: string, rawValue: string) => {
+    try {
+      localStorage.setItem(key, rawValue);
+    } catch {
+      // storage full
+    }
+    upsertLimsSettingToSupabase(key, rawValue).catch(() => {});
+  };
 
   // Modelli di Titoli del Modulo Predefiniti con salvataggio persistente (Richiesta Utente)
   const [presetTitoloTemplates, setPresetTitoloTemplates] = useState<string[]>(() => {
@@ -633,34 +671,15 @@ export function PreventiviSection({
 
   const [quoteNomeModulo, setQuoteNomeModulo] = useState(defaultNomeModulo);
 
-  // Sincronizza defaultNomeModulo in localStorage per i futuri preventivi
-  React.useEffect(() => {
-    localStorage.setItem('lab_default_nome_modulo', defaultNomeModulo);
-  }, [defaultNomeModulo]);
-
   // Stato di default del Titolo del Modulo salvato
   const [defaultTitoloModulo, setDefaultTitoloModulo] = useState(() => {
     return localStorage.getItem('lab_default_titolo_modulo') || 'PROPOSTA DI PREVENTIVO';
   });
 
-  // Sincronizza defaultTitoloModulo in localStorage per i futuri preventivi
-  React.useEffect(() => {
-    localStorage.setItem('lab_default_titolo_modulo', defaultTitoloModulo);
-  }, [defaultTitoloModulo]);
-
   // Stato di default del Codice Modulo delle Condizioni Generali di Contratto
   const [defaultContractModelCode, setDefaultContractModelCode] = useState(() => {
     return localStorage.getItem('lab_default_contract_model_code') || 'PG 69 REV. 19 del 18/09/2024';
   });
-
-  // Sincronizza defaultContractModelCode in localStorage per i futuri preventivi
-  React.useEffect(() => {
-    localStorage.setItem('lab_default_contract_model_code', defaultContractModelCode);
-  }, [defaultContractModelCode]);
-
-  React.useEffect(() => {
-    localStorage.setItem('lab_default_contract_model_name', defaultContractModelName);
-  }, [defaultContractModelName]);
 
   // Stati ausiliari per la gestione in-situ dei template titolo del modulo
   const [newPresetTitoloText, setNewPresetTitoloText] = useState('');
@@ -676,367 +695,396 @@ export function PreventiviSection({
   const [quoteContractModelName, setQuoteContractModelName] = useState(defaultContractModelName);
   const [quoteContractModelCode, setQuoteContractModelCode] = useState(defaultContractModelCode);
 
+  // Sincronizza in tempo reale i modelli contrattuali/privacy quando Supabase completa il caricamento
   React.useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const storedName = localStorage.getItem('lab_default_contract_model_name');
-      if (!storedName || storedName === 'CONDIZIONI GENERALE DI CONTRATTO - MOD. BIO-04 REV. 02') {
-        localStorage.setItem('lab_default_contract_model_name', 'Allegato 1 CONDIZIONI GENERALI - PG 69 Rev. 19 del 18/09/2024');
-        setDefaultContractModelName('Allegato 1 CONDIZIONI GENERALI - PG 69 Rev. 19 del 18/09/2024');
-        setQuoteContractModelName('Allegato 1 CONDIZIONI GENERALI - PG 69 Rev. 19 del 18/09/2024');
-      }
-      const storedCode = localStorage.getItem('lab_default_contract_model_code');
-      if (!storedCode || storedCode === 'MOD. CONTR-01 REV. 01') {
-        localStorage.setItem('lab_default_contract_model_code', 'PG 69 REV. 19 del 18/09/2024');
-        setDefaultContractModelCode('PG 69 REV. 19 del 18/09/2024');
-        setQuoteContractModelCode('PG 69 REV. 19 del 18/09/2024');
-      }
-    }
-  }, []);
+    if (typeof window === 'undefined') return;
 
-  // Configurable options state for Validity, Subject and Conditions
-  const [opzioniValidita, setOpzioniValidita] = useState<string[]>(() => {
-    const saved = localStorage.getItem('lab_opzioni_validita');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch (e) {}
+    const hydrateContractAndPrivacyFromStorage = () => {
+      const storedContractText = localStorage.getItem('lab_default_contract_text');
+      if (storedContractText && !isBuiltinPlaceholderSetting('lab_default_contract_text', storedContractText)) {
+        setDefaultContractText(storedContractText);
+        if (!editingPreventivo && !isCreatingRevision) {
+          setQuoteContractText(storedContractText);
+        }
+      }
+
+      const storedPrivacyText = localStorage.getItem('lab_default_privacy_text');
+      if (storedPrivacyText && !isBuiltinPlaceholderSetting('lab_default_privacy_text', storedPrivacyText)) {
+        setDefaultPrivacyText(storedPrivacyText);
+        if (!editingPreventivo && !isCreatingRevision) {
+          setQuotePrivacyText(storedPrivacyText);
+        }
+      }
+
+      const storedModelName = localStorage.getItem('lab_default_contract_model_name');
+      if (storedModelName && !isBuiltinPlaceholderSetting('lab_default_contract_model_name', storedModelName)) {
+        setDefaultContractModelName(storedModelName);
+        if (!editingPreventivo && !isCreatingRevision) {
+          setQuoteContractModelName(storedModelName);
+        }
+      }
+
+      const storedModelCode = localStorage.getItem('lab_default_contract_model_code');
+      if (storedModelCode && !isBuiltinPlaceholderSetting('lab_default_contract_model_code', storedModelCode)) {
+        setDefaultContractModelCode(storedModelCode);
+        if (!editingPreventivo && !isCreatingRevision) {
+          setQuoteContractModelCode(storedModelCode);
+        }
+      }
+
+      const storedIncludeContract = localStorage.getItem('lab_default_include_contract');
+      if (storedIncludeContract !== null) {
+        const val = storedIncludeContract !== 'false';
+        setDefaultIncludeContract(val);
+        if (!editingPreventivo && !isCreatingRevision) {
+          setQuoteIncludeContract(val);
+        }
+      }
+
+      const storedIncludePrivacy = localStorage.getItem('lab_default_include_privacy');
+      if (storedIncludePrivacy !== null) {
+        const val = storedIncludePrivacy !== 'false';
+        setDefaultIncludePrivacy(val);
+        if (!editingPreventivo && !isCreatingRevision) {
+          setQuoteIncludePrivacy(val);
+        }
+      }
+
+      const storedNomeModulo = localStorage.getItem('lab_default_nome_modulo');
+      if (storedNomeModulo) {
+        setDefaultNomeModulo(storedNomeModulo);
+        if (!editingPreventivo && !isCreatingRevision) {
+          setQuoteNomeModulo(storedNomeModulo);
+        }
+      }
+
+      const storedTitoloModulo = localStorage.getItem('lab_default_titolo_modulo');
+      if (storedTitoloModulo) {
+        setDefaultTitoloModulo(storedTitoloModulo);
+        if (!editingPreventivo && !isCreatingRevision) {
+          setQuoteTitoloModulo(storedTitoloModulo);
+        }
+      }
+
+      const storedLockedAt = localStorage.getItem('lab_contract_privacy_locked_at');
+      if (storedLockedAt) {
+        setContractPrivacyLockedAt(storedLockedAt);
+      }
+
+      // Re-idrata anche TUTTI gli elenchi di opzioni e i default dell'Archivio Clausole Commerciali
+      const syncOpts = (key: keyof typeof CLAUSE_OPTION_DEFAULTS, setter: React.Dispatch<React.SetStateAction<string[]>>) => {
+        if (localStorage.getItem(key) !== null) {
+          setter(readStoredStringArray(localStorage, key, CLAUSE_OPTION_DEFAULTS[key]));
+        }
+      };
+      syncOpts('lab_opzioni_validita', setOpzioniValidita);
+      syncOpts('lab_opzioni_oggetto', setOpzioniOggetto);
+      syncOpts('lab_opzioni_premessa', setOpzioniPremessa);
+      syncOpts('lab_opzioni_modalita', setOpzioniModalita);
+      syncOpts('lab_opzioni_campionamento', setOpzioniCampionamento);
+      syncOpts('lab_opzioni_quantita_campione', setOpzioniQuantitaCampione);
+      syncOpts('lab_opzioni_tempo_consegna', setOpzioniTempoConsegna);
+      syncOpts('lab_opzioni_invio_rapporto', setOpzioniInvioRapporto);
+      syncOpts('lab_opzioni_prova_subappaltata', setOpzioniProvaSubappaltata);
+      syncOpts('lab_opzioni_qualita_accredia', setOpzioniNoteQualitaAccredia);
+      syncOpts('lab_opzioni_materiali_campionamento', setOpzioniMaterialiCampionamento);
+      syncOpts('lab_opzioni_note_accettazione', setOpzioniNoteAccettazione);
+      syncOpts('lab_opzioni_altro_condizioni', setOpzioniAltro);
+
+      if (localStorage.getItem('lab_preset_titolo_templates') !== null) {
+        setPresetTitoloTemplates(readStoredStringArray(localStorage, 'lab_preset_titolo_templates', [
+          'PROPOSTA DI PREVENTIVO',
+          'OFFERTA COMMERCIALE',
+          'CONTRATTO DI PROVA',
+          'OFFERTA DI PRESTAZIONE ANALITICA'
+        ]));
+      }
+      if (localStorage.getItem('lab_preset_nome_modulo_templates') !== null) {
+        setPresetNomeModuloTemplates(readStoredStringArray(localStorage, 'lab_preset_nome_modulo_templates', [
+          'MOD. BIO-04 REV. 02',
+          'MOD. CHIM-01 REV. 04',
+          'MOD. ACCR-12 REV. 01',
+          'MOD. LIMS-02 REV. 03'
+        ]));
+      }
+
+      const canUpdateActiveQuote = !showAddQuote && !editingPreventivo && !isCreatingRevision;
+      const syncDefaultStr = (
+        key: string,
+        setDef: React.Dispatch<React.SetStateAction<string>>,
+        setQuote: React.Dispatch<React.SetStateAction<string>>
+      ) => {
+        const val = localStorage.getItem(key);
+        if (val !== null) {
+          setDef(val);
+          if (canUpdateActiveQuote) setQuote(val);
+        }
+      };
+      syncDefaultStr('lab_default_quote_validita', setDefaultQuoteValidita, setQuoteValidita);
+      syncDefaultStr('lab_default_quote_oggetto', setDefaultQuoteOggetto, setQuoteOggetto);
+      syncDefaultStr('lab_default_quote_premessa', setDefaultQuotePremessa, setQuotePremessa);
+      syncDefaultStr('lab_default_quote_campionamento', setDefaultQuoteCampionamento, setQuoteCampionamento);
+      syncDefaultStr('lab_default_quote_quantita_campione', setDefaultQuoteQuantitaCampione, setQuoteQuantitaCampione);
+      syncDefaultStr('lab_default_quote_tempo_consegna', setDefaultQuoteTempoConsegna, setQuoteTempoConsegna);
+      syncDefaultStr('lab_default_quote_invio_rapporto', setDefaultQuoteInvioRapporto, setQuoteInvioRapporto);
+      syncDefaultStr('lab_default_quote_prova_subappaltata', setDefaultQuoteProvaSubappaltata, setQuoteProvaSubappaltata);
+      syncDefaultStr('lab_default_quote_note_qualita_accredia', setDefaultQuoteNoteQualitaAccredia, setQuoteNoteQualitaAccredia);
+      syncDefaultStr('lab_default_quote_materiali_campionamento', setDefaultQuoteMaterialiCampionamento, setQuoteMaterialiCampionamento);
+      syncDefaultStr('lab_default_quote_note_accettazione', setDefaultQuoteNoteAccettazione, setQuoteNoteAccettazione);
+      syncDefaultStr('lab_default_quote_altro', setDefaultQuoteAltro, setQuoteAltro);
+
+      const storedModArr = localStorage.getItem('lab_default_quote_modalita_arr');
+      if (storedModArr !== null) {
+        try {
+          const parsed = JSON.parse(storedModArr);
+          if (Array.isArray(parsed)) {
+            setDefaultQuoteModalita(parsed);
+            if (canUpdateActiveQuote) setQuoteModalita(parsed);
+          }
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    window.addEventListener(LIMS_SETTINGS_SYNCED_EVENT, hydrateContractAndPrivacyFromStorage);
+    window.addEventListener('storage', hydrateContractAndPrivacyFromStorage);
+    return () => {
+      window.removeEventListener(LIMS_SETTINGS_SYNCED_EVENT, hydrateContractAndPrivacyFromStorage);
+      window.removeEventListener('storage', hydrateContractAndPrivacyFromStorage);
+    };
+  }, [showAddQuote, editingPreventivo, isCreatingRevision]);
+
+  // Recupero automatico di sicurezza dai preventivi già salvati se in un nuovo browser/aggiornamento
+  // i testi personalizzati non fossero ancora in localStorage
+  React.useEffect(() => {
+    if (typeof window === 'undefined' || !preventivi || preventivi.length === 0) return;
+
+    const localContract = localStorage.getItem('lab_default_contract_text');
+    const localPrivacy = localStorage.getItem('lab_default_privacy_text');
+    const needsContractRecovery = isBuiltinPlaceholderSetting('lab_default_contract_text', localContract);
+    const needsPrivacyRecovery = isBuiltinPlaceholderSetting('lab_default_privacy_text', localPrivacy);
+
+    if (!needsContractRecovery && !needsPrivacyRecovery) return;
+
+    const recovered = recoverContractPrivacyFromPreventivi(preventivi);
+    if (needsContractRecovery && recovered.contractText) {
+      setDefaultContractText(recovered.contractText);
+      if (!editingPreventivo && !isCreatingRevision) {
+        setQuoteContractText(recovered.contractText);
+      }
+      persistContractPrivacySetting('lab_default_contract_text', recovered.contractText);
     }
-    return ['30 Giorni', '60 Giorni', '90 Giorni', '120 Giorni'];
-  });
+    if (needsPrivacyRecovery && recovered.privacyText) {
+      setDefaultPrivacyText(recovered.privacyText);
+      if (!editingPreventivo && !isCreatingRevision) {
+        setQuotePrivacyText(recovered.privacyText);
+      }
+      persistContractPrivacySetting('lab_default_privacy_text', recovered.privacyText);
+    }
+    if (
+      recovered.contractModelName &&
+      isBuiltinPlaceholderSetting('lab_default_contract_model_name', localStorage.getItem('lab_default_contract_model_name'))
+    ) {
+      setDefaultContractModelName(recovered.contractModelName);
+      if (!editingPreventivo && !isCreatingRevision) {
+        setQuoteContractModelName(recovered.contractModelName);
+      }
+      persistContractPrivacySetting('lab_default_contract_model_name', recovered.contractModelName);
+    }
+    if (
+      recovered.contractModelCode &&
+      isBuiltinPlaceholderSetting('lab_default_contract_model_code', localStorage.getItem('lab_default_contract_model_code'))
+    ) {
+      setDefaultContractModelCode(recovered.contractModelCode);
+      if (!editingPreventivo && !isCreatingRevision) {
+        setQuoteContractModelCode(recovered.contractModelCode);
+      }
+      persistContractPrivacySetting('lab_default_contract_model_code', recovered.contractModelCode);
+    }
+  }, [preventivi, editingPreventivo, isCreatingRevision]);
+
+  const handleLockCurrentContractAndPrivacy = async () => {
+    const nowLabel = new Date().toLocaleString('it-IT', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+    const entries: Array<[string, string]> = [
+      ['lab_default_contract_text', defaultContractText],
+      ['lab_default_privacy_text', defaultPrivacyText],
+      ['lab_default_contract_model_name', defaultContractModelName],
+      ['lab_default_contract_model_code', defaultContractModelCode],
+      ['lab_default_include_contract', String(defaultIncludeContract)],
+      ['lab_default_include_privacy', String(defaultIncludePrivacy)],
+      ['lab_default_nome_modulo', defaultNomeModulo],
+      ['lab_default_titolo_modulo', defaultTitoloModulo],
+      ['lab_contract_privacy_locked_at', nowLabel],
+    ];
+    for (const [k, v] of entries) {
+      try {
+        localStorage.setItem(k, v);
+      } catch {
+        // ignore
+      }
+    }
+    setContractPrivacyLockedAt(nowLabel);
+    await Promise.all(entries.map(([k, v]) => upsertLimsSettingToSupabase(k, v).catch(() => {})));
+    setContractPrivacyLockFeedback(`Modelli contrattuali e privacy fissati e sincronizzati (${nowLabel})`);
+    setTimeout(() => setContractPrivacyLockFeedback(null), 6000);
+  };
+
+  // Configurable options state for Validity, Subject and Conditions (tutte le 13 categorie persistenti in localStorage + Supabase)
+  const [opzioniValidita, setOpzioniValidita] = useState<string[]>(() =>
+    readStoredStringArray(localStorage, 'lab_opzioni_validita', CLAUSE_OPTION_DEFAULTS.lab_opzioni_validita)
+  );
   const [nuovaValidita, setNuovaValidita] = useState('');
   const [defaultQuoteValidita, setDefaultQuoteValidita] = useState<string>(() => {
-    return localStorage.getItem('lab_default_quote_validita') || '90 Giorni';
+    const saved = localStorage.getItem('lab_default_quote_validita');
+    return saved !== null ? saved : '90 Giorni';
   });
   const [quoteValidita, setQuoteValidita] = useState<string>(defaultQuoteValidita);
 
-  // 11 Default selections for conditions, stored in localStorage
+  // 11 Default selections for conditions, stored in localStorage (rispettando anche stringa vuota "" = omesso)
   const [defaultQuoteOggetto, setDefaultQuoteOggetto] = useState<string>(() => {
-    return localStorage.getItem('lab_default_quote_oggetto') || 'In risposta alla Vs. cortese richiesta';
+    const saved = localStorage.getItem('lab_default_quote_oggetto');
+    return saved !== null ? saved : 'In risposta alla Vs. cortese richiesta';
   });
   const [defaultQuoteModalita, setDefaultQuoteModalita] = useState<string[]>(() => {
     const savedArr = localStorage.getItem('lab_default_quote_modalita_arr');
-    if (savedArr) {
+    if (savedArr !== null) {
       try {
         const parsed = JSON.parse(savedArr);
         if (Array.isArray(parsed)) return parsed;
-      } catch(e) {}
+      } catch (e) {}
     }
     const savedStr = localStorage.getItem('lab_default_quote_modalita');
     if (savedStr) return [savedStr];
     return ['Pagamento: Rimessa diretta a 30 giorni data fattura fine mese.'];
   });
   const [defaultQuoteCampionamento, setDefaultQuoteCampionamento] = useState<string>(() => {
-    return localStorage.getItem('lab_default_quote_campionamento') || 'Campionamento a cura del Cliente.';
+    const saved = localStorage.getItem('lab_default_quote_campionamento');
+    return saved !== null ? saved : 'Campionamento a cura del Cliente.';
   });
   const [defaultQuoteQuantitaCampione, setDefaultQuoteQuantitaCampione] = useState<string>(() => {
-    return localStorage.getItem('lab_default_quote_quantita_campione') || 'Quantità minima indicata per ciascuna determinazione analitica.';
+    const saved = localStorage.getItem('lab_default_quote_quantita_campione');
+    return saved !== null ? saved : 'Quantità minima indicata per ciascuna determinazione analitica.';
   });
   const [defaultQuoteTempoConsegna, setDefaultQuoteTempoConsegna] = useState<string>(() => {
-    return localStorage.getItem('lab_default_quote_tempo_consegna') || 'Entro 7-10 giorni lavorativi a decorrere dalla data di ricevimento dei campioni.';
+    const saved = localStorage.getItem('lab_default_quote_tempo_consegna');
+    return saved !== null ? saved : 'Entro 7-10 giorni lavorativi a decorrere dalla data di ricevimento dei campioni.';
   });
   const [defaultQuoteInvioRapporto, setDefaultQuoteInvioRapporto] = useState<string>(() => {
-    return localStorage.getItem('lab_default_quote_invio_rapporto') || 'Invio del Rapporto di Prova in formato PDF firmato digitalmente a mezzo e-mail ordinaria o PEC.';
+    const saved = localStorage.getItem('lab_default_quote_invio_rapporto');
+    return saved !== null ? saved : 'Invio del Rapporto di Prova in formato PDF firmato digitalmente a mezzo e-mail ordinaria o PEC.';
   });
   const [defaultQuoteProvaSubappaltata, setDefaultQuoteProvaSubappaltata] = useState<string>(() => {
-    return localStorage.getItem('lab_default_quote_prova_subappaltata') || 'Le prove analitiche verranno interamente eseguite presso la nostra sede autorizzata.';
+    const saved = localStorage.getItem('lab_default_quote_prova_subappaltata');
+    return saved !== null ? saved : 'Le prove analitiche verranno interamente eseguite presso la nostra sede autorizzata.';
   });
   const [defaultQuoteNoteQualitaAccredia, setDefaultQuoteNoteQualitaAccredia] = useState<string>(() => {
-    return localStorage.getItem('lab_default_quote_note_qualita_accredia') || 'Le prove analitiche contrassegnate dal simbolo (*) non sono coperte da accreditamento ACCREDIA.';
+    const saved = localStorage.getItem('lab_default_quote_note_qualita_accredia');
+    return saved !== null ? saved : 'Le prove analitiche contrassegnate dal simbolo (*) non sono coperte da accreditamento ACCREDIA.';
   });
   const [defaultQuoteMaterialiCampionamento, setDefaultQuoteMaterialiCampionamento] = useState<string>(() => {
-    return localStorage.getItem('lab_default_quote_materiali_campionamento') || 'Contenitori sterili monouso per campionamento microbiologico forniti gratuitamente dal laboratorio Biochem.';
+    const saved = localStorage.getItem('lab_default_quote_materiali_campionamento');
+    return saved !== null ? saved : CLAUSE_OPTION_DEFAULTS.lab_opzioni_materiali_campionamento[0];
   });
   const [defaultQuoteNoteAccettazione, setDefaultQuoteNoteAccettazione] = useState<string>(() => {
-    return localStorage.getItem('lab_default_quote_note_accettazione') || 'I campioni vengono accettati dal lunedì al giovedì dalle ore 9:00 alle ore 16:00.';
+    const saved = localStorage.getItem('lab_default_quote_note_accettazione');
+    return saved !== null ? saved : 'I campioni vengono accettati dal lunedì al giovedì dalle ore 9:00 alle ore 16:00.';
   });
   const [defaultQuoteAltro, setDefaultQuoteAltro] = useState<string>(() => {
-    return localStorage.getItem('lab_default_quote_altro') || 'Nessuna dicitura o condizione aggiuntiva concordata.';
+    const saved = localStorage.getItem('lab_default_quote_altro');
+    return saved !== null ? saved : 'Nessuna dicitura o condizione aggiuntiva concordata.';
   });
   const [defaultQuotePremessa, setDefaultQuotePremessa] = useState<string>(() => {
-    return localStorage.getItem('lab_default_quote_premessa') || "Provvediamo a trasmettere la nostra migliore proposta commerciale relativa all'esecuzione delle prove analitiche, merceologiche o pacchetti forfettari qui specificati:";
+    const saved = localStorage.getItem('lab_default_quote_premessa');
+    return saved !== null ? saved : CLAUSE_OPTION_DEFAULTS.lab_opzioni_premessa[0];
   });
 
-  const [opzioniOggetto, setOpzioniOggetto] = useState<string[]>(() => {
-    const saved = localStorage.getItem('lab_opzioni_oggetto');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch (e) {}
-    }
-    return [
-      'In risposta alla Vs. cortese richiesta',
-      'Offerta per esecuzione di prove analitiche e microbiologiche',
-      'Proposta commerciale per pacchetto analitico forfettario',
-      'Controllo qualità periodico ed autocontrollo'
-    ];
-  });
+  const [opzioniOggetto, setOpzioniOggetto] = useState<string[]>(() =>
+    readStoredStringArray(localStorage, 'lab_opzioni_oggetto', CLAUSE_OPTION_DEFAULTS.lab_opzioni_oggetto)
+  );
   const [nuovOggetto, setNuovOggetto] = useState('');
   const [quoteOggetto, setQuoteOggetto] = useState<string>(defaultQuoteOggetto);
 
-  const [opzioniPremessa, setOpzioniPremessa] = useState<string[]>(() => {
-    const saved = localStorage.getItem('lab_opzioni_premessa');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch (e) {}
-    }
-    return [
-      "Provvediamo a trasmettere la nostra migliore proposta commerciale relativa all'esecuzione delle prove analitiche, merceologiche o pacchetti forfettari qui specificati:",
-      "Con la presente sottoponiamo alla Vs. cortese attenzione la nostra migliore offerta economica ed i termini di esecuzione per i servizi richiesti:",
-      "Facendo seguito alle intese intercorse e ai programmi di monitoraggio concordati, inviamo di seguito la quotazione analitica:",
-      "A seguito delle verifiche tecniche e del sopralluogo effettuato, indichiamo il preventivo dettagliato per le determinazioni da eseguire:"
-    ];
-  });
+  const [opzioniPremessa, setOpzioniPremessa] = useState<string[]>(() =>
+    readStoredStringArray(localStorage, 'lab_opzioni_premessa', CLAUSE_OPTION_DEFAULTS.lab_opzioni_premessa)
+  );
   const [nuovaPremessa, setNuovaPremessa] = useState('');
   const [quotePremessa, setQuotePremessa] = useState<string>(defaultQuotePremessa);
 
-  const [opzioniModalita, setOpzioniModalita] = useState<string[]>([
-    'Pagamento: Rimessa diretta a 30 giorni data fattura fine mese.',
-    'Pagamento: Bonifico bancario 30 gg. D.F.F.M.',
-    'Pagamento: Bonifico bancario all\'ordine (anticipato).',
-    'Pagamento: Rimessa diretta a presentazione fattura.'
-  ]);
+  const [opzioniModalita, setOpzioniModalita] = useState<string[]>(() =>
+    readStoredStringArray(localStorage, 'lab_opzioni_modalita', CLAUSE_OPTION_DEFAULTS.lab_opzioni_modalita)
+  );
   const [nuovaModalita, setNuovaModalita] = useState('');
   const [quoteModalita, setQuoteModalita] = useState<string[]>(defaultQuoteModalita);
 
   // 1. METODO DI CAMPIONAMENTO
-  const [opzioniCampionamento, setOpzioniCampionamento] = useState<string[]>([
-    'Campionamento a cura del Cliente.',
-    'Campionamento a cura dei tecnici del Laboratorio secondo metodiche interne conformi a standard ISO.',
-    'Campionamento programmato a cura del laboratorio Biochem Analytical su appuntamento.'
-  ]);
+  const [opzioniCampionamento, setOpzioniCampionamento] = useState<string[]>(() =>
+    readStoredStringArray(localStorage, 'lab_opzioni_campionamento', CLAUSE_OPTION_DEFAULTS.lab_opzioni_campionamento)
+  );
   const [nuovoCampionamento, setNuovoCampionamento] = useState('');
   const [quoteCampionamento, setQuoteCampionamento] = useState<string>(defaultQuoteCampionamento);
 
   // 2. QUANTITÀ DI CAMPIONE
-  const [opzioniQuantitaCampione, setOpzioniQuantitaCampione] = useState<string[]>([
-    'Quantità minima indicata per ciascuna determinazione analitica.',
-    'Almeno 1 Litro in idoneo contenitore sterile monouso (plastica o vetro).',
-    'Almeno 500g in busta ermetica pulita per campionamento solidi/alimenti.'
-  ]);
+  const [opzioniQuantitaCampione, setOpzioniQuantitaCampione] = useState<string[]>(() =>
+    readStoredStringArray(localStorage, 'lab_opzioni_quantita_campione', CLAUSE_OPTION_DEFAULTS.lab_opzioni_quantita_campione)
+  );
   const [nuovaQuantitaCampione, setNuovaQuantitaCampione] = useState('');
   const [quoteQuantitaCampione, setQuoteQuantitaCampione] = useState<string>(defaultQuoteQuantitaCampione);
 
   // 3. TEMPO DI CONSEGNA RISULTATI
-  const [opzioniTempoConsegna, setOpzioniTempoConsegna] = useState<string[]>([
-    'Entro 7-10 giorni lavorativi a decorrere dalla data di ricevimento dei campioni.',
-    'Entro 3-5 giorni lavorativi (servizio rapido urgente previa validazione tecnica).',
-    'Entro 15 giorni lavorativi dalla data ufficiale di accettazione del campione.'
-  ]);
+  const [opzioniTempoConsegna, setOpzioniTempoConsegna] = useState<string[]>(() =>
+    readStoredStringArray(localStorage, 'lab_opzioni_tempo_consegna', CLAUSE_OPTION_DEFAULTS.lab_opzioni_tempo_consegna)
+  );
   const [nuovoTempoConsegna, setNuovoTempoConsegna] = useState('');
   const [quoteTempoConsegna, setQuoteTempoConsegna] = useState<string>(defaultQuoteTempoConsegna);
 
   // 4. MODALITÀ INVIO RAPPORTO DI PROVA
-  const [opzioniInvioRapporto, setOpzioniInvioRapporto] = useState<string[]>([
-    'Invio del Rapporto di Prova in formato PDF firmato digitalmente a mezzo e-mail ordinaria o PEC.',
-    'Pubblicazione diretta sul Portale Web Clienti del Laboratorio Biochem.',
-    'Ritiro della copia cartacea stampata del Rapporto di Prova presso la segreteria.'
-  ]);
+  const [opzioniInvioRapporto, setOpzioniInvioRapporto] = useState<string[]>(() =>
+    readStoredStringArray(localStorage, 'lab_opzioni_invio_rapporto', CLAUSE_OPTION_DEFAULTS.lab_opzioni_invio_rapporto)
+  );
   const [nuovoInvioRapporto, setNuovoInvioRapporto] = useState('');
   const [quoteInvioRapporto, setQuoteInvioRapporto] = useState<string>(defaultQuoteInvioRapporto);
 
   // 5. PROVA EFFETTUATA PRESSO ALTRO LABORATORIO
-  const [opzioniProvaSubappaltata, setOpzioniProvaSubappaltata] = useState<string[]>([
-    'Le prove analitiche verranno interamente eseguite presso la nostra sede autorizzata.',
-    'Qualora necessario, alcune determinazioni speciali potranno essere subappaltate a laboratori esterni qualificati Biochem.',
-    'Subappalto a laboratori esterni accreditati ACCREDIA secondo necessità analitica, chiaramente identificati all\'interno del Rapporto di Prova.'
-  ]);
+  const [opzioniProvaSubappaltata, setOpzioniProvaSubappaltata] = useState<string[]>(() =>
+    readStoredStringArray(localStorage, 'lab_opzioni_prova_subappaltata', CLAUSE_OPTION_DEFAULTS.lab_opzioni_prova_subappaltata)
+  );
   const [nuovoProvaSubappaltata, setNuovoProvaSubappaltata] = useState('');
   const [quoteProvaSubappaltata, setQuoteProvaSubappaltata] = useState<string>(defaultQuoteProvaSubappaltata);
 
   // 10. NOTE DI QUALITÀ ACCREDIA
-  const [opzioniNoteQualitaAccredia, setOpzioniNoteQualitaAccredia] = useState<string[]>(() => {
-    const saved = localStorage.getItem('lab_opzioni_qualita_accredia');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch (e) {}
-    }
-    return [
-      'Le prove analitiche contrassegnate dal simbolo (*) non sono coperte da accreditamento ACCREDIA.',
-      'Le analisi sono eseguite in conformità ai requisiti gestionali e tecnici della norma UNI EN ISO/IEC 17025.',
-      'L\'accreditamento ACCREDIA si riferisce unicamente alle prove indicate ed attesta la competenza tecnica del laboratorio.'
-    ];
-  });
+  const [opzioniNoteQualitaAccredia, setOpzioniNoteQualitaAccredia] = useState<string[]>(() =>
+    readStoredStringArray(localStorage, 'lab_opzioni_qualita_accredia', CLAUSE_OPTION_DEFAULTS.lab_opzioni_qualita_accredia)
+  );
   const [nuovaNoteQualitaAccredia, setNuovaNoteQualitaAccredia] = useState('');
   const [quoteNoteQualitaAccredia, setQuoteNoteQualitaAccredia] = useState<string>(defaultQuoteNoteQualitaAccredia);
 
-  React.useEffect(() => {
-    localStorage.setItem('lab_opzioni_qualita_accredia', JSON.stringify(opzioniNoteQualitaAccredia));
-  }, [opzioniNoteQualitaAccredia]);
-
   // 11. MATERIALI FORNITI PER IL CAMPIONAMENTO
-  const [opzioniMaterialiCampionamento, setOpzioniMaterialiCampionamento] = useState<string[]>(() => {
-    const saved = localStorage.getItem('lab_opzioni_materiali_campionamento');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch (e) {}
-    }
-    return [
-      'Contenitori sterili monouso per campionamento microbiologico forniti gratuitamente dal laboratorio Biochem.',
-      'Flaconi in vetro scuro con idoneo conservante chimico forniti dal laboratorio su richiesta del cliente.',
-      'Nessun materiale fornito; campionamento eseguito autonomamente dal cliente con materiale idoneo proprio.'
-    ];
-  });
+  const [opzioniMaterialiCampionamento, setOpzioniMaterialiCampionamento] = useState<string[]>(() =>
+    readStoredStringArray(localStorage, 'lab_opzioni_materiali_campionamento', CLAUSE_OPTION_DEFAULTS.lab_opzioni_materiali_campionamento)
+  );
   const [nuovaMaterialiCampionamento, setNuovaMaterialiCampionamento] = useState('');
   const [quoteMaterialiCampionamento, setQuoteMaterialiCampionamento] = useState<string>(defaultQuoteMaterialiCampionamento);
 
-  React.useEffect(() => {
-    localStorage.setItem('lab_opzioni_materiali_campionamento', JSON.stringify(opzioniMaterialiCampionamento));
-  }, [opzioniMaterialiCampionamento]);
-
   // 12. NOTE PER L'ACCETTAZIONE
-  const [opzioniNoteAccettazione, setOpzioniNoteAccettazione] = useState<string[]>(() => {
-    const saved = localStorage.getItem('lab_opzioni_note_accettazione');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch (e) {}
-    }
-    return [
-      'I campioni vengono accettati dal lunedì al giovedì dalle ore 9:00 alle ore 16:00.',
-      'All\'atto della consegna, il campione deve essere accompagnato dalla Richiesta di Prova debitamente compilata.',
-      'I campioni deperibili devono pervenire in regime di refrigerazione controllata (tra +2°C e +8°C).'
-    ];
-  });
+  const [opzioniNoteAccettazione, setOpzioniNoteAccettazione] = useState<string[]>(() =>
+    readStoredStringArray(localStorage, 'lab_opzioni_note_accettazione', CLAUSE_OPTION_DEFAULTS.lab_opzioni_note_accettazione)
+  );
   const [nuovaNoteAccettazione, setNuovaNoteAccettazione] = useState('');
   const [quoteNoteAccettazione, setQuoteNoteAccettazione] = useState<string>(defaultQuoteNoteAccettazione);
 
-  React.useEffect(() => {
-    localStorage.setItem('lab_opzioni_note_accettazione', JSON.stringify(opzioniNoteAccettazione));
-  }, [opzioniNoteAccettazione]);
-
   // 13. ALTRO
-  const [opzioniAltro, setOpzioniAltro] = useState<string[]>(() => {
-    const saved = localStorage.getItem('lab_opzioni_altro_condizioni');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch (e) {}
-    }
-    return [
-      'Per qualsiasi contestazione in merito ai risultati, contattare la Direzione Tecnica entro 10 giorni dall\'emissione del RdP.',
-      'I Rapporti di Prova originali sono conservati in archivio digitale sicuro per un periodo minimo di 10 anni.',
-      'Nessuna dicitura o condizione aggiuntiva concordata.'
-    ];
-  });
+  const [opzioniAltro, setOpzioniAltro] = useState<string[]>(() =>
+    readStoredStringArray(localStorage, 'lab_opzioni_altro_condizioni', CLAUSE_OPTION_DEFAULTS.lab_opzioni_altro_condizioni)
+  );
   const [nuovaAltro, setNuovaAltro] = useState('');
   const [quoteAltro, setQuoteAltro] = useState<string>(defaultQuoteAltro);
-
-  React.useEffect(() => {
-    localStorage.setItem('lab_opzioni_validita', JSON.stringify(opzioniValidita));
-  }, [opzioniValidita]);
-
-  React.useEffect(() => {
-    localStorage.setItem('lab_opzioni_altro_condizioni', JSON.stringify(opzioniAltro));
-  }, [opzioniAltro]);
-
-  React.useEffect(() => {
-    localStorage.setItem('lab_opzioni_oggetto', JSON.stringify(opzioniOggetto));
-  }, [opzioniOggetto]);
-
-  React.useEffect(() => {
-    localStorage.setItem('lab_opzioni_premessa', JSON.stringify(opzioniPremessa));
-  }, [opzioniPremessa]);
-
-  // Synchronize active selections in 'condizioni' tab to default states & localStorage
-  React.useEffect(() => {
-    if (activeTab === 'condizioni') {
-      setDefaultQuoteValidita(quoteValidita);
-      localStorage.setItem('lab_default_quote_validita', quoteValidita);
-    }
-  }, [quoteValidita, activeTab]);
-  React.useEffect(() => {
-    if (activeTab === 'condizioni') {
-      setDefaultQuoteOggetto(quoteOggetto);
-      localStorage.setItem('lab_default_quote_oggetto', quoteOggetto);
-    }
-  }, [quoteOggetto, activeTab]);
-
-  React.useEffect(() => {
-    if (activeTab === 'condizioni') {
-      setDefaultQuotePremessa(quotePremessa);
-      localStorage.setItem('lab_default_quote_premessa', quotePremessa);
-    }
-  }, [quotePremessa, activeTab]);
-
-  React.useEffect(() => {
-    if (activeTab === 'condizioni') {
-      setDefaultQuoteModalita(quoteModalita);
-      localStorage.setItem('lab_default_quote_modalita_arr', JSON.stringify(quoteModalita));
-    }
-  }, [quoteModalita, activeTab]);
-
-  React.useEffect(() => {
-    if (activeTab === 'condizioni') {
-      setDefaultQuoteCampionamento(quoteCampionamento);
-      localStorage.setItem('lab_default_quote_campionamento', quoteCampionamento);
-    }
-  }, [quoteCampionamento, activeTab]);
-
-  React.useEffect(() => {
-    if (activeTab === 'condizioni') {
-      setDefaultQuoteQuantitaCampione(quoteQuantitaCampione);
-      localStorage.setItem('lab_default_quote_quantita_campione', quoteQuantitaCampione);
-    }
-  }, [quoteQuantitaCampione, activeTab]);
-
-  React.useEffect(() => {
-    if (activeTab === 'condizioni') {
-      setDefaultQuoteTempoConsegna(quoteTempoConsegna);
-      localStorage.setItem('lab_default_quote_tempo_consegna', quoteTempoConsegna);
-    }
-  }, [quoteTempoConsegna, activeTab]);
-
-  React.useEffect(() => {
-    if (activeTab === 'condizioni') {
-      setDefaultQuoteInvioRapporto(quoteInvioRapporto);
-      localStorage.setItem('lab_default_quote_invio_rapporto', quoteInvioRapporto);
-    }
-  }, [quoteInvioRapporto, activeTab]);
-
-  React.useEffect(() => {
-    if (activeTab === 'condizioni') {
-      setDefaultQuoteProvaSubappaltata(quoteProvaSubappaltata);
-      localStorage.setItem('lab_default_quote_prova_subappaltata', quoteProvaSubappaltata);
-    }
-  }, [quoteProvaSubappaltata, activeTab]);
-
-  React.useEffect(() => {
-    if (activeTab === 'condizioni') {
-      setDefaultQuoteNoteQualitaAccredia(quoteNoteQualitaAccredia);
-      localStorage.setItem('lab_default_quote_note_qualita_accredia', quoteNoteQualitaAccredia);
-    }
-  }, [quoteNoteQualitaAccredia, activeTab]);
-
-  React.useEffect(() => {
-    if (activeTab === 'condizioni') {
-      setDefaultQuoteMaterialiCampionamento(quoteMaterialiCampionamento);
-      localStorage.setItem('lab_default_quote_materiali_campionamento', quoteMaterialiCampionamento);
-    }
-  }, [quoteMaterialiCampionamento, activeTab]);
-
-  React.useEffect(() => {
-    if (activeTab === 'condizioni') {
-      setDefaultQuoteNoteAccettazione(quoteNoteAccettazione);
-      localStorage.setItem('lab_default_quote_note_accettazione', quoteNoteAccettazione);
-    }
-  }, [quoteNoteAccettazione, activeTab]);
-
-  React.useEffect(() => {
-    if (activeTab === 'condizioni') {
-      setDefaultQuoteAltro(quoteAltro);
-      localStorage.setItem('lab_default_quote_altro', quoteAltro);
-    }
-  }, [quoteAltro, activeTab]);
 
   // Gestione autonoma Denominazione del Modulo (Preset)
   const [presetNomeModuloTemplates, setPresetNomeModuloTemplates] = useState<string[]>(() => {
@@ -1070,6 +1118,334 @@ export function PreventiviSection({
     index: number;
     text: string;
   } | null>(null);
+
+  // Helper uniforme per renderizzare le schede dell'Archivio Modelli e Clausole Commerciali Standard
+  const renderClauseArchiveCard = (config: {
+    stepNumber: string;
+    icon: string;
+    title: string;
+    categoryKey: string;
+    options: string[];
+    isMulti?: boolean;
+    isOptionActive: (opt: string) => boolean;
+    activeCount: number;
+    onToggleOption: (opt: string) => void;
+    onClearAll: () => void;
+    onSaveEdit: (idx: number, oldOpt: string, newText: string, wasActive: boolean) => void;
+    onDeleteOption: (idx: number, opt: string) => void;
+    deleteConfirmTitle: string;
+    newValue: string;
+    onNewValueChange: (val: string) => void;
+    onAddNew: () => void;
+    addLabel: string;
+    addPlaceholder: string;
+  }) => {
+    const {
+      stepNumber,
+      icon,
+      title,
+      categoryKey,
+      options,
+      isMulti = false,
+      isOptionActive,
+      activeCount,
+      onToggleOption,
+      onClearAll,
+      onSaveEdit,
+      onDeleteOption,
+      deleteConfirmTitle,
+      newValue,
+      onNewValueChange,
+      onAddNew,
+      addLabel,
+      addPlaceholder
+    } = config;
+
+    return (
+      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs flex flex-col justify-between h-full overflow-hidden">
+        {/* Intestazione Scheda */}
+        <div className="px-4 py-3 bg-slate-50/80 border-b border-slate-200 flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <span className="px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 font-mono text-[10px] font-extrabold shrink-0 mt-0.5">
+              {stepNumber}
+            </span>
+            <span className="text-base leading-none shrink-0 mt-0.5">{icon}</span>
+            <div className="min-w-0">
+              <h5 className="font-extrabold text-xs text-slate-800 uppercase tracking-wider leading-snug">
+                {title}
+              </h5>
+              <span className="text-[10px] text-slate-500 font-semibold block mt-0.5">
+                {options.length} {options.length === 1 ? 'voce' : 'voci'} in archivio • {isMulti ? 'Selezione multipla' : 'Selezione singola'}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-col items-end gap-1 shrink-0">
+            {savedCardFeedback?.categoryKey === categoryKey && (
+              <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200 text-[9px] font-extrabold whitespace-nowrap animate-fadeIn">
+                ✓ {savedCardFeedback.message}
+              </span>
+            )}
+            {activeCount > 0 ? (
+              <>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[9.5px] font-extrabold whitespace-nowrap">
+                  ✓ {isMulti ? `${activeCount} Attive` : 'Attiva'}
+                </span>
+                <button
+                  type="button"
+                  onClick={onClearAll}
+                  className="text-[10px] font-bold text-rose-600 hover:text-rose-700 hover:underline cursor-pointer bg-transparent border-none p-0"
+                >
+                  Deseleziona
+                </button>
+              </>
+            ) : (
+              <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 text-[9.5px] font-bold whitespace-nowrap">
+                Omessa in stampa
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Lista Opzioni */}
+        <div className="p-3.5 space-y-2 max-h-60 overflow-y-auto flex-1">
+          {options.map((opt, idx) => {
+            const isActive = isOptionActive(opt);
+            const isEditing = editingOption?.category === categoryKey && editingOption?.index === idx;
+
+            if (isEditing) {
+              return (
+                <div
+                  key={`${categoryKey}-edit-${idx}`}
+                  className="p-2.5 rounded-lg border border-emerald-300 bg-emerald-50/30 shadow-2xs space-y-2"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <textarea
+                    rows={2}
+                    value={editingOption.text}
+                    onChange={(e) => setEditingOption({ ...editingOption, text: e.target.value })}
+                    className="w-full p-2 text-xs border border-slate-300 bg-white rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans text-slate-800"
+                    autoFocus
+                  />
+                  <div className="flex justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const newText = editingOption.text.trim();
+                        if (newText) {
+                          onSaveEdit(idx, opt, newText, isActive);
+                          setEditingOption(null);
+                        }
+                      }}
+                      className="px-2.5 py-1 text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-md transition cursor-pointer"
+                    >
+                      Salva
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingOption(null)}
+                      className="px-2.5 py-1 text-[10px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md transition cursor-pointer"
+                    >
+                      Annulla
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <div
+                key={`${categoryKey}-${idx}-${opt.slice(0, 24)}`}
+                onClick={() => onToggleOption(opt)}
+                className={`flex justify-between items-start gap-2 p-2.5 rounded-lg border shadow-2xs group transition select-none cursor-pointer ${
+                  isActive
+                    ? 'bg-emerald-50/70 border-emerald-300 ring-1 ring-emerald-300'
+                    : 'bg-white border-slate-200 hover:bg-slate-50 hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-start gap-2 min-w-0 flex-1">
+                  {isMulti ? (
+                    <div
+                      className={`h-4 w-4 mt-0.5 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                        isActive ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 bg-white'
+                      }`}
+                    >
+                      {isActive && <Check className="h-3 w-3 text-white" />}
+                    </div>
+                  ) : (
+                    <div
+                      className={`h-4 w-4 mt-0.5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                        isActive ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 bg-white'
+                      }`}
+                    >
+                      {isActive && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
+                    </div>
+                  )}
+                  <span
+                    className={`text-xs leading-relaxed break-words flex-1 ${
+                      isActive ? 'text-emerald-950 font-bold' : 'text-slate-700 font-medium'
+                    }`}
+                    title={opt}
+                  >
+                    {opt}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-0.5 opacity-70 group-hover:opacity-100 focus-within:opacity-100 transition duration-150 shrink-0">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEditingOption({ category: categoryKey, index: idx, text: opt });
+                    }}
+                    className="text-slate-400 hover:text-blue-600 hover:bg-blue-50 p-1 rounded transition cursor-pointer"
+                    title="Modifica voce"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (options.length <= 1) return;
+                      setDeleteConfirm({
+                        title: deleteConfirmTitle,
+                        desc: `Sei sicuro di voler eliminare la clausola "${opt}"?`,
+                        action: () => onDeleteOption(idx, opt)
+                      });
+                    }}
+                    disabled={options.length <= 1}
+                    className="text-slate-400 hover:text-red-500 hover:bg-red-50 p-1 rounded transition cursor-pointer disabled:opacity-30"
+                    title="Rimuovi voce"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Form Aggiunta ancorato in basso */}
+        <div className="p-3.5 bg-slate-50/60 border-t border-slate-200 space-y-1.5">
+          <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">
+            {addLabel}
+          </label>
+          <textarea
+            rows={2}
+            placeholder={addPlaceholder}
+            value={newValue}
+            onChange={(e) => onNewValueChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                onAddNew();
+              }
+            }}
+            className={`w-full px-2.5 py-1.5 text-xs border bg-white rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 placeholder:text-slate-400 font-medium resize-none ${
+              newValue.trim().length > 0 ? 'border-amber-400 ring-1 ring-amber-200' : 'border-slate-200'
+            }`}
+          />
+          {newValue.trim().length > 0 && (
+            <p className="text-[10px] font-bold text-amber-700 m-0 leading-snug">
+              Premi Invio o clicca &quot;+ Aggiungi in Archivio&quot; per memorizzare questa voce.
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={onAddNew}
+            className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-1.5 rounded-lg transition cursor-pointer shadow-2xs"
+          >
+            + Aggiungi in Archivio
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  // Wrapper per tutte le categorie a selezione singola dell'Archivio Clausole:
+  // salva subito (0ms) su localStorage + Supabase senza dipendere da useEffect al cambio scheda
+  const renderSingleSelectClauseArchiveCard = (cfg: {
+    stepNumber: string;
+    icon: string;
+    title: string;
+    categoryKey: string;
+    optionsKey: string;
+    defaultKey: string;
+    options: string[];
+    setOptions: React.Dispatch<React.SetStateAction<string[]>>;
+    defaultValue: string;
+    setDefaultValue: React.Dispatch<React.SetStateAction<string>>;
+    setQuoteValue: React.Dispatch<React.SetStateAction<string>>;
+    deleteConfirmTitle: string;
+    newValue: string;
+    onNewValueChange: (val: string) => void;
+    addLabel: string;
+    addPlaceholder: string;
+  }) => {
+    const syncSelection = (nextVal: string, feedbackMsg = 'Salvato') => {
+      cfg.setDefaultValue(nextVal);
+      if (!editingPreventivo && !isCreatingRevision) {
+        cfg.setQuoteValue(nextVal);
+      }
+      persistClauseSettingImmediate(cfg.defaultKey, nextVal);
+      flashClauseCardSaved(cfg.categoryKey, feedbackMsg);
+    };
+
+    const syncOptionsList = (nextList: string[], feedbackMsg = 'Memorizzato') => {
+      cfg.setOptions(nextList);
+      persistClauseSettingImmediate(cfg.optionsKey, JSON.stringify(nextList));
+      flashClauseCardSaved(cfg.categoryKey, feedbackMsg);
+    };
+
+    return renderClauseArchiveCard({
+      stepNumber: cfg.stepNumber,
+      icon: cfg.icon,
+      title: cfg.title,
+      categoryKey: cfg.categoryKey,
+      options: cfg.options,
+      isOptionActive: (opt) => cfg.defaultValue === opt,
+      activeCount: cfg.defaultValue ? 1 : 0,
+      onToggleOption: (opt) => syncSelection(cfg.defaultValue === opt ? '' : opt, cfg.defaultValue === opt ? 'Omessa' : 'Attivata'),
+      onClearAll: () => syncSelection('', 'Omessa'),
+      onSaveEdit: (idx, _oldOpt, newText, wasActive) => {
+        const nextList = [...cfg.options];
+        nextList[idx] = newText;
+        syncOptionsList(nextList, 'Modificata');
+        if (wasActive) {
+          syncSelection(newText, 'Modificata');
+        }
+      },
+      onDeleteOption: (idx, opt) => {
+        const filtered = cfg.options.filter((_, i) => i !== idx);
+        syncOptionsList(filtered, 'Rimossa');
+        if (cfg.defaultValue === opt) {
+          syncSelection(filtered[0] || '', 'Rimossa');
+        }
+      },
+      deleteConfirmTitle: cfg.deleteConfirmTitle,
+      newValue: cfg.newValue,
+      onNewValueChange: cfg.onNewValueChange,
+      onAddNew: () => {
+        const trimmed = cfg.newValue.trim();
+        if (!trimmed) return;
+        const normalizedNew = trimmed.replace(/\s+/g, ' ').toLowerCase();
+        const existingMatch = cfg.options.find(
+          (o) => o.trim().replace(/\s+/g, ' ').toLowerCase() === normalizedNew
+        );
+        if (existingMatch) {
+          cfg.onNewValueChange('');
+          flashClauseCardSaved(cfg.categoryKey, 'Già in archivio');
+          return;
+        }
+        const nextList = [...cfg.options, trimmed];
+        syncOptionsList(nextList, 'Memorizzata');
+        cfg.onNewValueChange('');
+      },
+      addLabel: cfg.addLabel,
+      addPlaceholder: cfg.addPlaceholder
+    });
+  };
 
   const filterActiveConditions = (p: Preventivo) => {
     const formatText = (text: string | string[] | undefined, fallback?: string | string[]) => {
@@ -1114,7 +1490,7 @@ export function PreventiviSection({
     laboratorioEsternoNome?: string;
     costoEsterno?: number;
   }>>([]);
-  const [selectedQuotePacchetti, setSelectedQuotePacchetti] = useState<Array<{ pacchettoId: string; quantita: number; prezzoApplicato: number; opzionale?: boolean; gruppo?: string; uniqueId: string }>>([]);
+  const [selectedQuotePacchetti, setSelectedQuotePacchetti] = useState<Array<{ pacchettoId: string; quantita: number; prezzoApplicato: number; opzionale?: boolean; gruppo?: string; uniqueId: string; proveIdsOrdinati?: string[] }>>([]);
   const [activeGruppoName, setActiveGruppoName] = useState<string>('');
 
   const handleOpenEditPreventivo = (prev: Preventivo) => {
@@ -1543,6 +1919,8 @@ export function PreventiviSection({
 
   React.useEffect(() => {
     if (initialSubTab) {
+      setShowAddQuote(false);
+      setShowAddPackage(false);
       setActiveTab(initialSubTab);
       onClearInitialSubTab?.();
     }
@@ -1560,9 +1938,16 @@ export function PreventiviSection({
     setEditingPacchetto(pack);
     setPackageName(pack.nome);
     setPackageDesc(pack.descrizione || '');
-    setPackageCategory(pack.categoriaMerceologica || 'Oli e Grassi');
+    const targetCat = pack.categoriaMerceologica || 'Oli e Grassi';
+    setPackageCategory(targetCat);
     setSelectedPackProve(pack.proveIds);
     setPackagePrice(pack.prezzoScontato.toString());
+    setPackProveSearchTerm('');
+    const hasCrossCategory = (pack.proveIds || []).some((pid) => {
+      const pr = prove.find((x) => x.id === pid);
+      return pr && pr.categoriaMerceologica && pr.categoriaMerceologica !== targetCat;
+    });
+    setPackProveCategoryFilter(hasCrossCategory ? 'Tutte' : '__PACK_CAT__');
     setShowAddQuote(false);
     setShowAddPackage(true);
     // scorriamo l'utente in cima alla pagina per vedere il form chiaramente
@@ -1628,7 +2013,42 @@ const calcolaImponibileQuote = () => {
   };
 
 
-const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
+const renderGroupedItems = (prev, isPriceHidden, isPrint = false, allowInlineReorder = false) => {
+  const canReorder = allowInlineReorder && !isPrint;
+
+  const handleReorderSavedQuoteProva = (grpKey: string, fromIdx: number, toIdx: number) => {
+    const nextProve = reorderSubsetInArray(
+      prev.proveSelezionate || [],
+      (p: any) => resolveQuoteItemCategory(p.gruppo, getProvaInfo(p.provaId)?.categoriaMerceologica) === grpKey,
+      fromIdx,
+      toIdx
+    );
+    onAddPreventivo({ ...prev, proveSelezionate: nextProve });
+  };
+
+  const handleReorderSavedQuotePacchetto = (grpKey: string, fromIdx: number, toIdx: number) => {
+    const nextPacks = reorderSubsetInArray(
+      prev.pacchettiSelezionati || [],
+      (pk: any) => resolveQuoteItemCategory(pk.gruppo, getPacchettoInfo(pk.pacchettoId)?.categoriaMerceologica) === grpKey,
+      fromIdx,
+      toIdx
+    );
+    onAddPreventivo({ ...prev, pacchettiSelezionati: nextPacks });
+  };
+
+  const handleReorderSavedQuotePackSubProva = (
+    packItemRef: any,
+    orderedIds: string[],
+    fromIdx: number,
+    toIdx: number
+  ) => {
+    const reorderedIds = moveArrayItem(orderedIds, fromIdx, toIdx);
+    const nextPacks = (prev.pacchettiSelezionati || []).map((pk: any) =>
+      pk === packItemRef ? { ...pk, proveIdsOrdinati: reorderedIds } : pk
+    );
+    onAddPreventivo({ ...prev, pacchettiSelezionati: nextPacks });
+  };
+
   const categoryGroups = groupQuoteItemsByCategory(
     prev.proveSelezionate || [],
     prev.pacchettiSelezionati || [],
@@ -1685,7 +2105,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
       <React.Fragment key={gruppo}>
         {(gruppo !== 'Generale' || categoryGroups.length > 1) && (
           <tr className="bg-slate-100/90 border-y-2 border-slate-300 font-bold print:bg-slate-100/90">
-            <td colSpan={isPriceHidden ? 4 : 5} className="py-2 px-3 font-extrabold text-slate-900 text-[11px] uppercase tracking-wider">
+            <td colSpan={isPriceHidden ? 4 : 5} className="py-2 px-3 font-extrabold text-slate-900 text-xs print:text-[11.5px] uppercase tracking-wider">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <span className="text-slate-500 font-bold">{isPrint ? 'Matrice / Categoria: ' : 'Matrice / Categoria: '}</span>
@@ -1694,7 +2114,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   </span>
                 </div>
                 {grpHasForfait && (
-                  <span className="px-2 py-0.5 text-[9px] font-black bg-amber-100 text-amber-800 border border-amber-300 rounded uppercase tracking-wider">
+                  <span className="px-2 py-0.5 text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-300 rounded uppercase tracking-wider">
                     A Forfait
                   </span>
                 )}
@@ -1702,7 +2122,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
             </td>
           </tr>
         )}
-        {grpProve.map(item => {
+        {grpProve.map((item, provaIdx) => {
           const info = getProvaInfo(item.provaId);
           const isEsterna = item.eseguitaAllEsterno ?? info?.eseguitaAllEsterno;
           const labNome = (item.laboratorioEsternoNome || info?.laboratorioEsternoNome || '').trim();
@@ -1710,43 +2130,65 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
           const isNonAccreditata = !info?.accreditataAccredia;
 
           return (
-            <tr key={item.uniqueId} className={`hover:bg-slate-50/55 ${info?.accreditataAccredia ? 'bg-emerald-50/15' : ''}`}>
-              <td className="py-2.5 px-3 font-semibold text-slate-900">
-                <div className="flex items-start gap-1">
+            <tr key={item.uniqueId || `${item.provaId}-${gruppo}-${provaIdx}`} className={`hover:bg-slate-50/55 ${info?.accreditataAccredia ? 'bg-emerald-50/15' : ''}`}>
+              <td className="py-2.5 px-3 font-semibold text-slate-900 text-[13.5px] print:text-[12px]">
+                <div className="flex items-start gap-1.5">
+                  {canReorder && grpProve.length > 1 && (
+                    <div className="flex flex-col items-center shrink-0 mt-0.5 print:hidden">
+                      <button
+                        type="button"
+                        disabled={provaIdx === 0}
+                        onClick={() => handleReorderSavedQuoteProva(gruppo, provaIdx, provaIdx - 1)}
+                        className="p-0.5 rounded text-slate-400 hover:text-blue-700 hover:bg-blue-50 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer leading-none"
+                        title="Sposta prova su"
+                      >
+                        <ChevronUp className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={provaIdx === grpProve.length - 1}
+                        onClick={() => handleReorderSavedQuoteProva(gruppo, provaIdx, provaIdx + 1)}
+                        className="p-0.5 rounded text-slate-400 hover:text-blue-700 hover:bg-blue-50 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer leading-none"
+                        title="Sposta prova giù"
+                      >
+                        <ChevronDown className="h-3 w-3" />
+                      </button>
+                    </div>
+                  )}
                   <span>
                     {info?.nome || 'Parametro Chimico'}
                     {/* Asterisco in apice per prova NON accreditata ACCREDIA */}
                     {isNonAccreditata && (
-                      <sup className="text-slate-700 font-black ml-0.5 text-[8.5px] leading-none" title="Prova NON accreditata da ACCREDIA">*</sup>
+                      <sup className="text-slate-700 font-black ml-0.5 text-[9.5px] leading-none" title="Prova NON accreditata da ACCREDIA">*</sup>
                     )}
                     {/* Numero progressivo in apice per prova eseguita in subappalto */}
                     {labIndex !== -1 && (
-                      <sup className="text-purple-700 font-black ml-0.5 text-[8px] leading-none" title={`Prova eseguita in subappalto presso: ${labNome}`}>
+                      <sup className="text-purple-700 font-black ml-0.5 text-[9px] leading-none" title={`Prova eseguita in subappalto presso: ${labNome}`}>
                         ({labIndex + 1})
                       </sup>
                     )}
                   </span>
                 </div>
                 {item.limitiSelezionati && item.limitiSelezionati.length > 0 && (
-                  <div className="mt-1.5 space-y-0.5 text-[10px] pl-1 font-normal text-slate-600">
-                    <div className="text-[8px] font-bold text-slate-400 uppercase tracking-wider">Limiti e Note Normative:</div>
+                  <div className="mt-1.5 space-y-0.5 text-[11px] pl-1 font-normal text-slate-600">
+                    <div className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider">Limiti e Note Normative:</div>
                     {item.limitiSelezionati.map(lim => (
-                      <div key={lim.id} className="flex flex-wrap items-center gap-1 text-[10.5px]">
+                      <div key={lim.id} className="flex flex-wrap items-center gap-1 text-[11.5px] print:text-[10.5px]">
                         <span className="font-mono text-slate-800 font-bold bg-slate-50 px-1 border border-slate-200 rounded">{lim.valore} {lim.unitaMisura}</span>
                         <span className="text-slate-400 font-serif">→</span>
                         <span className="text-emerald-700 font-semibold">{lim.norma}</span>
-                        {lim.note && <span className="text-slate-400 text-[9.5px] italic">({lim.note})</span>}
+                        {lim.note && <span className="text-slate-400 text-[10.5px] italic">({lim.note})</span>}
                       </div>
                     ))}
                   </div>
                 )}
               </td>
-              <td className="py-2.5 px-3 text-slate-400 font-mono text-[9px] font-semibold">{info?.metodoAnalitico || 'Generale'}</td>
-              <td className="py-2.5 px-3 text-center font-bold text-slate-700">{item.quantita}</td>
+              <td className="py-2.5 px-3 text-slate-500 font-mono text-[11px] print:text-[10px] font-semibold">{info?.metodoAnalitico || 'Generale'}</td>
+              <td className="py-2.5 px-3 text-center font-bold text-slate-700 text-[13px] print:text-[11.5px]">{item.quantita}</td>
               {(!isPriceHidden || item.opzionale) ? (
                 <>
-                  <td className="py-2.5 px-3 text-right font-mono text-slate-500">€{item.prezzoApplicato.toFixed(2)}</td>
-                  <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-800">€{(item.quantita * item.prezzoApplicato).toFixed(2)}</td>
+                  <td className="py-2.5 px-3 text-right font-mono text-slate-500 text-[13px] print:text-[11.5px]">€{item.prezzoApplicato.toFixed(2)}</td>
+                  <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-800 text-[13px] print:text-[11.5px]">€{(item.quantita * item.prezzoApplicato).toFixed(2)}</td>
                 </>
               ) : (
                 <td className="py-2.5 px-3 text-center text-slate-500 font-semibold text-xs"> - </td>
@@ -1756,40 +2198,87 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
         })}
         {grpPack.map((item, packIdx) => {
           const info = getPacchettoInfo(item.pacchettoId);
+          const orderedPackProveIds = resolveOrderedPackageProveIds(info?.proveIds, item.proveIdsOrdinati);
           const pkgVat = multiPackSummary.hasMultiplePackages
             ? computePackageVatBreakdown(item, item.opzionale ? 0 : effectivePackDiscount)
             : null;
           return (
             <React.Fragment key={item.uniqueId || `${item.pacchettoId}-${gruppo}-${packIdx}`}>
               <tr className="hover:bg-slate-50/55">
-                <td className="py-2.5 px-3 font-bold text-purple-900">
+                <td className="py-2.5 px-3 font-bold text-purple-900 text-[13.5px] print:text-[12px]">
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {canReorder && grpPack.length > 1 && (
+                      <div className="inline-flex items-center gap-0.5 mr-0.5 print:hidden">
+                        <button
+                          type="button"
+                          disabled={packIdx === 0}
+                          onClick={() => handleReorderSavedQuotePacchetto(gruppo, packIdx, packIdx - 1)}
+                          className="p-0.5 rounded text-purple-400 hover:text-purple-800 hover:bg-purple-100 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                          title="Sposta pacchetto su"
+                        >
+                          <ChevronUp className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={packIdx === grpPack.length - 1}
+                          onClick={() => handleReorderSavedQuotePacchetto(gruppo, packIdx, packIdx + 1)}
+                          className="p-0.5 rounded text-purple-400 hover:text-purple-800 hover:bg-purple-100 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                          title="Sposta pacchetto giù"
+                        >
+                          <ChevronDown className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
                     <span>{info?.nome || 'Pacchetto Analitico'}</span>
                     {item.opzionale && (
-                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-300 text-[8.5px] font-bold uppercase">
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-300 text-[9.5px] font-bold uppercase">
                         Opzionale
                       </span>
                     )}
                   </div>
-                  <div className="text-[9px] text-purple-600 font-normal mt-0.5">
-                    Include {info?.proveIds?.length || 0} determinazioni
+                  <div className="text-[10.5px] text-purple-600 font-normal mt-0.5">
+                    Include {orderedPackProveIds.length} determinazioni
                   </div>
-                  {info?.proveIds && info.proveIds.length > 0 && (
-                    <div className="mt-1 pl-1.5 border-l-2 border-purple-200 space-y-0.5 text-[9.5px] font-medium text-slate-600">
-                      {info.proveIds.map(pid => {
+                  {orderedPackProveIds.length > 0 && (
+                    <div className="mt-1 pl-1.5 border-l-2 border-purple-200 space-y-0.5 text-[11.5px] print:text-[10.5px] font-medium text-slate-600">
+                      {orderedPackProveIds.map((pid, subIdx) => {
                         const pInfo = getProvaInfo(pid);
                         if (!pInfo) return null;
                         return (
-                          <div key={pid} className="flex items-center gap-1 leading-tight">
-                            <span className="text-purple-400">•</span>
-                            <span>
-                              {pInfo.nome}
-                              {!pInfo.accreditataAccredia && (
-                                <sup className="text-slate-700 font-black ml-0.5 text-[8px] leading-none" title="Prova NON accreditata da ACCREDIA">*</sup>
+                          <div key={pid} className="flex items-center justify-between gap-1 leading-tight">
+                            <div className="flex items-center gap-1 min-w-0">
+                              <span className="text-purple-400">•</span>
+                              <span>
+                                {pInfo.nome}
+                                {!pInfo.accreditataAccredia && (
+                                  <sup className="text-slate-700 font-black ml-0.5 text-[9px] leading-none" title="Prova NON accreditata da ACCREDIA">*</sup>
+                                )}
+                              </span>
+                              {pInfo.metodoAnalitico && (
+                                <span className="text-[10.5px] print:text-[9.5px] text-slate-500 font-mono">({pInfo.metodoAnalitico})</span>
                               )}
-                            </span>
-                            {pInfo.metodoAnalitico && (
-                              <span className="text-[8.5px] text-slate-400 font-mono">({pInfo.metodoAnalitico})</span>
+                            </div>
+                            {canReorder && orderedPackProveIds.length > 1 && (
+                              <div className="inline-flex items-center gap-0.5 shrink-0 print:hidden">
+                                <button
+                                  type="button"
+                                  disabled={subIdx === 0}
+                                  onClick={() => handleReorderSavedQuotePackSubProva(item, orderedPackProveIds, subIdx, subIdx - 1)}
+                                  className="p-0.5 rounded text-slate-400 hover:text-purple-800 hover:bg-purple-100 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                                  title="Sposta prova del pacchetto su"
+                                >
+                                  <ChevronUp className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={subIdx === orderedPackProveIds.length - 1}
+                                  onClick={() => handleReorderSavedQuotePackSubProva(item, orderedPackProveIds, subIdx, subIdx + 1)}
+                                  className="p-0.5 rounded text-slate-400 hover:text-purple-800 hover:bg-purple-100 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                                  title="Sposta prova del pacchetto giù"
+                                >
+                                  <ChevronDown className="h-3 w-3" />
+                                </button>
+                              </div>
                             )}
                           </div>
                         );
@@ -1797,12 +2286,12 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     </div>
                   )}
                 </td>
-                <td className="py-2.5 px-3 text-slate-400 italic font-medium text-[10px]">Pacchetto Multi-Analitico</td>
-                <td className="py-2.5 px-3 text-center font-bold text-slate-700">{item.quantita}</td>
+                <td className="py-2.5 px-3 text-slate-500 italic font-medium text-[11.5px] print:text-[10.5px]">Pacchetto Multi-Analitico</td>
+                <td className="py-2.5 px-3 text-center font-bold text-slate-700 text-[13px] print:text-[11.5px]">{item.quantita}</td>
                 {(!isPriceHidden || item.opzionale) ? (
                   <>
-                    <td className="py-2.5 px-3 text-right font-mono text-slate-500">€{item.prezzoApplicato.toFixed(2)}</td>
-                    <td className="py-2.5 px-3 text-right font-mono font-bold text-purple-700">€{(item.quantita * item.prezzoApplicato).toFixed(2)}</td>
+                    <td className="py-2.5 px-3 text-right font-mono text-slate-500 text-[13px] print:text-[11.5px]">€{item.prezzoApplicato.toFixed(2)}</td>
+                    <td className="py-2.5 px-3 text-right font-mono font-bold text-purple-700 text-[13px] print:text-[11.5px]">€{(item.quantita * item.prezzoApplicato).toFixed(2)}</td>
                   </>
                 ) : (
                   <td className="py-2.5 px-3 text-center text-slate-500 font-semibold text-xs"> - </td>
@@ -1811,26 +2300,26 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
               {pkgVat && (
                 <tr className="bg-purple-50/55 border-b border-purple-200/80 print:bg-purple-50/40 avoid-break">
                   <td colSpan={isPriceHidden ? 4 : 5} className="py-1.5 px-3">
-                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[10px]">
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11.5px] print:text-[10.5px]">
                       <span className="font-extrabold uppercase tracking-wider text-purple-900 flex flex-wrap items-center gap-1.5">
                         <span>Riepilogo Pacchetto{info?.nome ? ` — ${info.nome}` : ''}</span>
                         {!item.opzionale && effectivePackDiscount > 0 && (
-                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[8.5px] font-bold">
+                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[9.5px] font-bold">
                             Sconto -{effectivePackDiscount}%
                           </span>
                         )}
                       </span>
                       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-0.5 font-mono">
                         <span className="text-slate-700">
-                          <span className="font-sans text-[9.5px] font-semibold text-slate-600 mr-1">Imponibile Netto:</span>
+                          <span className="font-sans text-[10.5px] font-semibold text-slate-600 mr-1">Imponibile Netto:</span>
                           <strong className="font-bold text-slate-900">{formatEuroIt(pkgVat.imponibileNetto)}</strong>
                         </span>
                         <span className="text-slate-700">
-                          <span className="font-sans text-[9.5px] font-semibold text-slate-600 mr-1">IVA (22%):</span>
+                          <span className="font-sans text-[10.5px] font-semibold text-slate-600 mr-1">IVA (22%):</span>
                           <strong className="font-bold text-slate-800">{formatEuroIt(pkgVat.iva)}</strong>
                         </span>
                         <span className="text-purple-950 bg-purple-100/85 border border-purple-200 px-2 py-0.5 rounded">
-                          <span className="font-sans text-[9.5px] font-extrabold uppercase mr-1">TOTALE CON IVA:</span>
+                          <span className="font-sans text-[10.5px] font-extrabold uppercase mr-1">TOTALE CON IVA:</span>
                           <strong className="font-black">{formatEuroIt(pkgVat.totaleConIva)}</strong>
                         </span>
                       </div>
@@ -1844,24 +2333,24 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
         {grpHasForfait && grpSummary ? (
           <tr className="bg-amber-50/85 border-t border-b-2 border-amber-300 print:bg-amber-50/60 avoid-break">
             <td colSpan={isPriceHidden ? 4 : 5} className="py-2 px-3">
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[10px]">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11.5px] print:text-[10.5px]">
                 <span className="font-black uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
                   <span>Totale a Forfait {gruppo === 'Generale' ? 'Generale / Altre Prove' : gruppo}</span>
-                  <span className="px-1.5 py-0.5 text-[8.5px] font-extrabold bg-amber-100 text-amber-800 border border-amber-300 rounded uppercase">
+                  <span className="px-1.5 py-0.5 text-[9.5px] font-extrabold bg-amber-100 text-amber-800 border border-amber-300 rounded uppercase">
                     A Forfait
                   </span>
                 </span>
                 <div className="flex flex-wrap items-center gap-x-3.5 gap-y-0.5 font-mono">
                   <span className="text-slate-800">
-                    <span className="font-sans text-[9.5px] font-semibold text-amber-900 mr-1">Imponibile Netto:</span>
+                    <span className="font-sans text-[10.5px] font-semibold text-amber-900 mr-1">Imponibile Netto:</span>
                     <strong className="font-black text-slate-950">{formatEuroIt(grpSummary.imponibileNetto)}</strong>
                   </span>
                   <span className="text-slate-700">
-                    <span className="font-sans text-[9.5px] font-semibold text-amber-900 mr-1">IVA (22%):</span>
+                    <span className="font-sans text-[10.5px] font-semibold text-amber-900 mr-1">IVA (22%):</span>
                     <strong className="font-bold text-slate-900">{formatEuroIt(grpSummary.iva)}</strong>
                   </span>
                   <span className="text-amber-950 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded">
-                    <span className="font-sans text-[9.5px] font-extrabold uppercase mr-1">TOTALE CON IVA:</span>
+                    <span className="font-sans text-[10.5px] font-extrabold uppercase mr-1">TOTALE CON IVA:</span>
                     <strong className="font-black">{formatEuroIt(grpSummary.totaleConIva)}</strong>
                   </span>
                 </div>
@@ -1870,16 +2359,16 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
           </tr>
         ) : !isPriceHidden && (
           <tr className="bg-slate-50/80 border-t border-b border-slate-300">
-            <td colSpan={3} className="py-2 px-3 text-right text-slate-600 uppercase tracking-wider text-[10px] font-black">
+            <td colSpan={3} className="py-2 px-3 text-right text-slate-600 uppercase tracking-wider text-[11px] font-black">
               Totale parziale {gruppo === 'Generale' ? 'Generale / Altre Prove' : gruppo}:
             </td>
-            <td colSpan={2} className="py-2 px-3 text-right font-mono text-slate-900 font-black text-[11.5px]">
+            <td colSpan={2} className="py-2 px-3 text-right font-mono text-slate-900 font-black text-[13px] print:text-xs">
               {grpDiscount > 0 ? (
                 <div className="flex flex-col items-end gap-0.5">
-                  <span className="text-[9.5px] text-slate-400 line-through font-normal">€{grpSubtotal.toFixed(2)}</span>
-                  <span className="text-blue-800 text-[11.5px] font-black">
+                  <span className="text-[10.5px] text-slate-400 line-through font-normal">€{grpSubtotal.toFixed(2)}</span>
+                  <span className="text-blue-800 text-[13px] print:text-xs font-black">
                     €{grpSubtotalScontato.toFixed(2)}{' '}
-                    <span className="text-[8.5px] font-bold text-blue-600 bg-blue-50 px-1 py-0.2 rounded border border-blue-100 print:bg-transparent print:border-none print:p-0">
+                    <span className="text-[9.5px] font-bold text-blue-600 bg-blue-50 px-1 py-0.2 rounded border border-blue-100 print:bg-transparent print:border-none print:p-0">
                       -{grpDiscount}%
                     </span>
                   </span>
@@ -1892,10 +2381,10 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
         )}
         {!isPriceHidden && grpSubtotalOpzionale > 0 && (
           <tr className="bg-slate-50/45 text-slate-500 italic border-b border-slate-200">
-            <td colSpan={3} className="py-1.5 px-3 text-right text-slate-400 uppercase tracking-wider text-[9px] font-bold">
+            <td colSpan={3} className="py-1.5 px-3 text-right text-slate-400 uppercase tracking-wider text-[10px] font-bold">
               Totale opzionali {gruppo === 'Generale' ? 'Generale / Altre Prove' : gruppo}:
             </td>
-            <td colSpan={2} className="py-1.5 px-3 text-right font-mono text-slate-600 font-semibold text-[10.5px]">
+            <td colSpan={2} className="py-1.5 px-3 text-right font-mono text-slate-600 font-semibold text-xs">
               €{grpSubtotalOpzionale.toFixed(2)}
             </td>
           </tr>
@@ -1907,14 +2396,14 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
       {multiPackSummary.hasMultiplePackages && (
         <tr className="bg-purple-100/70 border-y-2 border-purple-300 print:bg-purple-50/80 avoid-break">
           <td colSpan={isPriceHidden ? 4 : 5} className="py-2.5 px-3">
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[10.5px]">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs print:text-[11px]">
               <div className="flex flex-col gap-0.5">
                 <span className="font-black uppercase tracking-wider text-purple-950">
                   Totale Pacchetti nel Preventivo ({multiPackSummary.includedPackageCount}{' '}
                   {multiPackSummary.includedPackageCount === 1 ? 'pacchetto incluso' : 'pacchetti inclusi'})
                 </span>
                 {multiPackSummary.optionalPackageCount > 0 && (
-                  <span className="text-[9.5px] font-medium italic text-purple-800">
+                  <span className="text-[10.5px] font-medium italic text-purple-800">
                     + {multiPackSummary.optionalPackageCount}{' '}
                     {multiPackSummary.optionalPackageCount === 1 ? 'pacchetto opzionale escluso' : 'pacchetti opzionali esclusi'}:{' '}
                     Imponibile Netto {formatEuroIt(multiPackSummary.totalOptional.imponibileNetto)} &bull; IVA (22%){' '}
@@ -1925,16 +2414,16 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
               </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono">
                 <span className="text-slate-800">
-                  <span className="font-sans text-[9.5px] font-bold text-purple-900 mr-1">Imponibile Netto:</span>
+                  <span className="font-sans text-[10.5px] font-bold text-purple-900 mr-1">Imponibile Netto:</span>
                   <strong className="font-black text-slate-950">{formatEuroIt(multiPackSummary.totalIncluded.imponibileNetto)}</strong>
                 </span>
                 <span className="text-slate-800">
-                  <span className="font-sans text-[9.5px] font-bold text-purple-900 mr-1">IVA (22%):</span>
+                  <span className="font-sans text-[10.5px] font-bold text-purple-900 mr-1">IVA (22%):</span>
                   <strong className="font-black text-slate-950">{formatEuroIt(multiPackSummary.totalIncluded.iva)}</strong>
                 </span>
                 <span className="text-white bg-purple-900 px-2.5 py-1 rounded-md shadow-2xs print:bg-purple-100 print:text-purple-950 print:border print:border-purple-500">
-                  <span className="font-sans text-[9.5px] font-extrabold uppercase mr-1.5">TOTALE CON IVA:</span>
-                  <strong className="font-black text-[11px]">{formatEuroIt(multiPackSummary.totalIncluded.totaleConIva)}</strong>
+                  <span className="font-sans text-[10.5px] font-extrabold uppercase mr-1.5">TOTALE CON IVA:</span>
+                  <strong className="font-black text-[12.5px]">{formatEuroIt(multiPackSummary.totalIncluded.totaleConIva)}</strong>
                 </span>
               </div>
             </div>
@@ -1944,14 +2433,14 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
       {/* UNICA LEGENDA UNIFICATA A FONDO TABELLA DEL PREVENTIVO */}
       {(hasAnyNonAccreditedInQuote || allExternalLabs.length > 0) && (
         <tr className="bg-slate-50/80 border-t-2 border-slate-200">
-          <td colSpan={isPriceHidden ? 4 : 5} className="py-2 px-3 text-[8.5px] font-semibold text-slate-700">
-            <div className="text-[7.5px] font-extrabold uppercase tracking-wider text-slate-800 font-mono mb-1">
+          <td colSpan={isPriceHidden ? 4 : 5} className="py-2 px-3 text-[10px] print:text-[9.5px] font-semibold text-slate-700">
+            <div className="text-[9px] font-extrabold uppercase tracking-wider text-slate-800 font-mono mb-1">
               Legenda Simboli e Note
             </div>
             <div className="space-y-0.5 leading-snug">
               {hasAnyNonAccreditedInQuote && (
                 <div className="flex items-start gap-1.5">
-                  <sup className="font-black text-slate-900 text-[9px] shrink-0 mt-0.5">*</sup>
+                  <sup className="font-black text-slate-900 text-[10px] shrink-0 mt-0.5">*</sup>
                   <span>
                     Le prove contrassegnate con l&apos;asterisco in apice (<sup>*</sup>) <strong>non sono accreditate</strong> da ACCREDIA.
                   </span>
@@ -1959,7 +2448,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
               )}
               {allExternalLabs.map((lab, labIdx) => (
                 <div key={lab} className="flex items-start gap-1.5">
-                  <sup className="font-black text-purple-700 text-[8.5px] shrink-0 mt-0.5">({labIdx + 1})</sup>
+                  <sup className="font-black text-purple-700 text-[9.5px] shrink-0 mt-0.5">({labIdx + 1})</sup>
                   <span>
                     Prova eseguita in subappalto presso laboratorio esterno: <strong className="font-bold text-slate-900">{lab}</strong>.
                   </span>
@@ -2013,9 +2502,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
     });
     saveAsPackageQuote.pacchettiSelezionati?.forEach(item => {
       const pack = pacchetti.find(p => p.id === item.pacchettoId);
-      if (pack && pack.proveIds) {
-        pack.proveIds.forEach(pid => pIds.add(pid));
-      }
+      const orderedIds = resolveOrderedPackageProveIds(pack?.proveIds, item.proveIdsOrdinati);
+      orderedIds.forEach(pid => pIds.add(pid));
     });
 
     const selectedPids = Array.from(pIds);
@@ -2452,17 +2940,18 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
     const packItem = selectedQuotePacchetti.find(p => p.uniqueId === uniqueId);
     if (!packItem) return;
     const packInfo = getPacchettoInfo(packItem.pacchettoId);
-    if (!packInfo || !packInfo.proveIds || packInfo.proveIds.length === 0) return;
+    const orderedPackProve = resolveOrderedPackageProveIds(packInfo?.proveIds, packItem.proveIdsOrdinati);
+    if (!packInfo || orderedPackProve.length === 0) return;
 
-    const totalListino = packInfo.proveIds.reduce((sum, pid) => sum + (getProvaInfo(pid)?.prezzoListino || 0), 0);
+    const totalListino = orderedPackProve.reduce((sum, pid) => sum + (getProvaInfo(pid)?.prezzoListino || 0), 0);
     const ratio = totalListino > 0 ? packItem.prezzoApplicato / totalListino : 1;
 
     let accumulated = 0;
-    const explodedProve = packInfo.proveIds.map((pid, idx) => {
+    const explodedProve = orderedPackProve.map((pid, idx) => {
       const pInfo = getProvaInfo(pid);
       const baseListino = pInfo?.prezzoListino || 0;
       let unitPrice = Number((baseListino * ratio).toFixed(2));
-      if (idx === packInfo.proveIds.length - 1 && totalListino > 0) {
+      if (idx === orderedPackProve.length - 1 && totalListino > 0) {
         unitPrice = Number(Math.max(0, packItem.prezzoApplicato - accumulated).toFixed(2));
       } else {
         accumulated += unitPrice;
@@ -2528,14 +3017,21 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
       label = 'Studio Tecnico / Professionista';
     }
 
-    setOpzioniValidita(curr => curr.includes(validita) ? curr : [...curr, validita]);
-    setOpzioniModalita(curr => {
-      const next = [...curr];
-      modalita.forEach(m => { if (!next.includes(m)) next.push(m); });
-      return next;
-    });
-    setOpzioniTempoConsegna(curr => curr.includes(consegna) ? curr : [...curr, consegna]);
-    setOpzioniInvioRapporto(curr => curr.includes(invio) ? curr : [...curr, invio]);
+    const nextValiditaOpts = opzioniValidita.includes(validita) ? opzioniValidita : [...opzioniValidita, validita];
+    const nextModalitaOpts = [...opzioniModalita];
+    modalita.forEach(m => { if (!nextModalitaOpts.includes(m)) nextModalitaOpts.push(m); });
+    const nextConsegnaOpts = opzioniTempoConsegna.includes(consegna) ? opzioniTempoConsegna : [...opzioniTempoConsegna, consegna];
+    const nextInvioOpts = opzioniInvioRapporto.includes(invio) ? opzioniInvioRapporto : [...opzioniInvioRapporto, invio];
+
+    setOpzioniValidita(nextValiditaOpts);
+    setOpzioniModalita(nextModalitaOpts);
+    setOpzioniTempoConsegna(nextConsegnaOpts);
+    setOpzioniInvioRapporto(nextInvioOpts);
+
+    persistClauseSettingImmediate('lab_opzioni_validita', JSON.stringify(nextValiditaOpts));
+    persistClauseSettingImmediate('lab_opzioni_modalita', JSON.stringify(nextModalitaOpts));
+    persistClauseSettingImmediate('lab_opzioni_tempo_consegna', JSON.stringify(nextConsegnaOpts));
+    persistClauseSettingImmediate('lab_opzioni_invio_rapporto', JSON.stringify(nextInvioOpts));
 
     setQuoteValidita(validita);
     setQuoteModalita(modalita);
@@ -2547,12 +3043,10 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
       setDefaultQuoteModalita(modalita);
       setDefaultQuoteTempoConsegna(consegna);
       setDefaultQuoteInvioRapporto(invio);
-      try {
-        localStorage.setItem('lab_default_quote_validita', validita);
-        localStorage.setItem('lab_default_quote_modalita_arr', JSON.stringify(modalita));
-        localStorage.setItem('lab_default_quote_tempo_consegna', consegna);
-        localStorage.setItem('lab_default_quote_invio_rapporto', invio);
-      } catch {}
+      persistClauseSettingImmediate('lab_default_quote_validita', validita);
+      persistClauseSettingImmediate('lab_default_quote_modalita_arr', JSON.stringify(modalita));
+      persistClauseSettingImmediate('lab_default_quote_tempo_consegna', consegna);
+      persistClauseSettingImmediate('lab_default_quote_invio_rapporto', invio);
     }
 
     setPresetFeedbackMsg(`Profilo "${label}" applicato!`);
@@ -2692,8 +3186,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
         isPriceHidden ? ' - ' : (item.quantita * item.prezzoApplicato).toFixed(2)
       ]);
       
-      // Sotto-voci: elenca anche le singole prove del pacchetto per trasparenza
-      packInfo?.proveIds.forEach(pId => {
+      // Sotto-voci: elenca anche le singole prove del pacchetto per trasparenza (rispettando l'ordine personalizzato)
+      resolveOrderedPackageProveIds(packInfo?.proveIds, item.proveIdsOrdinati).forEach(pId => {
         const pInfo = getProvaInfo(pId);
         rows.push([
           prev.codice,
@@ -3011,13 +3505,13 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   
                   {/* Blocco Metadati */}
                   <div className="border border-slate-200 p-4 rounded-2xl space-y-1.5 bg-slate-50/20">
-                    <span className="text-[9px] font-black uppercase text-slate-400 tracking-widest block mb-0.5">Dati Preventivo</span>
-                    <div className="flex justify-between items-center text-xs">
+                    <span className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-0.5">Dati Preventivo</span>
+                    <div className="flex justify-between items-center text-[12.5px]">
                       <span className="text-slate-400">Codice Documento:</span>
                       <div className="flex items-center gap-1.5 font-mono font-bold text-slate-900">
                         <span>{prev.codice}</span>
                         {(prev.isRevisione || prev.revisione || /rev\./i.test(prev.codice)) && (
-                          <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-100 text-amber-900 border border-amber-300 uppercase tracking-wider print:border-amber-400">
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300 uppercase tracking-wider print:border-amber-400">
                             REV. {String(prev.revisione || (() => {
                               const m = prev.codice.match(/Rev\.\s*(\d+)/i);
                               return m ? m[1] : '01';
@@ -3027,28 +3521,28 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       </div>
                     </div>
                     {(prev.codiceOrigine || (prev.isRevisione && prev.codice.includes('Rev.'))) && (
-                      <div className="flex justify-between items-center text-[10.5px] text-amber-800 bg-amber-50/90 px-2 py-1 rounded border border-amber-200">
+                      <div className="flex justify-between items-center text-[11.5px] text-amber-800 bg-amber-50/90 px-2 py-1 rounded border border-amber-200">
                         <span className="font-bold">Integrazione/Revisione di:</span>
                         <span className="font-mono font-black">{prev.codiceOrigine || prev.codice.replace(/\s+Rev\.\s*\d+/i, '').trim()}</span>
                       </div>
                     )}
                     {prev.numeroProtocollo && (
-                      <div className="flex justify-between text-xs">
+                      <div className="flex justify-between text-[12.5px]">
                         <span className="text-slate-400">Protocollo:</span>
                         <span className="font-mono font-bold text-indigo-900">
                           N° {prev.numeroProtocollo} {prev.dataProtocollo ? `del ${formatDateItalianFullMonth(prev.dataProtocollo)}` : ''}
                         </span>
                       </div>
                     )}
-                    <div className="flex justify-between text-xs">
+                    <div className="flex justify-between text-[12.5px]">
                       <span className="text-slate-400">Data Emissione:</span>
                       <span className="font-mono text-slate-700 font-semibold">{formatDateItalianFullMonth(prev.dataCreazione)}</span>
                     </div>
-                    <div className="flex justify-between text-xs">
+                    <div className="flex justify-between text-[12.5px]">
                       <span className="text-slate-400">Validità Offerta:</span>
                       <span className="text-slate-700 font-extrabold">{prev.validitaOfferta || '90 Giorni'}</span>
                     </div>
-                    <div className="flex justify-between text-xs">
+                    <div className="flex justify-between text-[12.5px]">
                       <span className="text-slate-400">Data di Scadenza:</span>
                       <span className="font-mono text-slate-700 font-semibold">
                         {(() => {
@@ -3061,9 +3555,9 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                   {/* Intestatario / Cliente */}
                   <div className="border border-slate-200 p-4 rounded-2xl space-y-1.5">
-                    <span className="text-[9px] font-black uppercase text-slate-500 tracking-widest block mb-1">Cliente Spett.le</span>
-                    <h4 className="font-bold text-slate-900 text-sm leading-tight mb-0">{client?.denominazione || 'Cliente non specificato'}</h4>
-                    <p className="text-xs text-slate-500 leading-snug pt-1">
+                    <span className="text-[10px] font-black uppercase text-slate-500 tracking-widest block mb-1">Cliente Spett.le</span>
+                    <h4 className="font-bold text-slate-900 text-[15px] leading-tight mb-0">{client?.denominazione || 'Cliente non specificato'}</h4>
+                    <p className="text-[12.5px] text-slate-500 leading-snug pt-1">
                       {client?.indirizzo && <span>📍 {client.indirizzo}<br /></span>}
                       {client?.partitaIva && <span>P.IVA: <strong className="font-mono">{client.partitaIva}</strong><br /></span>}
                       {client?.email && <span>✉️ {client.email} | 📞 {client.telefono}</span>}
@@ -3074,20 +3568,20 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       if (prev.fatturazioneACaricoClienteFinale && finalCliLabel) {
                         return (
                           <div className="mt-2.5 pt-2 border-t border-slate-200">
-                            <span className="text-[8.5px] font-black uppercase text-indigo-700 tracking-wider block mb-0.5">
+                            <span className="text-[9.5px] font-black uppercase text-indigo-700 tracking-wider block mb-0.5">
                               Condominio / Cliente Finale (Intestatario Fattura &amp; RdP)
                             </span>
-                            <span className="text-[11px] font-bold text-slate-900 leading-tight block">🏢 {finalCliLabel}</span>
+                            <span className="text-xs font-bold text-slate-900 leading-tight block">🏢 {finalCliLabel}</span>
                           </div>
                         );
                       }
                       if (prev.isPreventivoPerContoTerzi || prev.fatturazioneACaricoClienteFinale) {
                         return (
                           <div className="mt-2.5 pt-2 border-t border-slate-200">
-                            <span className="text-[8.5px] font-black uppercase text-indigo-700 tracking-wider block mb-0.5">
+                            <span className="text-[9.5px] font-black uppercase text-indigo-700 tracking-wider block mb-0.5">
                               Modalità Conto Terzi / Condomini Gestiti
                             </span>
-                            <span className="text-[10.5px] font-semibold text-slate-700 leading-tight block">
+                            <span className="text-[11.5px] font-semibold text-slate-700 leading-tight block">
                               🏢 Fatturazione e Rapporto di Prova intestati al Condominio / Cliente Finale all&apos;accettazione del campione
                             </span>
                           </div>
@@ -3096,8 +3590,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       if (prev.destinatarioFinale && prev.destinatarioFinale !== 'Stesso Committente' && prev.destinatarioFinale !== client?.denominazione) {
                         return (
                           <div className="mt-2.5 pt-2 border-t border-slate-200">
-                            <span className="text-[8.5px] font-black uppercase text-slate-400 tracking-wider block mb-0.5">Destinatario Finale RdP</span>
-                            <span className="text-[11px] font-bold text-slate-800 leading-tight block">🏢 {prev.destinatarioFinale}</span>
+                            <span className="text-[9.5px] font-black uppercase text-slate-400 tracking-wider block mb-0.5">Destinatario Finale RdP</span>
+                            <span className="text-xs font-bold text-slate-800 leading-tight block">🏢 {prev.destinatarioFinale}</span>
                           </div>
                         );
                       }
@@ -3107,10 +3601,10 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                 </div>
 
                 {/* INTRODUZIONE / OGGETTO */}
-                <div className="text-xs text-slate-700 leading-relaxed space-y-2 mt-3 mb-2">
-                  <div className="font-semibold text-slate-900 text-xs flex items-baseline gap-2 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
-                    <span className="font-black text-slate-900 uppercase tracking-wide text-[11px] shrink-0">Oggetto:</span>
-                    <span className="font-bold text-slate-800 text-[11.5px]">
+                <div className="text-[12.5px] text-slate-700 leading-relaxed space-y-2 mt-3 mb-2">
+                  <div className="font-semibold text-slate-900 text-[12.5px] flex items-baseline gap-2 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                    <span className="font-black text-slate-900 uppercase tracking-wide text-xs shrink-0">Oggetto:</span>
+                    <span className="font-bold text-slate-800 text-[12.5px]">
                       {prev.oggettoOfferta !== undefined
                         ? (prev.oggettoOfferta === 'In risposta alla Vs. cortese richiesta'
                             ? 'Offerta analitica per esecuzione di prove e servizi di laboratorio'
@@ -3118,7 +3612,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                         : (quoteOggetto || defaultQuoteOggetto || 'Offerta analitica per esecuzione di prove e servizi di laboratorio')}
                     </span>
                   </div>
-                  <div className="text-[11px] text-slate-600 font-medium pt-0.5 whitespace-pre-line">
+                  <div className="text-xs text-slate-600 font-medium pt-0.5 whitespace-pre-line">
                     {prev.premessaOfferta !== undefined
                       ? (prev.premessaOfferta || quotePremessa || defaultQuotePremessa || "Provvediamo a trasmettere la nostra migliore proposta commerciale relativa all'esecuzione delle prove analitiche, merceologiche o pacchetti forfettari qui specificati:")
                       : (quotePremessa || defaultQuotePremessa || "Provvediamo a trasmettere la nostra migliore proposta commerciale relativa all'esecuzione delle prove analitiche, merceologiche o pacchetti forfettari qui specificati:")}
@@ -3127,10 +3621,10 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                 {/* TABELLA DETTAGLIATA ARTICOLI INCLUSI */}
                 <div className="border border-slate-300 rounded-xl overflow-hidden bg-white/50">
-                  <table className="w-full text-left border-collapse text-xs">
+                  <table className="w-full text-left border-collapse text-[12.5px]">
                     <thead>
                       <tr 
-                        className="bg-[#f2e8dc] text-[#4a3525] font-bold text-[10px] uppercase tracking-wider border-b border-[#dfd2c4]"
+                        className="bg-[#f2e8dc] text-[#4a3525] font-bold text-[11px] uppercase tracking-wider border-b border-[#dfd2c4]"
                         style={{ backgroundColor: '#f2e8dc', color: '#4a3525' }}
                       >
                         <th className="py-2.5 px-3">Prova</th>
@@ -3172,23 +3666,23 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   <div className="w-full sm:w-72 bg-slate-50/60 border border-slate-200 p-4 rounded-2xl space-y-2">
                     {standaloneCatSummary.scontoTotaleApplicato > 0 && prev.scontoPercentuale ? (
                       <>
-                        <div className="flex justify-between text-xs text-slate-500">
+                        <div className="flex justify-between text-[12.5px] text-slate-500">
                           <span>Imponibile Lordo:</span>
                           <span className="font-mono">€{(prev.totale + standaloneCatSummary.scontoTotaleApplicato).toFixed(2)}</span>
                         </div>
-                        <div className="flex justify-between text-xs text-rose-600 font-semibold bg-rose-50/80 px-1.5 py-0.5 rounded border border-rose-100">
+                        <div className="flex justify-between text-[12.5px] text-rose-600 font-semibold bg-rose-50/80 px-1.5 py-0.5 rounded border border-rose-100">
                           <span>Sconto ({prev.scontoPercentuale}%):</span>
                           <span className="font-mono">-€{standaloneCatSummary.scontoTotaleApplicato.toFixed(2)}</span>
                         </div>
                       </>
                     ) : null}
-                    <div className="flex justify-between text-xs text-slate-700 font-bold">
+                    <div className="flex justify-between text-[12.5px] text-slate-700 font-bold">
                       <span className="flex items-center gap-1.5 flex-wrap">
                         Imponibile Netto:
                         {prev.isTotaleManualeForfait ? (
-                          <span className="px-1.5 py-0.5 text-[8px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">A Forfait</span>
+                          <span className="px-1.5 py-0.5 text-[9px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">A Forfait</span>
                         ) : standaloneCatSummary.hasAnyGroupForfait ? (
-                          <span className="px-1.5 py-0.5 text-[8px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">
+                          <span className="px-1.5 py-0.5 text-[9px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">
                             {standaloneCatSummary.allIncludedGroupsForfait ? 'A Forfait' : 'Forfait Categorie'}
                           </span>
                         ) : null}
@@ -3196,18 +3690,18 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       <span className="font-mono">€{taxableAmount.toFixed(2)}</span>
                     </div>
                     {optionalTotal > 0 && (
-                      <div className="flex justify-between text-[10px] text-slate-400 font-bold italic border-t border-slate-100 pt-1 mt-1">
+                      <div className="flex justify-between text-[11px] text-slate-400 font-bold italic border-t border-slate-100 pt-1 mt-1">
                         <span>Totale Opzionale (Escluso):</span>
                         <span className="font-mono">+€{optionalTotal.toFixed(2)}</span>
                       </div>
                     )}
-                    <div className="flex justify-between text-xs text-slate-500">
+                    <div className="flex justify-between text-[12.5px] text-slate-500">
                       <span>I.V.A. (22%):</span>
                       <span className="font-mono">€{vatAmount.toFixed(2)}</span>
                     </div>
-                    <div className="border-t border-slate-300 pt-2 flex justify-between text-sm font-black text-slate-900 bg-slate-100/60 -mx-4 -mb-4 p-4 rounded-b-2xl">
+                    <div className="border-t border-slate-300 pt-2 flex justify-between text-[14.5px] font-black text-slate-900 bg-slate-100/60 -mx-4 -mb-4 p-4 rounded-b-2xl">
                       <span>TOTALE CON IVA:</span>
-                      <span className="font-mono text-base">€{totalWithVat.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                      <span className="font-mono text-[17px]">€{totalWithVat.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                     </div>
                   </div>
                 </div>
@@ -3233,20 +3727,20 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                     return (
                       <div className="bg-slate-50/50 p-3.5 rounded-xl border border-slate-200 space-y-2.5">
-                        <strong className="font-black text-slate-900 block uppercase tracking-wider text-[9.5px] pb-1 border-b border-slate-200">
+                        <strong className="font-black text-slate-900 block uppercase tracking-wider text-[10.5px] pb-1 border-b border-slate-200">
                           MODALITÀ, CLAUSOLE E CONDIZIONI GENERALI DI FORNITURA
                         </strong>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 text-[9.5px] text-slate-600 font-semibold leading-relaxed">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 text-[10.5px] text-slate-600 font-semibold leading-relaxed">
                           {/* Colonna 1 */}
                           <div className="space-y-2">
                             {leftColItems.map(item => (
                               <div key={item.key} className="flex items-start gap-2">
-                                <span className={`w-4 h-4 rounded-full ${item.bgClass} flex items-center justify-center font-black text-[8px] shrink-0 mt-0.5`}>
+                                <span className={`w-4 h-4 rounded-full ${item.bgClass} flex items-center justify-center font-black text-[9px] shrink-0 mt-0.5`}>
                                   {item.displayId}
                                 </span>
                                 <div>
-                                  <span className="text-slate-900 font-extrabold uppercase text-[8px] tracking-wider block">{item.label}:</span>
-                                  <div className="text-slate-700 mt-0.5 leading-snug text-justify text-[9px] break-words whitespace-pre-line">{item.text}</div>
+                                  <span className="text-slate-900 font-extrabold uppercase text-[9px] tracking-wider block">{item.label}:</span>
+                                  <div className="text-slate-700 mt-0.5 leading-snug text-justify text-[10px] break-words whitespace-pre-line">{item.text}</div>
                                 </div>
                               </div>
                             ))}
@@ -3256,12 +3750,12 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           <div className="space-y-2">
                             {rightColItems.map(item => (
                               <div key={item.key} className="flex items-start gap-2">
-                                <span className={`w-4 h-4 rounded-full ${item.bgClass} flex items-center justify-center font-black text-[8px] shrink-0 mt-0.5`}>
+                                <span className={`w-4 h-4 rounded-full ${item.bgClass} flex items-center justify-center font-black text-[9px] shrink-0 mt-0.5`}>
                                   {item.displayId}
                                 </span>
                                 <div>
-                                  <span className="text-slate-900 font-extrabold uppercase text-[8px] tracking-wider block">{item.label}:</span>
-                                  <div className="text-slate-700 mt-0.5 leading-snug text-justify text-[9px] break-words whitespace-pre-line">{item.text}</div>
+                                  <span className="text-slate-900 font-extrabold uppercase text-[9px] tracking-wider block">{item.label}:</span>
+                                  <div className="text-slate-700 mt-0.5 leading-snug text-justify text-[10px] break-words whitespace-pre-line">{item.text}</div>
                                 </div>
                               </div>
                             ))}
@@ -3270,21 +3764,21 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       </div>
                     );
                   })()}
-                  <p className="m-0 pt-1.5 text-[8.5px] text-slate-400 border-t border-slate-200/50 mt-1.5 italic text-center font-medium">
+                  <p className="m-0 pt-1.5 text-[9.5px] text-slate-400 border-t border-slate-200/50 mt-1.5 italic text-center font-medium">
                     Per accettazione si prega di restituire copia timbrata e firmata della presente proposta di preventivo.
                   </p>
 
                   {/* Firme per accettazione */}
                   <div className="flex justify-between items-baseline gap-8 text-center pt-3">
                     <div className="flex-1">
-                      <span className="text-[8.5px] font-black uppercase tracking-widest text-slate-500 block mb-8">Per Accettazione (Il Cliente)</span>
+                      <span className="text-[9.5px] font-black uppercase tracking-widest text-slate-500 block mb-8">Per Accettazione (Il Cliente)</span>
                       <div className="border-b border-dashed border-slate-300 w-full inline-block"></div>
-                      <span className="text-[8px] text-slate-400 mt-1 block font-medium">Timbro e Firma Legale</span>
+                      <span className="text-[9px] text-slate-400 mt-1 block font-medium">Timbro e Firma Legale</span>
                     </div>
                     <div className="flex-1">
-                      <span className="text-[8.5px] font-black uppercase tracking-widest text-slate-500 block mb-8">Agenzia per lo Sviluppo</span>
+                      <span className="text-[9.5px] font-black uppercase tracking-widest text-slate-500 block mb-8">Agenzia per lo Sviluppo</span>
                       <div className="border-b border-dashed border-slate-300 w-full inline-block"></div>
-                      <span className="text-[8px] text-emerald-800 font-bold mt-1 block font-semibold">Direzione di Laboratorio</span>
+                      <span className="text-[9px] text-emerald-800 font-bold mt-1 block font-semibold">Direzione di Laboratorio</span>
                     </div>
                   </div>
                 </div>
@@ -3312,7 +3806,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     </div>
 
                     {/* Layout a due colonne per l'informativa sulla privacy */}
-                    <div className="text-[8.5px] text-slate-700 text-justify font-sans leading-relaxed mb-4" style={{ columnCount: 2, columnGap: '20px' }}>
+                    <div className="text-[9.2px] text-slate-700 text-justify font-sans leading-relaxed mb-4" style={{ columnCount: 2, columnGap: '20px' }}>
                       {(prev.privacyText || quotePrivacyText || defaultPrivacyText).split('\n').map((paragraph, idx) => {
                         const trimmed = paragraph.trim();
                         if (!trimmed) return null;
@@ -3364,7 +3858,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     </div>
 
                     {/* Layout a due colonne per condizioni generali con corretta formattazione degli articoli e a capo ordinati */}
-                    <div className="text-[8.5px] text-slate-700 font-sans leading-snug mb-4" style={{ columnCount: 2, columnGap: '20px' }}>
+                    <div className="text-[9.2px] text-slate-700 font-sans leading-snug mb-4" style={{ columnCount: 2, columnGap: '20px' }}>
                       {(prev.contractText || quoteContractText || defaultContractText).split('\n').map((paragraph, idx) => {
                         const trimmed = paragraph.trim();
                         if (!trimmed) return null;
@@ -3375,7 +3869,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           const textPart = trimmed.substring(colonIdx + 1).trim();
                           return (
                             <div key={idx} className="mb-2 break-inside-avoid text-justify">
-                              <span className="font-extrabold text-slate-900 block mb-0.5 text-[8.5px] uppercase tracking-wide">
+                              <span className="font-extrabold text-slate-900 block mb-0.5 text-[9.2px] uppercase tracking-wide">
                                 {titlePart}
                               </span>
                               <p className="m-0 leading-snug text-slate-700">
@@ -3729,7 +4223,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
               onClearSelectedPreventivo?.();
               setActiveTab('preventivi'); 
             }}
-            className={`px-5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+            className={`px-5 py-2 rounded-lg text-[13px] font-bold transition flex items-center gap-2 cursor-pointer ${
               activeTab === 'preventivi'
                 ? 'bg-white text-slate-800 shadow-sm'
                 : 'text-slate-500 hover:text-slate-800'
@@ -3739,7 +4233,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
             <FileText className="h-4 w-4 text-blue-500" />
             Preventivi Emessi
             {showAddQuote && (
-              <span className="inline-flex items-center gap-1 bg-blue-100 text-blue-700 text-[10px] font-extrabold px-1.5 py-0.5 rounded-md border border-blue-200">
+              <span className="inline-flex items-center gap-1 bg-blue-100 text-blue-700 text-[11px] font-extrabold px-1.5 py-0.5 rounded-md border border-blue-200">
                 <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
                 in corso
               </span>
@@ -3750,7 +4244,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
               setExpandedQuoteId(null);
               setActiveTab('pacchetti'); 
             }}
-            className={`px-5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-2 ${
+            className={`px-5 py-2 rounded-lg text-[13px] font-bold transition flex items-center gap-2 ${
               activeTab === 'pacchetti'
                 ? 'bg-white text-slate-800 shadow-sm'
                 : 'text-slate-500 hover:text-slate-800'
@@ -3764,7 +4258,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
               setExpandedQuoteId(null);
               setActiveTab('condizioni'); 
             }}
-            className={`px-5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-2 ${
+            className={`px-5 py-2 rounded-lg text-[13px] font-bold transition flex items-center gap-2 ${
               activeTab === 'condizioni'
                 ? 'bg-white text-slate-800 shadow-sm'
                 : 'text-slate-500 hover:text-slate-800'
@@ -3779,7 +4273,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
           <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
             {showAddQuote ? (
               <div className="flex items-center gap-2">
-                <span className="text-xs text-blue-700 bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 shadow-2xs">
+                <span className="text-[13px] text-blue-700 bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 shadow-2xs">
                   <span className="h-2 w-2 rounded-full bg-blue-500" />
                   Preventivo in lavorazione
                 </span>
@@ -3790,7 +4284,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   setExpandedQuoteId(null);
                   onClearSelectedPreventivo?.();
                 }}
-                className="w-full sm:w-auto bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-lg px-4 py-2 flex items-center justify-center gap-1.5 transition border border-slate-200 shadow-2xs select-none cursor-pointer"
+                className="w-full sm:w-auto bg-slate-100 hover:bg-slate-200 text-slate-800 text-[13px] font-bold rounded-lg px-4 py-2 flex items-center justify-center gap-1.5 transition border border-slate-200 shadow-2xs select-none cursor-pointer"
                 id="btn-back-to-quotes-list-top"
                 title="Torna all'elenco generale dei preventivi emessi"
               >
@@ -3818,7 +4312,15 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
           </div>
         ) : activeTab === 'pacchetti' ? (
           <button
-            onClick={() => setShowAddPackage(true)}
+            onClick={() => {
+              const cats = Array.from(new Set(prove.map((p) => p.categoriaMerceologica).filter(Boolean)));
+              if (cats.length > 0 && !cats.includes(packageCategory)) {
+                setPackageCategory(cats[0]);
+              }
+              setPackProveCategoryFilter('Tutte');
+              setPackProveSearchTerm('');
+              setShowAddPackage(true);
+            }}
             className="w-full sm:w-auto bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold rounded-lg px-4 py-2 flex items-center justify-center gap-1.5 transition shadow select-none"
             id="btn-new-pacchetto"
           >
@@ -4002,10 +4504,10 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                 <div className="bg-slate-50/90 border border-slate-200 rounded-xl p-3.5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/80">
                     <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                      <span className="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
                         🔢 Numerazione Preventivo & Anno di Competenza
                       </span>
-                      <span className="text-[10px] bg-blue-100 text-blue-800 border border-blue-200 px-2 py-0.5 rounded-full font-mono font-bold">
+                      <span className="text-[11px] bg-blue-100 text-blue-800 border border-blue-200 px-2 py-0.5 rounded-full font-mono font-bold">
                         {(() => {
                           const info = getQuoteCounterInfo(quoteAnnoNumerazione, editingPreventivo?.id);
                           return info.maxExisting === 0
@@ -4030,7 +4532,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                 setQuoteCustomCodice(getQuoteCounterInfo(y, editingPreventivo?.id).suggestedCode);
                               }
                             }}
-                            className={`px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold transition cursor-pointer border ${
+                            className={`px-2.5 py-1 rounded-lg text-[11.5px] font-extrabold transition cursor-pointer border ${
                               isSelectedYear
                                 ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                                 : isNextYear
@@ -4049,7 +4551,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                     {/* Selettore Anno Numerazione */}
                     <div className="sm:col-span-3">
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                      <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
                         Anno Numerazione
                       </label>
                       <select
@@ -4063,7 +4565,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                             }
                           }
                         }}
-                        className="w-full px-2.5 py-1.5 text-xs font-bold bg-white border border-slate-300 rounded-lg text-slate-800 focus:border-blue-500 focus:outline-none cursor-pointer"
+                        className="w-full px-2.5 py-1.5 text-[13px] font-bold bg-white border border-slate-300 rounded-lg text-slate-800 focus:border-blue-500 focus:outline-none cursor-pointer"
                       >
                         {anniNumerazionePreventivi.map(y => (
                           <option key={y} value={y}>
@@ -4075,21 +4577,21 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                     {/* Data Emissione Documento */}
                     <div className="sm:col-span-4">
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                      <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
                         Data Emissione Offerta
                       </label>
                       <input
                         type="date"
                         value={quoteDataCreazione}
                         onChange={(e) => setQuoteDataCreazione(e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs font-bold bg-white border border-slate-300 rounded-lg text-slate-800 focus:border-blue-500 focus:outline-none"
+                        className="w-full px-2.5 py-1.5 text-[13px] font-bold bg-white border border-slate-300 rounded-lg text-slate-800 focus:border-blue-500 focus:outline-none"
                       />
                     </div>
 
                     {/* Codice Preventivo (Auto o Manuale) */}
                     <div className="sm:col-span-5">
                       <div className="flex items-center justify-between mb-1">
-                        <label className="block text-[10px] font-bold text-slate-500 uppercase">
+                        <label className="block text-[11px] font-bold text-slate-500 uppercase">
                           Codice Preventivo
                         </label>
                         <button
@@ -4105,7 +4607,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                               }
                             }
                           }}
-                          className="text-[10px] font-bold text-blue-600 hover:text-blue-800 underline cursor-pointer"
+                          className="text-[11px] font-bold text-blue-600 hover:text-blue-800 underline cursor-pointer"
                         >
                           {isQuoteCodiceManual ? '🔄 Ricalcola Automatico' : '✏️ Modifica Manuale'}
                         </button>
@@ -4118,7 +4620,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           setIsQuoteCodiceManual(true);
                           setQuoteCustomCodice(e.target.value);
                         }}
-                        className={`w-full px-2.5 py-1.5 text-xs font-mono font-black rounded-lg border outline-none ${
+                        className={`w-full px-2.5 py-1.5 text-[13px] font-mono font-black rounded-lg border outline-none ${
                           isQuoteCodiceManual
                             ? 'bg-white border-amber-400 text-slate-900 ring-1 ring-amber-300'
                             : 'bg-blue-50/60 border-blue-200 text-blue-900 cursor-default'
@@ -4286,12 +4788,12 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   return (
                     <div className="mt-2.5 p-3 bg-emerald-50/15 border border-emerald-100 rounded-lg flex flex-col gap-1.5 animate-fadeIn">
                       <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded uppercase tracking-wider">
+                        <span className="text-[11px] font-extrabold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded uppercase tracking-wider">
                           Dati Anagrafica Connessi
                         </span>
-                        <span className="text-[10px] text-slate-400 font-medium">ID: {selClient.id}</span>
+                        <span className="text-[11px] text-slate-400 font-medium">ID: {selClient.id}</span>
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-700 pt-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[13px] text-slate-700 pt-1">
                         <div className="flex items-center gap-1.5">
                           <span className="font-semibold text-slate-400">Referente:</span>
                           <span className="text-slate-800 font-extrabold">
@@ -4352,10 +4854,10 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
                         />
                         <div className="leading-snug flex-1">
-                          <span className="font-extrabold text-indigo-950 block text-xs">
+                          <span className="font-extrabold text-indigo-950 block text-[13px]">
                             🏢 Preventivo per conto di Condominio / Cliente (paga e riceve il RdP il Condominio/Cliente)
                           </span>
-                          <span className="text-[10.5px] text-slate-600 block mt-0.5">
+                          <span className="text-[11.5px] text-slate-600 block mt-0.5">
                             {isIntermediaryClientType(quoteHolderClient)
                               ? 'Attivato automaticamente perché l’intestatario del preventivo è un Amministratore / Commercialista / Studio.'
                               : 'Spunta se il preventivo è intestato a un Amministratore di Condominio o Commercialista ma fattura e RdP andranno al Condominio/Cliente.'}
@@ -4367,7 +4869,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                         <div className="space-y-2.5 pt-2 border-t border-indigo-200/80">
                           {/* Selettore unico del Condominio / Cliente Finale (opzionale se vale per più condomini) */}
                           <div className="relative">
-                            <label className="block text-[10.5px] font-extrabold text-indigo-950 uppercase mb-1">
+                            <label className="block text-[11.5px] font-extrabold text-indigo-950 uppercase mb-1">
                               Condominio / Cliente che paga e riceve il RdP (Opzionale — lascia vuoto se vale per più condomini)
                             </label>
                             <div className="relative">
@@ -4386,7 +4888,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                   setIsClienteFinaleDropdownOpen(true);
                                 }}
                                 placeholder="Lascia vuoto per scegliere in Accettazione, oppure cerca un Condominio/Cliente..."
-                                className="w-full pl-3 pr-14 py-1.5 text-xs border border-indigo-300 bg-white rounded-lg font-bold text-slate-800 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-500 outline-none"
+                                className="w-full pl-3 pr-14 py-1.5 text-[13px] border border-indigo-300 bg-white rounded-lg font-bold text-slate-800 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-500 outline-none"
                               />
                               {clienteFinaleSearchText && (
                                 <button
@@ -4512,15 +5014,15 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
               <div className="space-y-2.5">
                 <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-500 uppercase">
+                    <label className="block text-xs font-bold text-slate-500 uppercase">
                       Filtra per Area/Categoria:
                     </label>
-                    <p className="text-[10px] text-slate-400">Scegli la categoria prima di selezionare le prove</p>
+                    <p className="text-[11px] text-slate-400">Scegli la categoria prima di selezionare le prove</p>
                   </div>
                   <select
                     value={quoteCategoryFilter}
                     onChange={(e) => setQuoteCategoryFilter(e.target.value)}
-                    className="text-xs font-bold bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-705 focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer min-w-[200px]"
+                    className="text-[13px] font-bold bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-705 focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer min-w-[200px]"
                   >
                     <option value="Tutte">📂 Tutte le Categorie ({prove.length})</option>
                     {Array.from(new Set(prove.map(p => p.categoriaMerceologica))).map(cat => (
@@ -4530,7 +5032,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                  <span className="block text-[11px] font-black text-slate-500 uppercase tracking-wide">
+                  <span className="block text-xs font-black text-slate-500 uppercase tracking-wide">
                     Matrice / Nome Gruppo (Opzionale):
                   </span>
                   <div className="relative min-w-[240px]">
@@ -4539,14 +5041,14 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       placeholder="es. Acqua di prima pioggia"
                       value={activeGruppoName}
                       onChange={(e) => setActiveGruppoName(e.target.value)}
-                      className="w-full px-2.5 py-1 text-xs bg-white border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 font-bold text-slate-705 placeholder-slate-400"
+                      className="w-full px-2.5 py-1 text-[13px] bg-white border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 font-bold text-slate-705 placeholder-slate-400"
                       title="Digita un nome per raggruppare le prove che aggiungerai da ora in poi (es. per matrice diversa o per scarichi diversi)."
                     />
                   </div>
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                  <span className="block text-[11px] font-black text-slate-500 uppercase tracking-wide">
+                  <span className="block text-xs font-black text-slate-500 uppercase tracking-wide">
                     Cerca Parametri Analitici:
                   </span>
                   <div className="relative min-w-[240px]">
@@ -4558,13 +5060,13 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       placeholder="Cerca per nome, metodo..."
                       value={quoteSearchTerm}
                       onChange={(e) => setQuoteSearchTerm(e.target.value)}
-                      className="w-full pl-7.5 pr-7 py-1 text-xs bg-white border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-500 font-bold text-slate-705 placeholder-slate-400"
+                      className="w-full pl-7.5 pr-7 py-1 text-[13px] bg-white border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-500 font-bold text-slate-705 placeholder-slate-400"
                     />
                     {quoteSearchTerm && (
                       <button
                         type="button"
                         onClick={() => setQuoteSearchTerm('')}
-                        className="absolute inset-y-0 right-0 flex items-center pr-2 text-slate-400 hover:text-slate-700 font-bold cursor-pointer text-[10px]"
+                        className="absolute inset-y-0 right-0 flex items-center pr-2 text-slate-400 hover:text-slate-700 font-bold cursor-pointer text-[11px]"
                       >
                         ✕
                       </button>
@@ -4572,11 +5074,11 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   </div>
                 </div>
 
-                <span className="block text-xs font-bold text-slate-500 uppercase mb-2">
+                <span className="block text-[13px] font-bold text-slate-500 uppercase mb-2">
                   Aggiungi Prove Analitiche Individuali
                 </span>
                 <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-lg p-2 bg-slate-50/50 space-y-1">
-                  {prove
+                  {deduplicateProveForSelection(prove, selectedQuoteProve.map(x => x.provaId))
                     .filter(pr => quoteCategoryFilter === 'Tutte' || pr.categoriaMerceologica === quoteCategoryFilter)
                     .filter(pr => {
                       if (!quoteSearchTerm) return true;
@@ -4591,7 +5093,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       <div
                         key={pr.id}
                         onClick={() => handleAddProvaToQuote(pr.id)}
-                        className={`flex justify-between items-center p-2 rounded hover:bg-white border cursor-pointer transition text-xs ${
+                        className={`flex justify-between items-center p-2 rounded hover:bg-white border cursor-pointer transition text-[13px] ${
                           pr.accreditataAccredia 
                             ? 'border-emerald-100/50 hover:border-emerald-300 bg-emerald-50/15' 
                             : 'border-transparent hover:border-slate-100'
@@ -4601,19 +5103,19 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           <span>
                             {pr.nome}
                             {!pr.accreditataAccredia && (
-                              <sup className="text-slate-700 font-black ml-0.5 text-[8.5px]" title="Prova NON accreditata da ACCREDIA">*</sup>
+                              <sup className="text-slate-700 font-black ml-0.5 text-[9.5px]" title="Prova NON accreditata da ACCREDIA">*</sup>
                             )}
                           </span>
                           {pr.accreditataAccredia && (
-                            <span className="px-1.5 py-0.2 bg-emerald-100/70 border border-emerald-300 text-emerald-800 rounded font-black text-[8px] uppercase tracking-wider" title="Metodo Accreditato ACCREDIA">
+                            <span className="px-1.5 py-0.2 bg-emerald-100/70 border border-emerald-300 text-emerald-800 rounded font-black text-[9px] uppercase tracking-wider" title="Metodo Accreditato ACCREDIA">
                               🛡️ Accredia
                             </span>
                           )}
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="text-slate-400 font-mono text-[10px]">({pr.categoriaMerceologica})</span>
+                          <span className="text-slate-400 font-mono text-[11.5px]">({pr.categoriaMerceologica})</span>
                           <span className="text-emerald-700 font-bold">€{pr.prezzoListino.toFixed(2)}</span>
-                          <span className="text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded text-[9px] font-bold">+ Aggiungi</span>
+                          <span className="text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded text-[10.5px] font-bold">+ Aggiungi</span>
                         </div>
                       </div>
                     ))}
@@ -4628,7 +5130,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                         pr.categoriaMerceologica.toLowerCase().includes(term)
                       );
                     }).length === 0 && (
-                    <div className="text-center py-8 text-slate-400 text-xs font-semibold">
+                    <div className="text-center py-8 text-slate-400 text-[13px] font-semibold">
                       ❌ Nessuna prova analitica corrispondente ai filtri o alle parole cercate.
                     </div>
                   )}
@@ -4638,7 +5140,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
               {/* Selettori rapidi pacchetti */}
               {pacchetti.length > 0 && (
                 <div>
-                  <span className="block text-xs font-bold text-slate-500 uppercase mb-2">
+                  <span className="block text-[13px] font-bold text-slate-500 uppercase mb-2">
                     Oppure Seleziona un Pacchetto Preformato (Scontato)
                   </span>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
@@ -4646,15 +5148,15 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       <div
                         key={pa.id}
                         onClick={() => handleAddPacchettoToQuote(pa.id)}
-                        className="bg-purple-50/40 hover:bg-purple-50/90 border border-purple-100 rounded-lg p-3 cursor-pointer transition text-xs flex justify-between items-center"
+                        className="bg-purple-50/40 hover:bg-purple-50/90 border border-purple-100 rounded-lg p-3 cursor-pointer transition text-[13px] flex justify-between items-center"
                       >
                         <div>
                           <div className="font-bold text-purple-950">{pa.nome}</div>
-                          <div className="text-[10px] text-purple-600 mt-1">{pa.proveIds.length} prove incluse</div>
+                          <div className="text-[11.5px] text-purple-600 mt-1">{pa.proveIds.length} prove incluse</div>
                         </div>
                         <div className="text-right">
                           <div className="font-extrabold text-purple-800">€{pa.prezzoScontato.toFixed(2)}</div>
-                          <span className="text-[9px] bg-purple-100 text-purple-700 px-1 rounded font-bold">Aggiungi</span>
+                          <span className="text-[10.5px] bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded font-bold">Aggiungi</span>
                         </div>
                       </div>
                     ))}
@@ -4665,7 +5167,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
               {/* NOTE DEL PREVENTIVO E NOTA QUALITÀ */}
               <div className="space-y-3 bg-slate-50/80 p-3.5 rounded-xl border border-slate-200">
                 <div className="flex justify-between items-center">
-                  <label className="block text-xs font-bold text-slate-700 uppercase">
+                  <label className="block text-[13px] font-bold text-slate-700 uppercase">
                     📝 Note Specifiche dell&apos;Offerta (Opzionali)
                   </label>
                   {presetNotesTemplates.length > 0 && (
@@ -4677,7 +5179,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                         }
                       }}
                       defaultValue=""
-                      className="text-[10px] bg-white border border-slate-200 rounded px-2 py-0.5 text-slate-600 font-bold cursor-pointer"
+                      className="text-[11.5px] bg-white border border-slate-200 rounded px-2 py-0.5 text-slate-600 font-bold cursor-pointer"
                     >
                       <option value="" disabled>+ Inserisci Nota Predefinita</option>
                       {presetNotesTemplates.map((tpl, tIdx) => (
@@ -4691,11 +5193,11 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   placeholder="Inserisci eventuali note o istruzioni speciali per il cliente o per il laboratorio..."
                   value={quoteNotes}
                   onChange={(e) => setQuoteNotes(e.target.value)}
-                  className="w-full px-3 py-2 text-xs border border-slate-300 bg-white rounded-lg focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                  className="w-full px-3 py-2 text-[13px] border border-slate-300 bg-white rounded-lg focus:ring-1 focus:ring-blue-500 focus:outline-none"
                 />
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                  <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
                     Nota di Qualità Personalizzata (ACCREDIA / Metodi):
                   </label>
                   <input
@@ -4703,7 +5205,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     placeholder="es. Le prove contrassegnate non sono accreditate ACCREDIA."
                     value={quoteQualityNote}
                     onChange={(e) => setQuoteQualityNote(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs border border-slate-300 bg-white rounded-lg focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                    className="w-full px-3 py-1.5 text-[13px] border border-slate-300 bg-white rounded-lg focus:ring-1 focus:ring-emerald-500 focus:outline-none"
                   />
                 </div>
               </div>
@@ -4794,36 +5296,108 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                         <span>✍️</span> 1. Intestazione & Validità Proposta
                       </span>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Oggetto dell&apos;Offerta</label>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="block text-[10px] font-bold text-slate-500 uppercase">Oggetto dell&apos;Offerta</label>
+                            {quoteOggetto.trim() && !opzioniOggetto.includes(quoteOggetto.trim()) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextList = [...opzioniOggetto, quoteOggetto.trim()];
+                                  setOpzioniOggetto(nextList);
+                                  persistClauseSettingImmediate('lab_opzioni_oggetto', JSON.stringify(nextList));
+                                }}
+                                className="text-[9.5px] font-extrabold text-emerald-700 hover:text-emerald-900 hover:underline cursor-pointer"
+                                title="Salva questo oggetto nell'Archivio Modelli per riutilizzarlo"
+                              >
+                                💾 Salva in archivio
+                              </button>
+                            )}
+                          </div>
+                          <select
+                            value={opzioniOggetto.includes(quoteOggetto) ? quoteOggetto : '__CUSTOM__'}
+                            onChange={(e) => {
+                              if (e.target.value !== '__CUSTOM__') {
+                                setQuoteOggetto(e.target.value);
+                              }
+                            }}
+                            className="w-full px-2.5 py-1.5 text-xs border border-slate-300 bg-white rounded-lg font-medium text-slate-700 focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+                          >
+                            <option value="">— Ometti oggetto dalla stampa —</option>
+                            {opzioniOggetto.map((opt, i) => (
+                              <option key={i} value={opt}>{opt}</option>
+                            ))}
+                            {quoteOggetto && !opzioniOggetto.includes(quoteOggetto) && (
+                              <option value="__CUSTOM__">✏️ Testo personalizzato (vedi sotto)</option>
+                            )}
+                          </select>
                           <input
                             type="text"
                             value={quoteOggetto}
                             onChange={(e) => setQuoteOggetto(e.target.value)}
                             className="w-full px-2.5 py-1.5 text-xs border border-slate-300 bg-white rounded-lg font-bold text-slate-800 focus:ring-1 focus:ring-emerald-500"
-                            placeholder="Oggetto dell'offerta..."
+                            placeholder="Oppure personalizza il testo dell'oggetto..."
                           />
                         </div>
-                        <div>
-                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Validità Offerta</label>
+                        <div className="space-y-1.5">
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase">Validità Offerta</label>
                           <select
                             value={quoteValidita}
                             onChange={(e) => setQuoteValidita(e.target.value)}
                             className="w-full px-2.5 py-1.5 text-xs border border-slate-300 bg-white rounded-lg font-bold text-slate-800 focus:ring-1 focus:ring-emerald-500 cursor-pointer"
                           >
+                            <option value="">— Ometti validità dalla stampa —</option>
                             {opzioniValidita.map((opt, i) => (
                               <option key={i} value={opt}>{opt}</option>
                             ))}
+                            {quoteValidita && !opzioniValidita.includes(quoteValidita) && (
+                              <option value={quoteValidita}>{quoteValidita}</option>
+                            )}
                           </select>
                         </div>
-                        <div className="md:col-span-2">
-                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Formula Introduttiva / Premessa</label>
+                        <div className="md:col-span-2 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="block text-[10px] font-bold text-slate-500 uppercase">Formula Introduttiva / Premessa</label>
+                            {quotePremessa.trim() && !opzioniPremessa.includes(quotePremessa.trim()) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextList = [...opzioniPremessa, quotePremessa.trim()];
+                                  setOpzioniPremessa(nextList);
+                                  persistClauseSettingImmediate('lab_opzioni_premessa', JSON.stringify(nextList));
+                                }}
+                                className="text-[9.5px] font-extrabold text-emerald-700 hover:text-emerald-900 hover:underline cursor-pointer"
+                                title="Salva questa formula introduttiva nell'Archivio Modelli per riutilizzarla"
+                              >
+                                💾 Salva in archivio
+                              </button>
+                            )}
+                          </div>
+                          <select
+                            value={opzioniPremessa.includes(quotePremessa) ? quotePremessa : '__CUSTOM__'}
+                            onChange={(e) => {
+                              if (e.target.value !== '__CUSTOM__') {
+                                setQuotePremessa(e.target.value);
+                              }
+                            }}
+                            className="w-full px-2.5 py-1.5 text-xs border border-slate-300 bg-white rounded-lg font-medium text-slate-700 focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+                          >
+                            <option value="">— Ometti premessa dalla stampa —</option>
+                            {opzioniPremessa.map((opt, i) => (
+                              <option key={i} value={opt}>
+                                {opt.length > 110 ? `${opt.slice(0, 110)}...` : opt}
+                              </option>
+                            ))}
+                            {quotePremessa && !opzioniPremessa.includes(quotePremessa) && (
+                              <option value="__CUSTOM__">✏️ Testo personalizzato (vedi sotto)</option>
+                            )}
+                          </select>
                           <textarea
                             rows={2}
                             value={quotePremessa}
                             onChange={(e) => setQuotePremessa(e.target.value)}
                             className="w-full px-2.5 py-1.5 text-xs border border-slate-300 bg-white rounded-lg text-slate-700 focus:ring-1 focus:ring-emerald-500"
-                            placeholder="Premessa offerta..."
+                            placeholder="Oppure personalizza la premessa offerta..."
                           />
                         </div>
                       </div>
@@ -4842,9 +5416,13 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                             onChange={(e) => setQuoteCampionamento(e.target.value)}
                             className="w-full px-2.5 py-1.5 text-xs border border-slate-300 bg-white rounded-lg font-medium text-slate-800 focus:ring-1 focus:ring-emerald-500 cursor-pointer"
                           >
+                            <option value="">— Ometti dalla stampa —</option>
                             {opzioniCampionamento.map((opt, i) => (
                               <option key={i} value={opt}>{opt}</option>
                             ))}
+                            {quoteCampionamento && !opzioniCampionamento.includes(quoteCampionamento) && (
+                              <option value={quoteCampionamento}>{quoteCampionamento}</option>
+                            )}
                           </select>
                         </div>
                         <div>
@@ -4854,9 +5432,13 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                             onChange={(e) => setQuoteQuantitaCampione(e.target.value)}
                             className="w-full px-2.5 py-1.5 text-xs border border-slate-300 bg-white rounded-lg font-medium text-slate-800 focus:ring-1 focus:ring-emerald-500 cursor-pointer"
                           >
+                            <option value="">— Ometti dalla stampa —</option>
                             {opzioniQuantitaCampione.map((opt, i) => (
                               <option key={i} value={opt}>{opt}</option>
                             ))}
+                            {quoteQuantitaCampione && !opzioniQuantitaCampione.includes(quoteQuantitaCampione) && (
+                              <option value={quoteQuantitaCampione}>{quoteQuantitaCampione}</option>
+                            )}
                           </select>
                         </div>
                         <div>
@@ -4866,9 +5448,13 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                             onChange={(e) => setQuoteMaterialiCampionamento(e.target.value)}
                             className="w-full px-2.5 py-1.5 text-xs border border-slate-300 bg-white rounded-lg font-medium text-slate-800 focus:ring-1 focus:ring-emerald-500 cursor-pointer"
                           >
+                            <option value="">— Ometti dalla stampa —</option>
                             {opzioniMaterialiCampionamento.map((opt, i) => (
                               <option key={i} value={opt}>{opt}</option>
                             ))}
+                            {quoteMaterialiCampionamento && !opzioniMaterialiCampionamento.includes(quoteMaterialiCampionamento) && (
+                              <option value={quoteMaterialiCampionamento}>{quoteMaterialiCampionamento}</option>
+                            )}
                           </select>
                         </div>
                       </div>
@@ -4887,9 +5473,13 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                             onChange={(e) => setQuoteTempoConsegna(e.target.value)}
                             className="w-full px-2.5 py-1.5 text-xs border border-slate-300 bg-white rounded-lg font-medium text-slate-800 focus:ring-1 focus:ring-emerald-500 cursor-pointer"
                           >
+                            <option value="">— Ometti dalla stampa —</option>
                             {opzioniTempoConsegna.map((opt, i) => (
                               <option key={i} value={opt}>{opt}</option>
                             ))}
+                            {quoteTempoConsegna && !opzioniTempoConsegna.includes(quoteTempoConsegna) && (
+                              <option value={quoteTempoConsegna}>{quoteTempoConsegna}</option>
+                            )}
                           </select>
                         </div>
                         <div>
@@ -4899,9 +5489,13 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                             onChange={(e) => setQuoteInvioRapporto(e.target.value)}
                             className="w-full px-2.5 py-1.5 text-xs border border-slate-300 bg-white rounded-lg font-medium text-slate-800 focus:ring-1 focus:ring-emerald-500 cursor-pointer"
                           >
+                            <option value="">— Ometti dalla stampa —</option>
                             {opzioniInvioRapporto.map((opt, i) => (
                               <option key={i} value={opt}>{opt}</option>
                             ))}
+                            {quoteInvioRapporto && !opzioniInvioRapporto.includes(quoteInvioRapporto) && (
+                              <option value={quoteInvioRapporto}>{quoteInvioRapporto}</option>
+                            )}
                           </select>
                         </div>
                         <div>
@@ -4911,9 +5505,13 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                             onChange={(e) => setQuoteProvaSubappaltata(e.target.value)}
                             className="w-full px-2.5 py-1.5 text-xs border border-slate-300 bg-white rounded-lg font-medium text-slate-800 focus:ring-1 focus:ring-emerald-500 cursor-pointer"
                           >
+                            <option value="">— Ometti dalla stampa —</option>
                             {opzioniProvaSubappaltata.map((opt, i) => (
                               <option key={i} value={opt}>{opt}</option>
                             ))}
+                            {quoteProvaSubappaltata && !opzioniProvaSubappaltata.includes(quoteProvaSubappaltata) && (
+                              <option value={quoteProvaSubappaltata}>{quoteProvaSubappaltata}</option>
+                            )}
                           </select>
                         </div>
                         <div>
@@ -4923,9 +5521,13 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                             onChange={(e) => setQuoteNoteAccettazione(e.target.value)}
                             className="w-full px-2.5 py-1.5 text-xs border border-slate-300 bg-white rounded-lg font-medium text-slate-800 focus:ring-1 focus:ring-emerald-500 cursor-pointer"
                           >
+                            <option value="">— Ometti dalla stampa —</option>
                             {opzioniNoteAccettazione.map((opt, i) => (
                               <option key={i} value={opt}>{opt}</option>
                             ))}
+                            {quoteNoteAccettazione && !opzioniNoteAccettazione.includes(quoteNoteAccettazione) && (
+                              <option value={quoteNoteAccettazione}>{quoteNoteAccettazione}</option>
+                            )}
                           </select>
                         </div>
                       </div>
@@ -4933,16 +5535,16 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                     {/* 4. Pagamento, Note Accredia & Allegati */}
                     <div className="p-3 bg-slate-50 rounded-lg border border-slate-200/80 space-y-2.5">
-                      <span className="font-extrabold text-[11px] text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
+                      <span className="font-extrabold text-xs text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
                         <span>💳</span> 4. Condizioni di Pagamento & Note di Qualità
                       </span>
                       <div className="space-y-2">
-                        <label className="block text-[10px] font-bold text-slate-500 uppercase">Condizioni di Pagamento Selezionate:</label>
+                        <label className="block text-[11px] font-bold text-slate-500 uppercase">Condizioni di Pagamento Selezionate:</label>
                         <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
                           {opzioniModalita.map((m, idx) => {
                             const isChecked = quoteModalita.includes(m);
                             return (
-                              <label key={idx} className="flex items-center gap-2 p-1.5 bg-white border border-slate-200 rounded text-[11px] cursor-pointer hover:bg-slate-100/50">
+                              <label key={idx} className="flex items-center gap-2 p-1.5 bg-white border border-slate-200 rounded text-xs cursor-pointer hover:bg-slate-100/50">
                                 <input
                                   type="checkbox"
                                   checked={isChecked}
@@ -4964,33 +5566,53 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
                         <div>
-                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Qualità e Note ACCREDIA</label>
-                          <select
-                            value={quoteNoteQualitaAccredia}
-                            onChange={(e) => setQuoteNoteQualitaAccredia(e.target.value)}
-                            className="w-full px-2.5 py-1.5 text-xs border border-slate-300 bg-white rounded-lg font-medium text-slate-800 focus:ring-1 focus:ring-emerald-500 cursor-pointer"
-                          >
-                            {opzioniNoteQualitaAccredia.map((opt, i) => (
-                              <option key={i} value={opt}>{opt}</option>
-                            ))}
-                          </select>
+                          <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Qualità e Note ACCREDIA (Selezione Multipla)</label>
+                          <div className="space-y-1 max-h-32 overflow-y-auto pr-1">
+                            {opzioniNoteQualitaAccredia.map((opt, i) => {
+                              const currentNotes = quoteNoteQualitaAccredia
+                                ? quoteNoteQualitaAccredia.split('\n').map((s) => s.trim()).filter(Boolean)
+                                : [];
+                              const isChecked = currentNotes.includes(opt.trim());
+                              return (
+                                <label key={i} className="flex items-start gap-2 p-1.5 bg-white border border-slate-200 rounded text-xs cursor-pointer hover:bg-slate-100/50">
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={(e) => {
+                                      const trimmedOpt = opt.trim();
+                                      const nextNotes = e.target.checked
+                                        ? [...currentNotes, trimmedOpt]
+                                        : currentNotes.filter((n) => n !== trimmedOpt);
+                                      setQuoteNoteQualitaAccredia(nextNotes.join('\n'));
+                                    }}
+                                    className="h-3.5 w-3.5 mt-0.5 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500 shrink-0"
+                                  />
+                                  <span className={isChecked ? 'font-bold text-slate-900' : 'text-slate-600'}>{opt}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
                         </div>
                         <div>
-                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Altre Clausole e Note</label>
+                          <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Altre Clausole e Note</label>
                           <select
                             value={quoteAltro}
                             onChange={(e) => setQuoteAltro(e.target.value)}
-                            className="w-full px-2.5 py-1.5 text-xs border border-slate-300 bg-white rounded-lg font-medium text-slate-800 focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+                            className="w-full px-2.5 py-1.5 text-[13px] border border-slate-300 bg-white rounded-lg font-medium text-slate-800 focus:ring-1 focus:ring-emerald-500 cursor-pointer"
                           >
+                            <option value="">— Ometti dalla stampa —</option>
                             {opzioniAltro.map((opt, i) => (
                               <option key={i} value={opt}>{opt}</option>
                             ))}
+                            {quoteAltro && !opzioniAltro.includes(quoteAltro) && (
+                              <option value={quoteAltro}>{quoteAltro}</option>
+                            )}
                           </select>
                         </div>
                       </div>
 
                       {/* Inclusione Privacy e Allegato Contratto */}
-                      <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-slate-200 text-xs">
+                      <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-slate-200 text-[13px]">
                         <label className="flex items-center gap-1.5 cursor-pointer font-bold text-slate-700">
                           <input
                             type="checkbox"
@@ -5021,27 +5643,85 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
             <div className="lg:col-span-5 lg:relative min-h-[520px]">
               <div className="lg:absolute lg:inset-0 bg-slate-50 p-4 rounded-xl border border-slate-200 flex flex-col justify-between">
                 <div className="flex-1 flex flex-col min-h-0">
-                  <h5 className="font-bold text-sm text-slate-800 mb-3 flex items-center gap-1.5 border-b border-slate-200 pb-2 shrink-0">
+                  <h5 className="font-bold text-[15px] text-slate-800 mb-3 flex items-center gap-1.5 border-b border-slate-200 pb-2 shrink-0">
                     <Calculator className="h-4 w-4 text-blue-500" />
                     Riepilogo Costi Calcolati
                   </h5>
 
                   {/* Lista carrello prove e pacchetti raggruppati per Categoria Merceologica / Matrice */}
                   {selectedQuoteProve.length === 0 && selectedQuotePacchetti.length === 0 ? (
-                    <div className="text-center py-16 text-slate-400 text-xs flex-1 flex items-center justify-center">
+                    <div className="text-center py-16 text-slate-400 text-[13px] flex-1 flex items-center justify-center">
                       Nessun servizio selezionato. Fai click sulle prove o sui pacchetti a sinistra per popolare il preventivo.
                     </div>
                   ) : (() => {
                     const cartGroups = getCartCategoryGroups();
+                    const nonGeneraleGroupKeys = cartGroups.filter((g) => g.key !== 'Generale').map((g) => g.key);
                     const cartCatTotals = getCartCategoryTotalsSummary();
                     const hasMultipleCartPacks = selectedQuotePacchetti.length >= 2;
                     const cartPackDiscount = isTotaleManualeForfait ? 0 : (quoteDiscount || 0);
+
+                    const handleMoveCartProva = (grpKey: string, fromIdx: number, toIdx: number) => {
+                      setSelectedQuoteProve((prev) =>
+                        reorderSubsetInArray(
+                          prev,
+                          (p) => resolveQuoteItemCategory(p.gruppo, getProvaInfo(p.provaId)?.categoriaMerceologica) === grpKey,
+                          fromIdx,
+                          toIdx
+                        )
+                      );
+                    };
+
+                    const handleMoveCartPacchetto = (grpKey: string, fromIdx: number, toIdx: number) => {
+                      setSelectedQuotePacchetti((prev) =>
+                        reorderSubsetInArray(
+                          prev,
+                          (pk) => resolveQuoteItemCategory(pk.gruppo, getPacchettoInfo(pk.pacchettoId)?.categoriaMerceologica) === grpKey,
+                          fromIdx,
+                          toIdx
+                        )
+                      );
+                    };
+
+                    const handleMoveCartPackSubProva = (
+                      uniqueId: string,
+                      orderedIds: string[],
+                      fromIdx: number,
+                      toIdx: number
+                    ) => {
+                      const nextIds = moveArrayItem(orderedIds, fromIdx, toIdx);
+                      setSelectedQuotePacchetti((prev) =>
+                        prev.map((pk) => (pk.uniqueId === uniqueId ? { ...pk, proveIdsOrdinati: nextIds } : pk))
+                      );
+                    };
+
+                    const handleMoveCartCategory = (grpKey: string, direction: -1 | 1) => {
+                      const idx = nonGeneraleGroupKeys.indexOf(grpKey);
+                      const targetIdx = idx + direction;
+                      if (idx < 0 || targetIdx < 0 || targetIdx >= nonGeneraleGroupKeys.length) return;
+                      const nextKeys = moveArrayItem(nonGeneraleGroupKeys, idx, targetIdx);
+                      setSelectedQuoteProve((prev) =>
+                        reorderCategoryGroupsInArray(
+                          prev,
+                          (p) => getProvaInfo(p.provaId)?.categoriaMerceologica,
+                          nextKeys
+                        )
+                      );
+                      setSelectedQuotePacchetti((prev) =>
+                        reorderCategoryGroupsInArray(
+                          prev,
+                          (pk) => getPacchettoInfo(pk.pacchettoId)?.categoriaMerceologica,
+                          nextKeys
+                        )
+                      );
+                    };
 
                     return (
                     <div className="space-y-3.5 flex-1 max-h-[65vh] lg:max-h-none overflow-y-auto pr-1">
                     {cartGroups.map((catGroup) => {
                       const grpKey = catGroup.key;
                       const grpDisplayName = grpKey === 'Generale' ? 'Generale / Altre Prove' : grpKey;
+                      const nonGenIdx = nonGeneraleGroupKeys.indexOf(grpKey);
+                      const canReorderCategory = nonGeneraleGroupKeys.length > 1 && nonGenIdx !== -1;
                       const grpState = forfaitPerGruppo[grpKey];
                       const isGrpForfaitEnabled = !isTotaleManualeForfait && Boolean(grpState?.enabled);
                       const grpSummary = cartCatTotals.perGroup[grpKey];
@@ -5062,19 +5742,41 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                             isGrpForfaitEnabled ? 'bg-amber-100/60 border-amber-200' : 'bg-slate-100/90 border-slate-200'
                           }`}>
                             <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
-                              <span className="text-[11px] font-black text-slate-800 uppercase tracking-wide truncate">
+                              {canReorderCategory && (
+                                <div className="inline-flex items-center gap-0.5 bg-white/80 border border-slate-200 rounded px-0.5 py-0.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={nonGenIdx === 0}
+                                    onClick={() => handleMoveCartCategory(grpKey, -1)}
+                                    className="p-0.5 text-slate-500 hover:text-blue-700 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                                    title="Sposta categoria su"
+                                  >
+                                    <ChevronUp className="h-3 w-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={nonGenIdx === nonGeneraleGroupKeys.length - 1}
+                                    onClick={() => handleMoveCartCategory(grpKey, 1)}
+                                    className="p-0.5 text-slate-500 hover:text-blue-700 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                                    title="Sposta categoria giù"
+                                  >
+                                    <ChevronDown className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              )}
+                              <span className="text-xs font-black text-slate-800 uppercase tracking-wide truncate">
                                 🔬 {grpDisplayName}
                               </span>
-                              <span className="px-1.5 py-0.5 rounded-full bg-white/90 border border-slate-200 text-[9.5px] font-bold text-slate-600 shrink-0">
+                              <span className="px-1.5 py-0.5 rounded-full bg-white/90 border border-slate-200 text-[11px] font-bold text-slate-600 shrink-0">
                                 {grpItemsLabel}
                               </span>
                               {isGrpForfaitEnabled && (
-                                <span className="px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-900 border border-amber-300 text-[8.5px] font-black uppercase tracking-wider shrink-0">
+                                <span className="px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-900 border border-amber-300 text-[9.5px] font-black uppercase tracking-wider shrink-0">
                                   A Forfait
                                 </span>
                               )}
                             </div>
-                            <span className={`font-mono font-black text-xs shrink-0 ${
+                            <span className={`font-mono font-black text-[13.5px] shrink-0 ${
                               isGrpForfaitEnabled ? 'text-amber-900' : 'text-slate-700'
                             }`}>
                               {formatEuroIt(grpSummary?.imponibileNetto || 0)}
@@ -5084,42 +5786,101 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           {/* Prove e Pacchetti appartenenti a questa Categoria / Matrice */}
                           <div className="p-2.5 space-y-2.5">
                     {/* Prove nella categoria */}
-                    {catGroup.prove.map(item => {
+                    {catGroup.prove.map((item, provaIdx) => {
                       const info = getProvaInfo(item.provaId);
+                      const isDraggingThis =
+                        dragCartItem?.kind === 'prova' &&
+                        dragCartItem.grpKey === grpKey &&
+                        dragCartItem.index === provaIdx;
                       return (
-                        <div key={item.uniqueId} className={`p-2.5 rounded-lg border shadow-sm text-xs space-y-2 ${
-                          info?.accreditataAccredia 
-                            ? 'bg-emerald-50/15 border-emerald-200 shadow-emerald-50/10' 
-                            : 'bg-white border-slate-200'
-                        }`}>
+                        <div
+                          key={item.uniqueId}
+                          draggable={catGroup.prove.length > 1}
+                          onDragStart={() => setDragCartItem({ kind: 'prova', grpKey, index: provaIdx })}
+                          onDragOver={(e) => {
+                            if (dragCartItem?.kind === 'prova' && dragCartItem.grpKey === grpKey) {
+                              e.preventDefault();
+                            }
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            if (dragCartItem?.kind === 'prova' && dragCartItem.grpKey === grpKey) {
+                              handleMoveCartProva(grpKey, dragCartItem.index, provaIdx);
+                            }
+                            setDragCartItem(null);
+                          }}
+                          onDragEnd={() => setDragCartItem(null)}
+                          className={`p-2.5 rounded-lg border shadow-sm text-[13px] space-y-2 transition ${
+                            isDraggingThis ? 'opacity-60 ring-2 ring-blue-400' : ''
+                          } ${
+                            info?.accreditataAccredia 
+                              ? 'bg-emerald-50/15 border-emerald-200 shadow-emerald-50/10' 
+                              : 'bg-white border-slate-200'
+                          }`}
+                        >
                           <div className="flex justify-between items-start gap-2 font-bold text-slate-700">
                             <div className="min-w-0 flex-1 space-y-0.5">
                               <div className="flex flex-wrap items-center gap-1.5">
+                                {catGroup.prove.length > 1 && (
+                                  <span
+                                    className="inline-flex items-center gap-0.5 text-[10.5px] font-mono font-extrabold text-slate-500 bg-slate-100 border border-slate-200 px-1 py-0.5 rounded cursor-grab active:cursor-grabbing shrink-0"
+                                    title="Trascina per riordinare o usa le frecce ▲/▼"
+                                  >
+                                    <GripVertical className="h-3 w-3 text-slate-400" />
+                                    #{provaIdx + 1}
+                                  </span>
+                                )}
                                 <span className="leading-snug">
                                   {info?.nome || 'Prova'}
                                   {info && !info.accreditataAccredia && (
-                                    <sup className="text-slate-700 font-black ml-0.5 text-[8.5px]" title="Prova NON accreditata da ACCREDIA">*</sup>
+                                    <sup className="text-slate-700 font-black ml-0.5 text-[9.5px]" title="Prova NON accreditata da ACCREDIA">*</sup>
                                   )}
                                 </span>
                                 {info?.accreditataAccredia && (
-                                  <span className="px-1.5 py-0.5 bg-emerald-100/70 text-emerald-800 text-[8px] rounded font-black tracking-wider uppercase border border-emerald-300 shrink-0">
+                                  <span className="px-1.5 py-0.5 bg-emerald-100/70 text-emerald-800 text-[9px] rounded font-black tracking-wider uppercase border border-emerald-300 shrink-0">
                                     🛡️ Accredia
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[10px] font-mono font-semibold text-slate-500 flex flex-wrap items-baseline gap-1">
-                                <span className="font-sans font-bold text-slate-400 uppercase text-[9px]">Metodo:</span>
+                              <div className="text-[11.5px] font-mono font-semibold text-slate-500 flex flex-wrap items-baseline gap-1">
+                                <span className="font-sans font-bold text-slate-400 uppercase text-[10px]">Metodo:</span>
                                 <span className="text-slate-600">{info?.metodoAnalitico || 'Non specificato'}</span>
                               </div>
                             </div>
-                            <button
-                              onClick={() => handleRemoveProvaFromQuote(item.uniqueId)}
-                              className="text-red-500 hover:text-red-700 font-bold shrink-0 px-1"
-                            >
-                              ×
-                            </button>
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              {catGroup.prove.length > 1 && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={provaIdx === 0}
+                                    onClick={() => handleMoveCartProva(grpKey, provaIdx, provaIdx - 1)}
+                                    className="p-1 rounded text-slate-400 hover:text-blue-700 hover:bg-blue-50 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                                    title="Sposta prova su"
+                                  >
+                                    <ChevronUp className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={provaIdx === catGroup.prove.length - 1}
+                                    onClick={() => handleMoveCartProva(grpKey, provaIdx, provaIdx + 1)}
+                                    className="p-1 rounded text-slate-400 hover:text-blue-700 hover:bg-blue-50 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                                    title="Sposta prova giù"
+                                  >
+                                    <ChevronDown className="h-3.5 w-3.5" />
+                                  </button>
+                                </>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveProvaFromQuote(item.uniqueId)}
+                                className="text-red-500 hover:text-red-700 font-bold shrink-0 px-1 cursor-pointer"
+                                title="Rimuovi prova"
+                              >
+                                ×
+                              </button>
+                            </div>
                           </div>
-                          <div className="flex justify-between items-center pt-1.5 border-t border-slate-100 text-[11px]">
+                          <div className="flex justify-between items-center pt-1.5 border-t border-slate-100 text-xs">
                             <div className="flex items-center gap-1.5">
                               <span className="text-slate-400">Q.ta campioni:</span>
                               <input
@@ -5127,7 +5888,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                 min="1"
                                 value={item.quantita}
                                 onChange={(e) => handleUpdateProvaQty(item.uniqueId, parseInt(e.target.value) || 1)}
-                                className="w-10 text-center border rounded bg-slate-50 text-xs font-bold leading-tight"
+                                className="w-10 text-center border rounded bg-slate-50 text-[13px] font-bold leading-tight"
                               />
                             <div className="flex items-center gap-1 ml-3 border-l pl-3 border-slate-200">
                               <input 
@@ -5141,7 +5902,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                 className="h-3 w-3 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
                                 id={`opz-prova-${item.uniqueId}`}
                               />
-                              <label htmlFor={`opz-prova-${item.uniqueId}`} className="text-slate-500 text-[10px] cursor-pointer">Opzionale</label>
+                              <label htmlFor={`opz-prova-${item.uniqueId}`} className="text-slate-500 text-[11.5px] cursor-pointer">Opzionale</label>
                             </div>
 
                             </div>
@@ -5152,14 +5913,14 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                 step="0.5"
                                 value={item.prezzoApplicato}
                                 onChange={(e) => handleUpdateProvaPrice(item.uniqueId, parseFloat(e.target.value) || 0)}
-                                className="w-16 text-center border rounded bg-slate-50 text-xs font-bold leading-tight"
+                                className="w-16 text-center border rounded bg-slate-50 text-[13px] font-bold leading-tight"
                               />
                             </div>
                           </div>
 
                           {/* Gestione Limiti Selezionati per Prova nel Preventivo */}
-                          <div className="mt-2 pt-2 border-t border-dashed border-slate-200 text-[11px] space-y-1.5">
-                            <div className="flex justify-between items-center font-bold text-slate-500 text-[9.5px] uppercase tracking-wider">
+                          <div className="mt-2 pt-2 border-t border-dashed border-slate-200 text-xs space-y-1.5">
+                            <div className="flex justify-between items-center font-bold text-slate-500 text-[10.5px] uppercase tracking-wider">
                               <span>⚖️ Limiti di Riferimento ({item.limitiSelezionati?.length || 0})</span>
                               <div className="flex gap-1">
                                 {info?.limitiRiferimento && info.limitiRiferimento.length > 0 && (
@@ -5169,7 +5930,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                       if (picked) handleAddLimiteToProva(item.uniqueId, picked);
                                       e.target.value = "";
                                     }}
-                                    className="bg-slate-200 hover:bg-slate-200 text-slate-700 border border-slate-300 text-[9px] font-bold px-1 py-0.5 rounded focus:outline-none"
+                                    className="bg-slate-200 hover:bg-slate-200 text-slate-700 border border-slate-300 text-[10.5px] font-bold px-1 py-0.5 rounded focus:outline-none"
                                   >
                                     <option value="">+ Predefinito</option>
                                     {info.limitiRiferimento.map(lim => (
@@ -5192,7 +5953,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                         value={limSel.valore}
                                         onChange={(e) => handleUpdateLimiteOfProva(item.uniqueId, limSel.id, { valore: e.target.value })}
                                         placeholder="Limite"
-                                        className="w-full text-[10px] font-bold border border-slate-200 rounded px-1 py-0.5 bg-slate-50 text-slate-800 focus:bg-white"
+                                        className="w-full text-[11.5px] font-bold border border-slate-200 rounded px-1 py-0.5 bg-slate-50 text-slate-800 focus:bg-white"
                                         title="Valore Limite"
                                       />
                                     </div>
@@ -5202,7 +5963,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                         value={limSel.unitaMisura}
                                         onChange={(e) => handleUpdateLimiteOfProva(item.uniqueId, limSel.id, { unitaMisura: e.target.value })}
                                         placeholder="U.M."
-                                        className="w-full text-[9px] border border-slate-200 rounded px-0.5 py-0.5 bg-slate-50 focus:bg-white text-center"
+                                        className="w-full text-[10.5px] border border-slate-200 rounded px-0.5 py-0.5 bg-slate-50 focus:bg-white text-center"
                                         title="Unità di Misura"
                                       />
                                     </div>
@@ -5212,7 +5973,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                         value={limSel.norma}
                                         onChange={(e) => handleUpdateLimiteOfProva(item.uniqueId, limSel.id, { norma: e.target.value })}
                                         placeholder="Norma/Riferimento"
-                                        className="w-full text-[10px] border border-slate-200 rounded px-1 py-0.5 bg-slate-50 focus:bg-white text-slate-700 font-semibold"
+                                        className="w-full text-[11.5px] border border-slate-200 rounded px-1 py-0.5 bg-slate-50 focus:bg-white text-slate-700 font-semibold"
                                         title="Riferimento Legale/Capitolato"
                                       />
                                     </div>
@@ -5232,7 +5993,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                         value={limSel.note || ''}
                                         onChange={(e) => handleUpdateLimiteOfProva(item.uniqueId, limSel.id, { note: e.target.value })}
                                         placeholder="Note / Condizioni applicabilità..."
-                                        className="w-full text-[9px] italic border-none bg-transparent hover:bg-slate-50 px-1 py-0.2 focus:bg-white text-slate-400 focus:outline-none"
+                                        className="w-full text-[10.5px] italic border-none bg-transparent hover:bg-slate-50 px-1 py-0.2 focus:bg-white text-slate-400 focus:outline-none"
                                         title="Note / Condizioni"
                                       />
                                     </div>
@@ -5243,9 +6004,9 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           </div>
 
                           {/* Gestione Subappalto / Laboratorio Esterno a livello di riga preventivo */}
-                          <div className="mt-2 pt-2 border-t border-dashed border-slate-200 text-[11px] bg-purple-50/30 p-2 rounded border border-purple-100/60">
+                          <div className="mt-2 pt-2 border-t border-dashed border-slate-200 text-xs bg-purple-50/30 p-2 rounded border border-purple-100/60">
                             <div className="flex items-center justify-between">
-                              <label className="flex items-center gap-1.5 cursor-pointer font-bold text-slate-700 text-[10px]">
+                              <label className="flex items-center gap-1.5 cursor-pointer font-bold text-slate-700 text-[11.5px]">
                                 <input
                                   type="checkbox"
                                   checked={item.eseguitaAllEsterno ?? info?.eseguitaAllEsterno ?? false}
@@ -5261,7 +6022,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                 </span>
                               </label>
                               {(item.eseguitaAllEsterno ?? info?.eseguitaAllEsterno) && (
-                                <span className="text-[9px] font-bold text-purple-700 bg-purple-100 px-1.5 py-0.2 rounded border border-purple-200 uppercase">
+                                <span className="text-[10px] font-bold text-purple-700 bg-purple-100 px-1.5 py-0.2 rounded border border-purple-200 uppercase">
                                   Subappalto
                                 </span>
                               )}
@@ -5270,26 +6031,26 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                             {(item.eseguitaAllEsterno ?? info?.eseguitaAllEsterno) && (
                               <div className="mt-1.5 space-y-1.5">
                                 <div className="flex items-center gap-2">
-                                  <span className="text-[10px] text-slate-500 font-semibold shrink-0">Lab esterno:</span>
+                                  <span className="text-[11px] text-slate-500 font-semibold shrink-0">Lab esterno:</span>
                                   <input
                                     type="text"
                                     value={item.laboratorioEsternoNome !== undefined ? item.laboratorioEsternoNome : (info?.laboratorioEsternoNome || '')}
                                     onChange={(e) => handleUpdateProvaSubappalto(item.uniqueId, true, e.target.value)}
                                     placeholder="es. Laboratorio Chimico Certificato S.r.l."
-                                    className="w-full text-[10.5px] px-2 py-0.5 border border-purple-300 bg-white rounded font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-purple-500"
+                                    className="w-full text-xs px-2 py-0.5 border border-purple-300 bg-white rounded font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-purple-500"
                                   />
                                 </div>
                                 <div className="flex items-center justify-between gap-2 bg-white/80 px-2 py-1 rounded border border-purple-200/70">
-                                  <span className="text-[9.5px] text-purple-800 font-bold">Costo vivo subappalto cad. (solo uso interno):</span>
+                                  <span className="text-[10.5px] text-purple-800 font-bold">Costo vivo subappalto cad. (solo uso interno):</span>
                                   <div className="flex items-center gap-1">
-                                    <span className="text-[10px] font-bold text-purple-700">€</span>
+                                    <span className="text-[11px] font-bold text-purple-700">€</span>
                                     <input
                                       type="number"
                                       min="0"
                                       step="0.5"
                                       value={item.costoEsterno !== undefined ? item.costoEsterno : (info?.costoEsterno || 0)}
                                       onChange={(e) => handleUpdateProvaCostoEsterno(item.uniqueId, parseFloat(e.target.value) || 0)}
-                                      className="w-16 text-center text-[10.5px] font-mono font-bold border border-purple-300 bg-purple-50/40 rounded px-1 py-0.5 text-purple-950"
+                                      className="w-16 text-center text-xs font-mono font-bold border border-purple-300 bg-purple-50/40 rounded px-1 py-0.5 text-purple-950"
                                     />
                                   </div>
                                 </div>
@@ -5301,38 +6062,114 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     })}
 
                     {/* Pacchetti nella categoria */}
-                    {catGroup.pacchetti.map(item => {
+                    {catGroup.pacchetti.map((item, packIdx) => {
                       const info = getPacchettoInfo(item.pacchettoId);
+                      const orderedPackProveIds = resolveOrderedPackageProveIds(info?.proveIds, item.proveIdsOrdinati);
+                      const isDraggingThisPack =
+                        dragCartItem?.kind === 'pacchetto' &&
+                        dragCartItem.grpKey === grpKey &&
+                        dragCartItem.index === packIdx;
                       const cartPkgVat = hasMultipleCartPacks
                         ? computePackageVatBreakdown(item, item.opzionale ? 0 : cartPackDiscount)
                         : null;
                       return (
-                        <div key={item.uniqueId} className="bg-purple-50/50 p-2.5 rounded-lg border border-purple-200 text-xs space-y-2">
+                        <div
+                          key={item.uniqueId}
+                          draggable={catGroup.pacchetti.length > 1}
+                          onDragStart={() => setDragCartItem({ kind: 'pacchetto', grpKey, index: packIdx })}
+                          onDragOver={(e) => {
+                            if (dragCartItem?.kind === 'pacchetto' && dragCartItem.grpKey === grpKey) {
+                              e.preventDefault();
+                            }
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            if (dragCartItem?.kind === 'pacchetto' && dragCartItem.grpKey === grpKey) {
+                              handleMoveCartPacchetto(grpKey, dragCartItem.index, packIdx);
+                            }
+                            setDragCartItem(null);
+                          }}
+                          onDragEnd={() => setDragCartItem(null)}
+                          className={`bg-purple-50/50 p-2.5 rounded-lg border border-purple-200 text-[13px] space-y-2 transition ${
+                            isDraggingThisPack ? 'opacity-60 ring-2 ring-purple-400' : ''
+                          }`}
+                        >
                           <div className="flex justify-between items-start font-bold text-purple-950 gap-2">
                             <div className="min-w-0 flex-1">
                               <span className="truncate flex items-center gap-1.5">
+                                {catGroup.pacchetti.length > 1 && (
+                                  <span
+                                    className="inline-flex items-center gap-0.5 text-[10.5px] font-mono font-extrabold text-purple-700 bg-white border border-purple-200 px-1 py-0.5 rounded cursor-grab active:cursor-grabbing shrink-0"
+                                    title="Trascina per riordinare il pacchetto"
+                                  >
+                                    <GripVertical className="h-3 w-3 text-purple-400" />
+                                    #{packIdx + 1}
+                                  </span>
+                                )}
                                 {info?.nome || 'Pacchetto'}
                               </span>
-                              {info?.proveIds && info.proveIds.length > 0 && (
+                              {orderedPackProveIds.length > 0 && (
                                 <div className="mt-1 space-y-0.5">
-                                  <div className="text-[9.5px] font-bold text-purple-700">
-                                    Include {info.proveIds.length} {info.proveIds.length === 1 ? 'prova' : 'prove'}:
+                                  <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-purple-700">
+                                    <span>
+                                      Include {orderedPackProveIds.length} {orderedPackProveIds.length === 1 ? 'prova' : 'prove'}:
+                                    </span>
+                                    {item.proveIdsOrdinati && item.proveIdsOrdinati.length > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedQuotePacchetti((prev) =>
+                                            prev.map((pk) =>
+                                              pk.uniqueId === item.uniqueId ? { ...pk, proveIdsOrdinati: undefined } : pk
+                                            )
+                                          );
+                                        }}
+                                        className="text-[10.5px] text-purple-600 hover:text-purple-900 underline cursor-pointer"
+                                        title="Ripristina l'ordine standard definito nel pacchetto"
+                                      >
+                                        ↺ Ordine pacchetto
+                                      </button>
+                                    )}
                                   </div>
-                                  <div className="pl-2 border-l-2 border-purple-200 space-y-0.5 text-[10px] font-medium text-slate-700">
-                                    {info.proveIds.map(pid => {
+                                  <div className="pl-2 border-l-2 border-purple-200 space-y-0.5 text-xs font-medium text-slate-700">
+                                    {orderedPackProveIds.map((pid, subIdx) => {
                                       const pInfo = getProvaInfo(pid);
                                       if (!pInfo) return null;
                                       return (
-                                        <div key={pid} className="leading-snug flex flex-wrap items-baseline gap-x-1.5">
-                                          <span className="font-semibold text-purple-950">
-                                            • {pInfo.nome}
-                                            {!pInfo.accreditataAccredia && (
-                                              <sup className="text-slate-700 font-black ml-0.5 text-[8px]" title="Prova NON accreditata da ACCREDIA">*</sup>
-                                            )}
-                                          </span>
-                                          <span className="font-mono text-[9.5px] text-slate-500">
-                                            ({pInfo.metodoAnalitico || 'Metodo non specificato'})
-                                          </span>
+                                        <div key={pid} className="leading-snug flex items-center justify-between gap-1.5 py-0.5">
+                                          <div className="flex flex-wrap items-baseline gap-x-1.5 min-w-0 flex-1">
+                                            <span className="font-semibold text-purple-950">
+                                              {subIdx + 1}. {pInfo.nome}
+                                              {!pInfo.accreditataAccredia && (
+                                                <sup className="text-slate-700 font-black ml-0.5 text-[9px]" title="Prova NON accreditata da ACCREDIA">*</sup>
+                                              )}
+                                            </span>
+                                            <span className="font-mono text-[11px] text-slate-500">
+                                              ({pInfo.metodoAnalitico || 'Metodo non specificato'})
+                                            </span>
+                                          </div>
+                                          {orderedPackProveIds.length > 1 && (
+                                            <div className="inline-flex items-center gap-0.5 shrink-0">
+                                              <button
+                                                type="button"
+                                                disabled={subIdx === 0}
+                                                onClick={() => handleMoveCartPackSubProva(item.uniqueId, orderedPackProveIds, subIdx, subIdx - 1)}
+                                                className="p-0.5 rounded text-purple-400 hover:text-purple-800 hover:bg-purple-100 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                                                title="Sposta prova su"
+                                              >
+                                                <ChevronUp className="h-3 w-3" />
+                                              </button>
+                                              <button
+                                                type="button"
+                                                disabled={subIdx === orderedPackProveIds.length - 1}
+                                                onClick={() => handleMoveCartPackSubProva(item.uniqueId, orderedPackProveIds, subIdx, subIdx + 1)}
+                                                className="p-0.5 rounded text-purple-400 hover:text-purple-800 hover:bg-purple-100 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                                                title="Sposta prova giù"
+                                              >
+                                                <ChevronDown className="h-3 w-3" />
+                                              </button>
+                                            </div>
+                                          )}
                                         </div>
                                       );
                                     })}
@@ -5340,11 +6177,33 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                 </div>
                               )}
                             </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="flex items-center gap-1 shrink-0">
+                              {catGroup.pacchetti.length > 1 && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={packIdx === 0}
+                                    onClick={() => handleMoveCartPacchetto(grpKey, packIdx, packIdx - 1)}
+                                    className="p-0.5 rounded text-purple-400 hover:text-purple-800 hover:bg-purple-100 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                                    title="Sposta pacchetto su"
+                                  >
+                                    <ChevronUp className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={packIdx === catGroup.pacchetti.length - 1}
+                                    onClick={() => handleMoveCartPacchetto(grpKey, packIdx, packIdx + 1)}
+                                    className="p-0.5 rounded text-purple-400 hover:text-purple-800 hover:bg-purple-100 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                                    title="Sposta pacchetto giù"
+                                  >
+                                    <ChevronDown className="h-3.5 w-3.5" />
+                                  </button>
+                                </>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => handleExplodePacchettoInCart(item.uniqueId)}
-                                className="px-2 py-0.5 bg-white hover:bg-purple-600 text-purple-800 hover:text-white border border-purple-300 rounded text-[9.5px] font-extrabold transition cursor-pointer shadow-2xs"
+                                className="px-2 py-0.5 bg-white hover:bg-purple-600 text-purple-800 hover:text-white border border-purple-300 rounded text-[10.5px] font-extrabold transition cursor-pointer shadow-2xs"
                                 title="Scomponi il pacchetto nelle sue singole prove mantenendo il prezzo scontato riproporzionato (utile per rimuovere o modificare una singola prova)"
                               >
                                 🔓 Esplodi prove
@@ -5352,13 +6211,14 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                               <button
                                 type="button"
                                 onClick={() => handleRemovePacchettoFromQuote(item.uniqueId)}
-                                className="text-purple-600 hover:text-purple-900 font-bold text-sm px-1"
+                                className="text-purple-600 hover:text-purple-900 font-bold text-sm px-1 cursor-pointer"
+                                title="Rimuovi pacchetto"
                               >
                                 ×
                               </button>
                             </div>
                           </div>
-                          <div className="flex justify-between items-center pt-1.5 border-t border-purple-100 text-[11px]">
+                          <div className="flex justify-between items-center pt-1.5 border-t border-purple-100 text-xs">
                             <div className="flex items-center gap-1.5">
                               <span className="text-purple-700">Q.ta:</span>
                               <input
@@ -5366,7 +6226,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                 min="1"
                                 value={item.quantita}
                                 onChange={(e) => handleUpdatePacchettoQty(item.uniqueId, parseInt(e.target.value) || 1)}
-                                className="w-10 text-center border rounded bg-white text-xs font-bold leading-tight"
+                                className="w-10 text-center border rounded bg-white text-[13px] font-bold leading-tight"
                               />
                             <div className="flex items-center gap-1 ml-3 border-l pl-3 border-slate-200">
                               <input 
@@ -5380,7 +6240,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                 className="h-3 w-3 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
                                 id={`opz-pack-${item.uniqueId}`}
                               />
-                              <label htmlFor={`opz-pack-${item.uniqueId}`} className="text-slate-500 text-[10px] cursor-pointer">Opzionale</label>
+                              <label htmlFor={`opz-pack-${item.uniqueId}`} className="text-slate-500 text-[11.5px] cursor-pointer">Opzionale</label>
                             </div>
 
                             </div>
@@ -5390,19 +6250,19 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                             </div>
                           </div>
                           {cartPkgVat && (
-                            <div className="grid grid-cols-3 gap-1.5 pt-1.5 border-t border-purple-200/80 bg-white/75 -mx-1 px-2 py-1.5 rounded-md text-[10px]">
+                            <div className="grid grid-cols-3 gap-1.5 pt-1.5 border-t border-purple-200/80 bg-white/75 -mx-1 px-2 py-1.5 rounded-md text-[11.5px]">
                               <div>
-                                <span className="block text-[9px] font-semibold text-slate-500">
+                                <span className="block text-[10px] font-semibold text-slate-500">
                                   Imponibile Netto{!item.opzionale && cartPackDiscount > 0 ? ` (-${cartPackDiscount}%)` : ''}
                                 </span>
                                 <span className="font-mono font-bold text-slate-800">{formatEuroIt(cartPkgVat.imponibileNetto)}</span>
                               </div>
                               <div>
-                                <span className="block text-[9px] font-semibold text-slate-500">IVA (22%)</span>
+                                <span className="block text-[10px] font-semibold text-slate-500">IVA (22%)</span>
                                 <span className="font-mono font-bold text-slate-700">{formatEuroIt(cartPkgVat.iva)}</span>
                               </div>
                               <div className="text-right">
-                                <span className="block text-[9px] font-extrabold text-purple-800 uppercase">TOTALE CON IVA</span>
+                                <span className="block text-[10px] font-extrabold text-purple-800 uppercase">TOTALE CON IVA</span>
                                 <span className="font-mono font-black text-purple-950">{formatEuroIt(cartPkgVat.totaleConIva)}</span>
                               </div>
                             </div>
@@ -5413,7 +6273,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           </div>
 
                           {/* Forfait manuale dedicato alla singola Categoria Merceologica / Matrice */}
-                          <div className={`px-3 py-2 border-t text-[11px] space-y-2 ${
+                          <div className={`px-3 py-2 border-t text-xs space-y-2 ${
                             isGrpForfaitEnabled
                               ? 'bg-amber-50 border-amber-200'
                               : 'bg-slate-50/80 border-slate-200/80'
@@ -5442,12 +6302,12 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                   }}
                                   className="h-3.5 w-3.5 rounded border-slate-300 text-amber-500 focus:ring-amber-400 cursor-pointer disabled:opacity-40"
                                 />
-                                <span className="text-[10.5px]">
+                                <span className="text-xs">
                                   Forfait per <span className="text-amber-800 font-extrabold">{grpDisplayName}</span>
                                 </span>
                               </label>
                               {!isGrpForfaitEnabled && (
-                                <span className="text-[10px] font-mono text-slate-500">
+                                <span className="text-[11px] font-mono text-slate-500">
                                   Listino: <strong>{formatEuroIt(grpSummary?.calcolatoLordo || 0)}</strong>
                                 </span>
                               )}
@@ -5456,7 +6316,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                             {isGrpForfaitEnabled && (
                               <div className="space-y-1.5">
                                 <div className="flex items-center gap-2">
-                                  <span className="font-extrabold text-amber-900 text-xs">€</span>
+                                  <span className="font-extrabold text-amber-900 text-[13px]">€</span>
                                   <input
                                     type="number"
                                     min="0"
@@ -5470,24 +6330,24 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                         [grpKey]: { enabled: true, value: val }
                                       }));
                                     }}
-                                    className="flex-1 px-2.5 py-1 text-xs font-mono font-bold border border-amber-300 bg-white rounded-lg focus:ring-2 focus:ring-amber-400 focus:outline-none text-slate-900"
+                                    className="flex-1 px-2.5 py-1 text-[13px] font-mono font-bold border border-amber-300 bg-white rounded-lg focus:ring-2 focus:ring-amber-400 focus:outline-none text-slate-900"
                                   />
-                                  <span className="text-[9.5px] text-slate-500 shrink-0">
+                                  <span className="text-[11px] text-slate-500 shrink-0">
                                     Listino: <strong className="font-mono text-slate-700">{formatEuroIt(grpSummary?.calcolatoLordo || 0)}</strong>
                                   </span>
                                 </div>
                                 {grpSummary && (
-                                  <div className="grid grid-cols-3 gap-1.5 bg-white/80 px-2 py-1 rounded border border-amber-200 text-[9.5px]">
+                                  <div className="grid grid-cols-3 gap-1.5 bg-white/80 px-2 py-1 rounded border border-amber-200 text-[11px]">
                                     <div>
-                                      <span className="block text-[8.5px] font-semibold text-slate-500">Imponibile Netto</span>
+                                      <span className="block text-[9.5px] font-semibold text-slate-500">Imponibile Netto</span>
                                       <span className="font-mono font-bold text-slate-900">{formatEuroIt(grpSummary.imponibileNetto)}</span>
                                     </div>
                                     <div>
-                                      <span className="block text-[8.5px] font-semibold text-slate-500">IVA (22%)</span>
+                                      <span className="block text-[9.5px] font-semibold text-slate-500">IVA (22%)</span>
                                       <span className="font-mono font-bold text-slate-700">{formatEuroIt(grpSummary.iva)}</span>
                                     </div>
                                     <div className="text-right">
-                                      <span className="block text-[8.5px] font-extrabold text-amber-800 uppercase">TOTALE CON IVA</span>
+                                      <span className="block text-[9.5px] font-extrabold text-amber-800 uppercase">TOTALE CON IVA</span>
                                       <span className="font-mono font-black text-amber-950">{formatEuroIt(grpSummary.totaleConIva)}</span>
                                     </div>
                                   </div>
@@ -5544,7 +6404,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     </div>
                   );
                 })()}
-                <div className="flex justify-between items-center text-xs">
+                <div className="flex justify-between items-center text-[13px]">
                   <span className="font-bold text-slate-500 uppercase">Totale Imponibile (Fisso):</span>
                   <span className="font-bold text-slate-800 font-mono">
                     €{calcolaImponibileQuote().toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -5552,7 +6412,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                 </div>
                 
                 {calcolaImponibileOpzionale() > 0 && (
-                  <div className="flex justify-between items-center text-[11px]">
+                  <div className="flex justify-between items-center text-xs">
                     <span className="font-bold text-slate-400 uppercase">Costi Opzionali (Non Inclusi):</span>
                     <span className="font-bold text-slate-400 font-mono italic">
                       +€{calcolaImponibileOpzionale().toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -5561,7 +6421,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                 )}
 
                 {/* Sconto Input */}
-                <div className="flex items-center justify-between gap-4 bg-slate-100/60 p-2.5 rounded-lg border border-slate-200 text-xs">
+                <div className="flex items-center justify-between gap-4 bg-slate-100/60 p-2.5 rounded-lg border border-slate-200 text-[13px]">
                   <span className="font-bold text-slate-600 flex items-center gap-1">
                     <Tag className="h-3.5 w-3.5 text-blue-500" /> Sconto Cliente (%):
                   </span>
@@ -5576,7 +6436,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                         const val = parseFloat(e.target.value);
                         setQuoteDiscount(isNaN(val) ? 0 : Math.max(0, Math.min(100, val)));
                       }}
-                      className="w-14 px-1.5 py-1 text-center bg-white border border-slate-300 rounded font-bold text-slate-700 font-sans text-xs focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                      className="w-14 px-1.5 py-1 text-center bg-white border border-slate-300 rounded font-bold text-slate-700 font-sans text-[13px] focus:ring-1 focus:ring-blue-500 focus:outline-none"
                     />
                     <span className="font-bold text-slate-500">%</span>
                   </div>
@@ -5584,7 +6444,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                 {/* Opzione nascondi prezzi singole prove (se voci > 1) */}
                 {(selectedQuoteProve.length + selectedQuotePacchetti.length) > 1 && (
-                  <div className="flex items-center justify-between gap-4 bg-slate-100 p-2.5 rounded-lg border border-slate-200 text-xs shadow-2xs">
+                  <div className="flex items-center justify-between gap-4 bg-slate-100 p-2.5 rounded-lg border border-slate-200 text-[13px] shadow-2xs">
                     <span className="font-bold text-slate-600 flex items-center gap-1.5">
                       <EyeOff className="h-3.5 w-3.5 text-indigo-500" /> Nascondi costi singoli prove:
                     </span>
@@ -5810,14 +6670,14 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       setRevisionOriginalQuote(null);
                       setCustomRevisionCode('');
                     }}
-                    className="py-2 border border-slate-300 text-slate-600 rounded-lg text-xs font-bold transition hover:bg-white cursor-pointer"
+                    className="py-2 border border-slate-300 text-slate-600 rounded-lg text-[13px] font-bold transition hover:bg-white cursor-pointer"
                   >
                     Annulla
                   </button>
                   <button
                     type="button"
                     onClick={handleSubmitQuote}
-                    className="py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition shadow cursor-pointer flex items-center justify-center gap-1.5"
+                    className="py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[13px] font-bold transition shadow cursor-pointer flex items-center justify-center gap-1.5"
                     id="btn-registra-preventivo"
                   >
                     {editingPreventivo 
@@ -5841,7 +6701,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
             className="bg-white p-6 rounded-xl border border-slate-100 shadow-md max-w-2xl mx-auto"
           >
             <div className="flex justify-between items-center mb-4 pb-2 border-b border-slate-100">
-              <h4 className="font-extrabold text-slate-800">
+              <h4 className="font-extrabold text-base text-slate-800">
                 {editingPacchetto ? `Modifica Pacchetto Standard: ${editingPacchetto.nome}` : 'Crea un Nuovo Pacchetto Analitico Standard'}
               </h4>
               <button
@@ -5854,13 +6714,13 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   setSelectedPackProve([]);
                   setPackagePrice('');
                 }}
-                className="text-slate-400 hover:text-slate-600 text-xs font-bold"
+                className="text-slate-400 hover:text-slate-600 text-[13px] font-bold"
               >
                 Annulla
               </button>
             </div>
 
-            <form onSubmit={handleSubmitPackage} className="space-y-4 text-xs">
+            <form onSubmit={handleSubmitPackage} className="space-y-4 text-[13px]">
               <div>
                 <label className="block text-slate-600 font-bold uppercase mb-1">Nome Pacchetto Commerciale *</label>
                 <input
@@ -5869,7 +6729,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   placeholder="es. Analisi Completa Terreni Agrari"
                   value={packageName}
                   onChange={(e) => setPackageName(e.target.value)}
-                  className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs"
+                  className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-[13.5px]"
                 />
               </div>
 
@@ -5880,7 +6740,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   placeholder="Seleziona questo pacchetto per determinare i nutrienti principali dei terreni dei coltivatori..."
                   value={packageDesc}
                   onChange={(e) => setPackageDesc(e.target.value)}
-                  className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs"
+                  className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-[13.5px]"
                 ></textarea>
               </div>
 
@@ -5890,7 +6750,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   <select
                     value={packageCategory}
                     onChange={(e) => setPackageCategory(e.target.value)}
-                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-white"
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-white text-[13.5px]"
                   >
                     {(() => {
                       const categoriesFromProve = Array.from(new Set(prove.map(p => p.categoriaMerceologica).filter(Boolean)));
@@ -5912,40 +6772,360 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     placeholder="Valore complessivo scontato"
                     value={packagePrice}
                     onChange={(e) => setPackagePrice(e.target.value)}
-                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs"
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-[13.5px]"
                   />
                 </div>
               </div>
 
-              {/* Lista di prove registrate per la spunta multi-selettore */}
-              <div>
-                <label className="block text-slate-600 font-bold uppercase mb-2">Seleziona quali prove fanno parte del pacchetto *</label>
-                <div className="max-h-40 overflow-y-auto border border-slate-200 rounded-lg p-2.5 bg-slate-50 space-y-1.5">
-                  {prove.map(p => {
-                    const selected = selectedPackProve.includes(p.id);
-                    return (
-                      <label key={p.id} className="flex items-center gap-2 cursor-pointer py-1 hover:bg-white px-2 rounded">
+              {/* Lista di prove registrate per la spunta multi-selettore con Barra di Ricerca Avanzata e filtro Categoria/Matrice */}
+              {(() => {
+                const uniqueCatalogProve = deduplicateProveForSelection(prove, selectedPackProve);
+                const allPackCategories = Array.from(
+                  new Set(uniqueCatalogProve.map((p) => p.categoriaMerceologica).filter(Boolean))
+                );
+                const proveInPackCategory = uniqueCatalogProve.filter(
+                  (p) => p.categoriaMerceologica === packageCategory
+                );
+
+                const effectiveCategoryFilter =
+                  packProveCategoryFilter === '__PACK_CAT__'
+                    ? (proveInPackCategory.length > 0 ? packageCategory : 'Tutte')
+                    : packProveCategoryFilter;
+
+                const matchesSearchTokens = (p: Prova, tokens: string[]) => {
+                  if (tokens.length === 0) return true;
+                  const haystack = [
+                    p.nome,
+                    p.metodoAnalitico,
+                    p.categoriaMerceologica,
+                    p.unitaMisura,
+                    p.descrizione
+                  ]
+                    .filter(Boolean)
+                    .join(' ')
+                    .toLowerCase();
+                  return tokens.every((tok) => haystack.includes(tok));
+                };
+
+                const searchTokens = packProveSearchTerm
+                  .trim()
+                  .toLowerCase()
+                  .split(/\s+/)
+                  .filter(Boolean);
+
+                const categoryScopedList =
+                  effectiveCategoryFilter === 'Tutte'
+                    ? uniqueCatalogProve
+                    : uniqueCatalogProve.filter((p) => p.categoriaMerceologica === effectiveCategoryFilter);
+
+                const directFiltered = categoryScopedList.filter((p) => matchesSearchTokens(p, searchTokens));
+                const usedCrossCategoryFallback =
+                  effectiveCategoryFilter !== 'Tutte' &&
+                  searchTokens.length > 0 &&
+                  directFiltered.length === 0;
+
+                const filteredPackProve = usedCrossCategoryFallback
+                  ? uniqueCatalogProve.filter((p) => matchesSearchTokens(p, searchTokens))
+                  : directFiltered;
+
+                const selectedListinoSum = selectedPackProve.reduce(
+                  (sum, pid) => sum + (Number(getProvaInfo(pid)?.prezzoListino) || 0),
+                  0
+                );
+                const allVisibleSelected =
+                  filteredPackProve.length > 0 &&
+                  filteredPackProve.every((p) => selectedPackProve.includes(p.id));
+
+                return (
+                  <div className="space-y-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <label htmlFor="input-search-package-prove" className="block text-slate-700 font-extrabold uppercase">
+                        🔍 Seleziona e Cerca le Prove del Pacchetto *
+                      </label>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setPackProveCategoryFilter('Tutte')}
+                          className={`px-2 py-1 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                            effectiveCategoryFilter === 'Tutte'
+                              ? 'bg-purple-600 text-white shadow-2xs'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                          title="Cerca e mostra le prove di tutte le categorie/matrici"
+                        >
+                          📂 Tutte ({uniqueCatalogProve.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPackProveCategoryFilter('__PACK_CAT__')}
+                          disabled={proveInPackCategory.length === 0}
+                          className={`px-2 py-1 rounded-md text-[11px] font-bold transition cursor-pointer disabled:opacity-40 ${
+                            effectiveCategoryFilter === packageCategory && packProveCategoryFilter === '__PACK_CAT__'
+                              ? 'bg-purple-600 text-white shadow-2xs'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                          title={`Filtra solo le prove della categoria "${packageCategory}"`}
+                        >
+                          🔬 Solo {packageCategory} ({proveInPackCategory.length})
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Barra di Ricerca Prove + Filtro Categoria */}
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 p-2.5 bg-purple-50/40 border border-purple-200/80 rounded-xl">
+                      <div className="sm:col-span-7 relative">
+                        <Search className="h-3.5 w-3.5 text-purple-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
-                          type="checkbox"
-                          checked={selected}
-                          onChange={() => {
-                            if (selected) {
-                              setSelectedPackProve(selectedPackProve.filter(id => id !== p.id));
-                            } else {
-                              setSelectedPackProve([...selectedPackProve, p.id]);
+                          id="input-search-package-prove"
+                          type="text"
+                          value={packProveSearchTerm}
+                          onChange={(e) => setPackProveSearchTerm(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                            } else if (e.key === 'Escape') {
+                              setPackProveSearchTerm('');
                             }
                           }}
-                          className="rounded border-slate-300 text-purple-600 focus:ring-purple-500"
+                          placeholder="Cerca prova per nome, metodo, norma o matrice (es. coli 9308)..."
+                          className="w-full pl-8 pr-7 py-1.5 text-[13px] bg-white border border-purple-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 font-medium text-slate-800 placeholder:text-slate-400"
                         />
-                        <div className="text-xs">
-                          <span className="font-semibold text-slate-700">{p.nome}</span>
-                          <span className="text-[10px] text-slate-400 ml-1">({p.metodoAnalitico}) - €{p.prezzoListino}</span>
+                        {packProveSearchTerm && (
+                          <button
+                            type="button"
+                            onClick={() => setPackProveSearchTerm('')}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs font-bold cursor-pointer px-0.5"
+                            title="Pulisci ricerca"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="sm:col-span-5">
+                        <select
+                          value={effectiveCategoryFilter}
+                          onChange={(e) => setPackProveCategoryFilter(e.target.value)}
+                          className="w-full px-2.5 py-1.5 text-[13px] font-bold bg-white border border-purple-200 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
+                          title="Filtra elenco prove per categoria merceologica"
+                        >
+                          <option value="Tutte">📂 Tutte le Categorie ({uniqueCatalogProve.length})</option>
+                          {allPackCategories.map((cat) => (
+                            <option key={cat} value={cat}>
+                              🔬 {cat} ({uniqueCatalogProve.filter((p) => p.categoriaMerceologica === cat).length})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-12 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-purple-100 text-xs">
+                        <span className="text-slate-600 font-semibold">
+                          Mostrate <strong className="text-slate-900">{filteredPackProve.length}</strong> di{' '}
+                          <strong>{uniqueCatalogProve.length}</strong> prove •{' '}
+                          <strong className="text-purple-800">{selectedPackProve.length} selezionate</strong>
+                          {selectedPackProve.length > 0 && (
+                            <span className="text-slate-500 font-mono ml-1">
+                              (Listino: €{selectedListinoSum.toFixed(2)})
+                            </span>
+                          )}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {filteredPackProve.length > 0 && filteredPackProve.length <= 30 && !allVisibleSelected && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const merged = Array.from(
+                                  new Set([...selectedPackProve, ...filteredPackProve.map((p) => p.id)])
+                                );
+                                setSelectedPackProve(merged);
+                              }}
+                              className="text-[11.5px] font-extrabold text-purple-700 hover:text-purple-900 hover:underline cursor-pointer"
+                            >
+                              ✓ Seleziona filtrate
+                            </button>
+                          )}
+                          {selectedPackProve.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedPackProve([])}
+                              className="text-[11.5px] font-bold text-rose-600 hover:text-rose-800 hover:underline cursor-pointer"
+                            >
+                              ✕ Svuota selezione
+                            </button>
+                          )}
                         </div>
-                      </label>
-                    );
-                  })}
+                      </div>
+                    </div>
+
+                    {usedCrossCategoryFallback && filteredPackProve.length > 0 && (
+                      <div className="px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 text-xs font-semibold">
+                        ℹ️ Nessuna corrispondenza in <strong>{effectiveCategoryFilter}</strong>: mostrate{' '}
+                        <strong>{filteredPackProve.length}</strong> prove trovate nelle altre categorie.
+                      </div>
+                    )}
+
+                    <div className="max-h-56 overflow-y-auto border border-slate-200 rounded-lg p-2 bg-slate-50 space-y-1">
+                      {filteredPackProve.length === 0 ? (
+                        <div className="text-center py-6 text-slate-400 text-[13px] italic">
+                          Nessuna prova trovata per &quot;{packProveSearchTerm}&quot;. Prova con un termine diverso.
+                        </div>
+                      ) : (
+                        filteredPackProve.map((p) => {
+                          const selected = selectedPackProve.includes(p.id);
+                          return (
+                            <label
+                              key={p.id}
+                              className={`flex items-start justify-between gap-2 cursor-pointer py-1.5 px-2 rounded-md border transition ${
+                                selected
+                                  ? 'bg-purple-50/70 border-purple-200'
+                                  : 'bg-white/70 border-transparent hover:bg-white hover:border-slate-200'
+                              }`}
+                            >
+                              <div className="flex items-start gap-2 min-w-0 flex-1">
+                                <input
+                                  type="checkbox"
+                                  checked={selected}
+                                  onChange={() => {
+                                    if (selected) {
+                                      setSelectedPackProve(selectedPackProve.filter((id) => id !== p.id));
+                                    } else {
+                                      setSelectedPackProve([...selectedPackProve, p.id]);
+                                    }
+                                  }}
+                                  className="mt-0.5 rounded border-slate-300 text-purple-600 focus:ring-purple-500 shrink-0"
+                                />
+                                <div className="text-[13px] min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-semibold text-slate-800">
+                                      {p.nome}
+                                      {!p.accreditataAccredia && (
+                                        <sup className="text-slate-700 font-black ml-0.5 text-[9.5px]" title="Prova NON accreditata da ACCREDIA">*</sup>
+                                      )}
+                                    </span>
+                                    {p.accreditataAccredia && (
+                                      <span className="px-1.5 py-0.5 bg-emerald-100/80 text-emerald-800 border border-emerald-300 rounded text-[9.5px] font-black uppercase tracking-wider shrink-0">
+                                        🛡️ Accredia
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11.5px] text-slate-500 font-mono flex flex-wrap items-center gap-x-1.5 mt-0.5">
+                                    <span>{p.metodoAnalitico || 'Metodo non specificato'}</span>
+                                    {p.unitaMisura && (
+                                      <span className="text-slate-400">• {p.unitaMisura}</span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="flex flex-col items-end gap-0.5 shrink-0">
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 text-[10.5px] font-bold whitespace-nowrap">
+                                  🔬 {p.categoriaMerceologica || 'Generale'}
+                                </span>
+                                <span className="font-mono font-bold text-xs text-emerald-700">
+                                  €{(Number(p.prezzoListino) || 0).toFixed(2)}
+                                </span>
+                              </div>
+                            </label>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Ordine personalizzato delle prove selezionate nel pacchetto */}
+              {selectedPackProve.length > 0 && (
+                <div className="border border-purple-200 rounded-xl bg-purple-50/35 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-purple-950 uppercase tracking-wider">
+                      📋 Ordine delle Prove nel Pacchetto ({selectedPackProve.length})
+                    </span>
+                    {selectedPackProve.length > 1 && (
+                      <span className="text-[11px] font-semibold text-purple-700">
+                        Trascina una riga o usa ▲ / ▼ per cambiare l&apos;ordine
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                    {selectedPackProve.map((pid, idx) => {
+                      const pInfo = getProvaInfo(pid);
+                      return (
+                        <div
+                          key={pid}
+                          draggable={selectedPackProve.length > 1}
+                          onDragStart={() => setDragPackProvaIdx(idx)}
+                          onDragOver={(e) => {
+                            if (dragPackProvaIdx !== null) e.preventDefault();
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            if (dragPackProvaIdx !== null) {
+                              setSelectedPackProve((prev) => moveArrayItem(prev, dragPackProvaIdx, idx));
+                            }
+                            setDragPackProvaIdx(null);
+                          }}
+                          onDragEnd={() => setDragPackProvaIdx(null)}
+                          className={`flex items-center justify-between gap-2 px-2.5 py-1.5 bg-white rounded-lg border transition ${
+                            dragPackProvaIdx === idx ? 'border-purple-400 opacity-60 ring-1 ring-purple-300' : 'border-purple-200/80 hover:border-purple-300'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            {selectedPackProve.length > 1 && (
+                              <GripVertical className="h-3.5 w-3.5 text-purple-400 cursor-grab active:cursor-grabbing shrink-0" />
+                            )}
+                            <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 font-mono text-[11px] font-extrabold shrink-0">
+                              #{idx + 1}
+                            </span>
+                            <div className="min-w-0 truncate">
+                              <span className="font-bold text-[13px] text-slate-800">{pInfo?.nome || pid}</span>
+                              {pInfo?.metodoAnalitico && (
+                                <span className="text-[11.5px] text-slate-500 font-mono ml-1.5">({pInfo.metodoAnalitico})</span>
+                              )}
+                              {pInfo?.categoriaMerceologica && (
+                                <span className="text-[10.5px] text-purple-700 bg-purple-50 border border-purple-200 px-1.5 py-0.5 rounded font-bold ml-1.5">
+                                  🔬 {pInfo.categoriaMerceologica}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {selectedPackProve.length > 1 && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => setSelectedPackProve((prev) => moveArrayItem(prev, idx, idx - 1))}
+                                  className="p-1 rounded text-purple-500 hover:text-purple-900 hover:bg-purple-100 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                                  title="Sposta su"
+                                >
+                                  <ChevronUp className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === selectedPackProve.length - 1}
+                                  onClick={() => setSelectedPackProve((prev) => moveArrayItem(prev, idx, idx + 1))}
+                                  className="p-1 rounded text-purple-500 hover:text-purple-900 hover:bg-purple-100 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                                  title="Sposta giù"
+                                >
+                                  <ChevronDown className="h-3.5 w-3.5" />
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setSelectedPackProve((prev) => prev.filter((id) => id !== pid))}
+                              className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer font-bold"
+                              title="Rimuovi dal pacchetto"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
@@ -5958,13 +7138,13 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     setSelectedPackProve([]);
                     setPackagePrice('');
                   }}
-                  className="px-4 py-1.5 border border-slate-200 text-slate-600 rounded-lg text-xs"
+                  className="px-4 py-1.5 border border-slate-200 text-slate-600 rounded-lg text-[13px]"
                 >
                   Annulla
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold transition"
+                  className="px-4 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-[13px] font-bold transition"
                   id="submit-new-package"
                 >
                   {editingPacchetto ? 'Salva Modifiche Pacchetto' : 'Registra Pacchetto Commerciale'}
@@ -5999,7 +7179,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           setExpandedQuoteId(null);
                           onClearSelectedPreventivo?.();
                         }}
-                        className="inline-flex items-center gap-2 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 rounded-lg text-xs font-bold transition cursor-pointer border border-slate-200 shadow-2xs"
+                        className="inline-flex items-center gap-2 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 rounded-lg text-[13px] font-bold transition cursor-pointer border border-slate-200 shadow-2xs"
                         title="Ritorna all'elenco dei preventivi"
                         id="btn-back-to-quotes-list"
                       >
@@ -6008,8 +7188,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       </button>
                       <div className="hidden sm:block h-5 w-px bg-slate-200" />
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs text-slate-400 font-medium">Preventivo:</span>
-                        <span className="font-mono font-black text-sm text-blue-900 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded">
+                        <span className="text-[13px] text-slate-400 font-medium">Preventivo:</span>
+                        <span className="font-mono font-black text-[15px] text-blue-900 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded">
                           {activeViewingQuote.codice}
                         </span>
                         {(activeViewingQuote.isRevisione || activeViewingQuote.revisione || /rev\./i.test(activeViewingQuote.codice)) && (
@@ -6019,7 +7199,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                               return m ? m[1] : '01';
                             })()).padStart(2, '0')}
                             {activeViewingQuote.codiceOrigine && (
-                              <span className="font-semibold text-amber-800 text-[11px]">
+                              <span className="font-semibold text-amber-800 text-xs">
                                 (Integrazione di {activeViewingQuote.codiceOrigine})
                               </span>
                             )}
@@ -6033,7 +7213,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       {onCreateAccettazioneFromPreventivo && (
                         <button
                           onClick={() => onCreateAccettazioneFromPreventivo(activeViewingQuote.id)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border transition text-xs font-extrabold cursor-pointer shadow-2xs ${
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border transition text-[13px] font-extrabold cursor-pointer shadow-2xs ${
                             activeViewingQuote.stato === 'Approvato'
                               ? 'bg-teal-600 text-white hover:bg-teal-700 border-teal-700'
                               : 'bg-teal-50 text-teal-800 hover:bg-teal-600 hover:text-white border-teal-200'
@@ -6046,7 +7226,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                       <button
                         onClick={() => handleOpenEditPreventivo(activeViewingQuote)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-600 hover:text-white rounded-lg border border-blue-200 transition text-xs font-bold cursor-pointer shadow-2xs"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-600 hover:text-white rounded-lg border border-blue-200 transition text-[13px] font-bold cursor-pointer shadow-2xs"
                         title="Modifica questo preventivo"
                       >
                         <Pencil className="h-3.5 w-3.5" />
@@ -6055,7 +7235,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                       <button
                         onClick={() => handleCloneOrRevisionQuote(activeViewingQuote, true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 text-amber-800 hover:bg-amber-600 hover:text-white rounded-lg border border-amber-200 transition text-xs font-bold cursor-pointer shadow-2xs"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 text-amber-800 hover:bg-amber-600 hover:text-white rounded-lg border border-amber-200 transition text-[13px] font-bold cursor-pointer shadow-2xs"
                         title="Crea una revisione o un'offerta integrativa per prove aggiuntive"
                       >
                         <Copy className="h-3.5 w-3.5" />
@@ -6064,7 +7244,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                       <button
                         onClick={() => handleOpenSaveAsPackage(activeViewingQuote)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white rounded-lg border border-emerald-200 transition text-xs font-bold cursor-pointer shadow-2xs"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white rounded-lg border border-emerald-200 transition text-[13px] font-bold cursor-pointer shadow-2xs"
                         title="Salva questo preventivo come pacchetto di analisi riutilizzabile"
                       >
                         <FolderPlus className="h-3.5 w-3.5" />
@@ -6079,7 +7259,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           } catch (err) {}
                           setPrintPreviewQuote(activeViewingQuote);
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-purple-50 hover:bg-purple-600 text-purple-700 hover:text-white rounded-lg border border-purple-200 transition text-xs font-bold cursor-pointer shadow-2xs"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-purple-50 hover:bg-purple-600 text-purple-700 hover:text-white rounded-lg border border-purple-200 transition text-[13px] font-bold cursor-pointer shadow-2xs"
                         title="Vedi anteprima di stampa ufficiale"
                       >
                         <Printer className="h-3.5 w-3.5" />
@@ -6089,12 +7269,12 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   </div>
 
                   {/* Contenitore Principale Voci Preventivo */}
-                  <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4 text-xs">
+                  <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4 text-[13px]">
                     {/* Intestazione Preventivo & Validità */}
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200">
                       <div>
                         <div className="flex items-center gap-2.5 flex-wrap">
-                          <h3 className="text-lg font-black text-slate-800 font-mono flex items-center gap-2">
+                          <h3 className="text-xl font-black text-slate-800 font-mono flex items-center gap-2">
                             <FileText className="h-5 w-5 text-blue-600" />
                             {activeViewingQuote.codice}
                           </h3>
@@ -6253,21 +7433,21 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     {(() => {
                       const cl = clients.find(c => c.id === activeViewingQuote.clienteId);
                       return (
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-slate-50/70 p-3.5 rounded-xl border border-slate-200/80 text-xs">
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-slate-50/70 p-3.5 rounded-xl border border-slate-200/80 text-[13px]">
                           <div>
-                            <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider block">Intestatario / Cliente:</span>
-                            <span className="font-black text-slate-900 text-sm block mt-0.5">{cl?.denominazione || getClienteName(activeViewingQuote.clienteId)}</span>
-                            {cl?.email && <span className="text-[10.5px] text-slate-500 block truncate">Email: {cl.email}</span>}
+                            <span className="text-[11px] font-black uppercase text-slate-400 tracking-wider block">Intestatario / Cliente:</span>
+                            <span className="font-black text-slate-900 text-[15px] block mt-0.5">{cl?.denominazione || getClienteName(activeViewingQuote.clienteId)}</span>
+                            {cl?.email && <span className="text-xs text-slate-500 block truncate">Email: {cl.email}</span>}
                           </div>
                           <div>
-                            <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider block">P.IVA / Codice Fiscale:</span>
+                            <span className="text-[11px] font-black uppercase text-slate-400 tracking-wider block">P.IVA / Codice Fiscale:</span>
                             <span className="font-mono font-bold text-slate-700 block mt-0.5">{cl?.partitaIva || cl?.codiceFiscale || 'N.D.'}</span>
-                            {cl?.pec && <span className="text-[10.5px] text-slate-500 block truncate">PEC: {cl.pec}</span>}
+                            {cl?.pec && <span className="text-xs text-slate-500 block truncate">PEC: {cl.pec}</span>}
                           </div>
                           <div>
-                            <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider block">Indirizzo & Recapiti:</span>
+                            <span className="text-[11px] font-black uppercase text-slate-400 tracking-wider block">Indirizzo & Recapiti:</span>
                             <span className="text-slate-700 block mt-0.5">{cl?.indirizzo ? `${cl.indirizzo}${cl.comune ? ` - ${cl.comune}` : ''}` : 'N.D.'}</span>
-                            {cl?.telefono && <span className="text-[10.5px] text-slate-500 block">Tel: {cl.telefono}</span>}
+                            {cl?.telefono && <span className="text-xs text-slate-500 block">Tel: {cl.telefono}</span>}
                           </div>
                         </div>
                       );
@@ -6361,19 +7541,22 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       return (
                         <div className="space-y-3 pt-2">
                           <div className="flex justify-between items-center">
-                            <div className="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-2">
+                            <div className="text-[13px] font-black text-slate-700 uppercase tracking-wider flex flex-wrap items-center gap-2">
                               <span>📊 Voci e Prove del Tariffario Inclusi</span>
-                              <span className="text-[10px] bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-0.5 rounded-full font-bold font-mono">
+                              <span className="text-[11.5px] bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-0.5 rounded-full font-bold font-mono">
                                 {totVoci} {totVoci === 1 ? 'Voce' : 'Voci'} ({activeViewingQuote.proveSelezionate?.length || 0} Prove, {activeViewingQuote.pacchettiSelezionati?.length || 0} Pacchetti)
+                              </span>
+                              <span className="text-[11px] bg-slate-100 text-slate-600 border border-slate-200 px-2 py-0.5 rounded-full font-semibold normal-case tracking-normal print:hidden">
+                                ⇅ Usa ▲ / ▼ per riordinare le prove
                               </span>
                             </div>
                           </div>
 
                           <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-2xs">
-                            <table className="w-full text-left border-collapse text-xs">
+                            <table className="w-full text-left border-collapse text-[13px]">
                               <thead>
                                 <tr 
-                                  className="bg-[#f2e8dc] text-[#4a3525] font-bold text-[10px] uppercase tracking-wider border-b border-[#dfd2c4]"
+                                  className="bg-[#f2e8dc] text-[#4a3525] font-bold text-[11px] uppercase tracking-wider border-b border-[#dfd2c4]"
                                   style={{ backgroundColor: '#f2e8dc', color: '#4a3525' }}
                                 >
                                   <th className="py-2.5 px-3.5">Prova / Pacchetto / Parametro</th>
@@ -6390,7 +7573,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-200">
-                                {renderGroupedItems(activeViewingQuote, isPriceHidden, false)}
+                                {renderGroupedItems(activeViewingQuote, isPriceHidden, false, true)}
                               </tbody>
                             </table>
                           </div>
@@ -6405,23 +7588,23 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       return (
                         <div className="py-3.5 px-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                           <div className="flex justify-between items-center pb-2 border-b border-slate-200">
-                            <span className="font-black text-slate-700 uppercase text-[10px] tracking-wider flex items-center gap-1.5">
+                            <span className="font-black text-slate-700 uppercase text-[11.5px] tracking-wider flex items-center gap-1.5">
                               📋 Modalità, Clausole e Condizioni di Fornitura Applicate ({activeConds.length})
                             </span>
-                            <span className="text-[10px] bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded font-bold">
+                            <span className="text-[11px] bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded font-bold">
                               {activeViewingQuote.validitaOfferta || 'Validità 90 Giorni'}
                             </span>
                           </div>
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[13px]">
                             {activeConds.map((cond, cIdx) => (
                               <div key={cond.key || cIdx} className="bg-white p-2.5 rounded-lg border border-slate-200/80 shadow-2xs space-y-1">
-                                <span className="font-extrabold text-[10px] text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
-                                  <span className="w-3.5 h-3.5 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center text-[9px] font-black">
+                                <span className="font-extrabold text-[11.5px] text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
+                                  <span className="w-4 h-4 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center text-[10px] font-black">
                                     {cIdx + 1}
                                   </span>
                                   {cond.label}:
                                 </span>
-                                <div className="text-[11px] text-slate-700 pl-5 whitespace-pre-line leading-relaxed font-sans">
+                                <div className="text-[12.5px] text-slate-700 pl-5 whitespace-pre-line leading-relaxed font-sans">
                                   {cond.text}
                                 </div>
                               </div>
@@ -6503,36 +7686,36 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           <div className="w-full sm:w-80 bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2 shadow-2xs">
                             {detailCatSummary.scontoTotaleApplicato > 0 && activeViewingQuote.scontoPercentuale ? (
                               <>
-                                <div className="flex justify-between text-slate-500 font-medium text-xs">
+                                <div className="flex justify-between text-slate-500 font-medium text-[13px]">
                                   <span>Imponibile Lordo:</span>
                                   <span className="font-mono font-bold text-slate-700">€{(activeViewingQuote.totale + detailCatSummary.scontoTotaleApplicato).toFixed(2)}</span>
                                 </div>
-                                <div className="flex justify-between text-rose-600 font-bold text-xs bg-rose-50 px-2 py-1 rounded-lg border border-rose-100">
+                                <div className="flex justify-between text-rose-600 font-bold text-[13px] bg-rose-50 px-2 py-1 rounded-lg border border-rose-100">
                                   <span>Sconto Applicato ({activeViewingQuote.scontoPercentuale}%):</span>
                                   <span className="font-mono">-€{detailCatSummary.scontoTotaleApplicato.toFixed(2)}</span>
                                 </div>
                               </>
                             ) : null}
-                            <div className="flex justify-between items-center text-xs font-bold text-slate-800">
+                            <div className="flex justify-between items-center text-[13px] font-bold text-slate-800">
                               <span className="flex items-center gap-1.5 flex-wrap">
                                 Imponibile Netto:
                                 {activeViewingQuote.isTotaleManualeForfait ? (
-                                  <span className="px-1.5 py-0.5 text-[8px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">A Forfait</span>
+                                  <span className="px-1.5 py-0.5 text-[9px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">A Forfait</span>
                                 ) : detailCatSummary.hasAnyGroupForfait ? (
-                                  <span className="px-1.5 py-0.5 text-[8px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">
+                                  <span className="px-1.5 py-0.5 text-[9px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">
                                     {detailCatSummary.allIncludedGroupsForfait ? 'A Forfait' : 'Forfait Categorie'}
                                   </span>
                                 ) : null}
                               </span>
                               <span className="font-mono">{formatEuroIt(detailVat.imponibileNetto)}</span>
                             </div>
-                            <div className="flex justify-between items-center text-xs text-slate-600">
+                            <div className="flex justify-between items-center text-[13px] text-slate-600">
                               <span>IVA (22%):</span>
                               <span className="font-mono font-semibold">{formatEuroIt(detailVat.iva)}</span>
                             </div>
                             <div className="bg-slate-900 text-white rounded-xl px-4 py-2.5 flex justify-between items-baseline gap-3 shadow-md mt-1">
-                              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">TOTALE CON IVA:</span>
-                              <span className="text-lg font-black text-amber-400 font-mono">
+                              <span className="text-xs font-bold uppercase tracking-wider text-slate-300">TOTALE CON IVA:</span>
+                              <span className="text-xl font-black text-amber-400 font-mono">
                                 {formatEuroIt(detailVat.totaleConIva)}
                               </span>
                             </div>
@@ -6545,15 +7728,15 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
               ) : (
               /* TABELLA PREVENTIVI */
               <div className="bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden p-5">
-                <h4 className="font-extrabold text-sm text-slate-800 uppercase tracking-wider mb-4 border-b border-slate-100 pb-2 flex justify-between items-center">
+                <h4 className="font-extrabold text-[15px] text-slate-800 uppercase tracking-wider mb-4 border-b border-slate-100 pb-2 flex justify-between items-center">
                   <span>Archivio Storico Preventivi Elaborati</span>
-                  <span className="text-xs font-mono lowercase text-slate-400">fai clic sullo stato per modificarlo rapidamente</span>
+                  <span className="text-[12.5px] font-mono lowercase text-slate-400">fai clic sullo stato per modificarlo rapidamente</span>
                 </h4>
 
                 {/* Pannello Ricerca e Filtri (Richiesta Utente) */}
                 <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-4.5 mb-5 space-y-4">
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-                    <span className="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                    <span className="text-[13px] font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
                       🔎 Filtri di Ricerca ed Ordinamento Preventivi
                     </span>
                     {(prevSearchQuery || prevYearFilter !== 'Tutti' || prevStatusFilter !== 'Tutti' || prevValidityFilter !== 'Tutti' || prevDateFrom || prevDateTo || prevSortBy !== 'data-desc') && (
@@ -6567,7 +7750,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           setPrevDateTo('');
                           setPrevSortBy('data-desc');
                         }}
-                        className="text-[10px] font-black text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-150 px-2.5 py-1 rounded transition flex items-center gap-1 cursor-pointer self-start md:self-auto"
+                        className="text-[11px] font-black text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-150 px-2.5 py-1 rounded transition flex items-center gap-1 cursor-pointer self-start md:self-auto"
                       >
                         Reset Filtri ↩
                       </button>
@@ -6576,7 +7759,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                   {/* Barra Stato Contatori Progressivi Annuali (Verifica immediata numerazione per anno) */}
                   <div className="flex flex-wrap items-center gap-2 pt-1 pb-2 border-b border-slate-200/70">
-                    <span className="text-[10px] font-black uppercase text-slate-500 tracking-wider">
+                    <span className="text-[11px] font-black uppercase text-slate-500 tracking-wider">
                       🔢 Contatori Serie Annuali:
                     </span>
                     {anniNumerazionePreventivi.slice(0, 4).map(y => {
@@ -6587,7 +7770,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           key={y}
                           type="button"
                           onClick={() => setPrevYearFilter(isActiveYear ? 'Tutti' : String(y))}
-                          className={`px-2.5 py-1 rounded-lg text-[10.5px] font-mono font-bold transition cursor-pointer border flex items-center gap-1.5 ${
+                          className={`px-2.5 py-1 rounded-lg text-[11.5px] font-mono font-bold transition cursor-pointer border flex items-center gap-1.5 ${
                             isActiveYear
                               ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
                               : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50/50'
@@ -6607,14 +7790,14 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-3">
                     {/* Barra Ricerca Cliente / Codice */}
                     <div className="sm:col-span-2 md:col-span-3 relative">
-                      <label className="block text-[9px] font-black uppercase text-slate-400 tracking-wider mb-1">Cerca Cliente o Codice</label>
+                      <label className="block text-[10.5px] font-black uppercase text-slate-400 tracking-wider mb-1">Cerca Cliente o Codice</label>
                       <div className="relative">
                         <input
                           type="text"
                           value={prevSearchQuery}
                           onChange={(e) => setPrevSearchQuery(e.target.value)}
                           placeholder="Digita P.IVA, cliente o codice..."
-                          className="w-full text-xs font-bold pl-8.5 pr-7 py-1.5 bg-white border border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 rounded-lg outline-none placeholder-slate-400 text-slate-805"
+                          className="w-full text-[13px] font-bold pl-8.5 pr-7 py-1.5 bg-white border border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 rounded-lg outline-none placeholder-slate-400 text-slate-805"
                         />
                         <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                         {prevSearchQuery && (
@@ -6630,11 +7813,11 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                     {/* Filtro per Anno Serie */}
                     <div className="md:col-span-1">
-                      <label className="block text-[9px] font-black uppercase text-slate-400 tracking-wider mb-1">Anno Serie</label>
+                      <label className="block text-[10.5px] font-black uppercase text-slate-400 tracking-wider mb-1">Anno Serie</label>
                       <select
                         value={prevYearFilter}
                         onChange={(e) => setPrevYearFilter(e.target.value)}
-                        className="w-full text-xs font-bold p-1.5 bg-white border border-slate-200 focus:border-blue-500 rounded-lg outline-none text-slate-805 cursor-pointer"
+                        className="w-full text-[13px] font-bold p-1.5 bg-white border border-slate-200 focus:border-blue-500 rounded-lg outline-none text-slate-805 cursor-pointer"
                       >
                         <option value="Tutti">📅 Tutti</option>
                         {anniNumerazionePreventivi.map(y => (
@@ -6645,11 +7828,11 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                     {/* Filtro per Stato */}
                     <div className="md:col-span-2">
-                      <label className="block text-[9px] font-black uppercase text-slate-400 tracking-wider mb-1">Stato</label>
+                      <label className="block text-[10.5px] font-black uppercase text-slate-400 tracking-wider mb-1">Stato</label>
                       <select
                         value={prevStatusFilter}
                         onChange={(e) => setPrevStatusFilter(e.target.value)}
-                        className="w-full text-xs font-bold p-1.5 bg-white border border-slate-200 focus:border-blue-500 rounded-lg outline-none text-slate-805 cursor-pointer"
+                        className="w-full text-[13px] font-bold p-1.5 bg-white border border-slate-200 focus:border-blue-500 rounded-lg outline-none text-slate-805 cursor-pointer"
                       >
                         <option value="Tutti">🟢 Tutti gli stati</option>
                         <option value="In Approvazione">⏳ In Approvazione</option>
@@ -6661,11 +7844,11 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                     {/* Filtro per Validità Offerta */}
                     <div className="md:col-span-2">
-                      <label className="block text-[9px] font-black uppercase text-slate-400 tracking-wider mb-1">Validità Offerta</label>
+                      <label className="block text-[10.5px] font-black uppercase text-slate-400 tracking-wider mb-1">Validità Offerta</label>
                       <select
                         value={prevValidityFilter}
                         onChange={(e) => setPrevValidityFilter(e.target.value)}
-                        className="w-full text-xs font-bold p-1.5 bg-white border border-slate-200 focus:border-blue-500 rounded-lg outline-none text-slate-805 cursor-pointer"
+                        className="w-full text-[13px] font-bold p-1.5 bg-white border border-slate-200 focus:border-blue-500 rounded-lg outline-none text-slate-805 cursor-pointer"
                       >
                         <option value="Tutti">⏱️ Qualsiasi scadenza</option>
                         <option value="Validi">⏳ Offerte Valide</option>
@@ -6676,33 +7859,33 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                     {/* Range Date - DA */}
                     <div className="md:col-span-1">
-                      <label className="block text-[9px] font-black uppercase text-slate-400 tracking-wider mb-1">Dal</label>
+                      <label className="block text-[10.5px] font-black uppercase text-slate-400 tracking-wider mb-1">Dal</label>
                       <input
                         type="date"
                         value={prevDateFrom}
                         onChange={(e) => setPrevDateFrom(e.target.value)}
-                        className="w-full text-xs font-bold p-1 bg-white border border-slate-200 focus:border-blue-500 rounded-lg outline-none text-slate-855 cursor-pointer"
+                        className="w-full text-[13px] font-bold p-1 bg-white border border-slate-200 focus:border-blue-500 rounded-lg outline-none text-slate-855 cursor-pointer"
                       />
                     </div>
 
                     {/* Range Date - A */}
                     <div className="md:col-span-1">
-                      <label className="block text-[9px] font-black uppercase text-slate-400 tracking-wider mb-1">Al</label>
+                      <label className="block text-[10.5px] font-black uppercase text-slate-400 tracking-wider mb-1">Al</label>
                       <input
                         type="date"
                         value={prevDateTo}
                         onChange={(e) => setPrevDateTo(e.target.value)}
-                        className="w-full text-xs font-bold p-1 bg-white border border-slate-200 focus:border-blue-500 rounded-lg outline-none text-slate-855 cursor-pointer"
+                        className="w-full text-[13px] font-bold p-1 bg-white border border-slate-200 focus:border-blue-500 rounded-lg outline-none text-slate-855 cursor-pointer"
                       />
                     </div>
 
                     {/* Ordinamento */}
                     <div className="md:col-span-2">
-                      <label className="block text-[9px] font-black uppercase text-slate-400 tracking-wider mb-1">Ordina per</label>
+                      <label className="block text-[10.5px] font-black uppercase text-slate-400 tracking-wider mb-1">Ordina per</label>
                       <select
                         value={prevSortBy}
                         onChange={(e) => setPrevSortBy(e.target.value)}
-                        className="w-full text-xs font-bold p-1.5 bg-white border border-slate-200 focus:border-blue-500 rounded-lg outline-none text-slate-805 cursor-pointer"
+                        className="w-full text-[13px] font-bold p-1.5 bg-white border border-slate-200 focus:border-blue-500 rounded-lg outline-none text-slate-805 cursor-pointer"
                       >
                         <option value="data-desc">📅 Più recenti</option>
                         <option value="data-asc">📅 Meno recenti</option>
@@ -6726,33 +7909,33 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     return (
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5 animate-fadeIn">
                         <div className="bg-slate-50 border border-slate-200/80 p-3 rounded-xl text-left">
-                          <span className="block text-[9px] font-black text-slate-400 uppercase tracking-widest">Totale Preventivi</span>
-                          <span className="text-base font-black text-slate-800 font-mono leading-none block mt-1">{filteredQuotesCount}</span>
-                          <span className="text-[9.5px] font-medium text-slate-400 block mt-0.5">su {preventivi.length} registrati</span>
+                          <span className="block text-[10.5px] font-black text-slate-400 uppercase tracking-widest">Totale Preventivi</span>
+                          <span className="text-lg font-black text-slate-800 font-mono leading-none block mt-1">{filteredQuotesCount}</span>
+                          <span className="text-[11px] font-medium text-slate-400 block mt-0.5">su {preventivi.length} registrati</span>
                         </div>
 
                         <div className="bg-emerald-50/30 border border-emerald-100 p-3 rounded-xl text-left">
-                          <span className="block text-[9px] font-black text-emerald-800/80 uppercase tracking-widest">Approvati</span>
-                          <span className="text-base font-black text-emerald-700 font-mono leading-none block mt-1">
+                          <span className="block text-[10.5px] font-black text-emerald-800/80 uppercase tracking-widest">Approvati</span>
+                          <span className="text-lg font-black text-emerald-700 font-mono leading-none block mt-1">
                             €{filteredApprovatiSum.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </span>
-                          <span className="text-[9.5px] font-bold text-emerald-600 block mt-0.5">{approvedCount} preventivi</span>
+                          <span className="text-[11px] font-bold text-emerald-600 block mt-0.5">{approvedCount} preventivi</span>
                         </div>
 
                         <div className="bg-amber-50/30 border border-amber-100 p-3 rounded-xl text-left">
-                          <span className="block text-[9px] font-black text-amber-800/80 uppercase tracking-widest">In Approvazione</span>
-                          <span className="text-base font-black text-amber-700 font-mono leading-none block mt-1">
+                          <span className="block text-[10.5px] font-black text-amber-800/80 uppercase tracking-widest">In Approvazione</span>
+                          <span className="text-lg font-black text-amber-700 font-mono leading-none block mt-1">
                             €{filteredPendingSum.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </span>
-                          <span className="text-[9.5px] font-bold text-amber-600 block mt-0.5">{pendingCount} in attesa</span>
+                          <span className="text-[11px] font-bold text-amber-600 block mt-0.5">{pendingCount} in attesa</span>
                         </div>
 
                         <div className="bg-slate-50 border border-slate-200/80 p-3 rounded-xl text-left">
-                          <span className="block text-[9px] font-black text-slate-400 uppercase tracking-widest">Valore Complessivo</span>
-                          <span className="text-base font-black text-slate-900 font-mono leading-none block mt-1">
+                          <span className="block text-[10.5px] font-black text-slate-400 uppercase tracking-widest">Valore Complessivo</span>
+                          <span className="text-lg font-black text-slate-900 font-mono leading-none block mt-1">
                             €{filteredTotalSum.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </span>
-                          <span className="text-[9.5px] font-medium text-slate-400 block mt-0.5">Imponibile filtrato</span>
+                          <span className="text-[11px] font-medium text-slate-400 block mt-0.5">Imponibile filtrato</span>
                         </div>
                       </div>
                     );
@@ -6760,9 +7943,9 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                 )}
 
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
+                  <table className="w-full text-left border-collapse text-[13px]">
                     <thead>
-                      <tr className="border-b border-slate-100 text-slate-400 font-bold uppercase tracking-wider bg-slate-50/55 text-[10px]">
+                      <tr className="border-b border-slate-100 text-slate-400 font-bold uppercase tracking-wider bg-slate-50/55 text-[11px]">
                         <th className="py-2.5 px-3">Codice</th>
                         <th className="py-2.5 px-3">Protocollo (N° e Data)</th>
                         <th className="py-2.5 px-3">Cliente</th>
@@ -6821,14 +8004,14 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                 </button>
                                 {(prev.isRevisione || prev.revisione || /rev\./i.test(prev.codice)) && (
                                   <div className="mt-1 flex items-center gap-1 flex-wrap">
-                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-black bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs">
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] font-black bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs">
                                       🔄 REV. {String(prev.revisione || (() => {
                                         const m = prev.codice.match(/Rev\.\s*(\d+)/i);
                                         return m ? m[1] : '01';
                                       })()).padStart(2, '0')}
                                     </span>
                                     {prev.codiceOrigine && (
-                                      <span className="text-[9px] text-slate-400 font-medium font-mono">
+                                      <span className="text-[10px] text-slate-400 font-medium font-mono">
                                         di {prev.codiceOrigine}
                                       </span>
                                     )}
@@ -6839,13 +8022,13 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                 {editingProtocolId === prev.id ? (
                                   <div className="bg-blue-50/90 border border-blue-200 p-2 rounded-lg space-y-1.5 min-w-[210px] shadow-sm animate-fadeIn" onClick={(e) => e.stopPropagation()}>
                                     <div className="space-y-0.5">
-                                      <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wide">N° Protocollo:</label>
+                                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wide">N° Protocollo:</label>
                                       <input
                                         type="text"
                                         value={protocolNumberInput}
                                         onChange={(e) => setProtocolNumberInput(e.target.value)}
                                         placeholder="es. 2026/045"
-                                        className="w-full text-xs font-mono font-bold px-2 py-1 bg-white border border-blue-300 rounded focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                                        className="w-full text-[13px] font-mono font-bold px-2 py-1 bg-white border border-blue-300 rounded focus:ring-1 focus:ring-blue-500 focus:outline-none"
                                         autoFocus
                                         onKeyDown={(e) => {
                                           if (e.key === 'Enter') handleSaveProtocol(prev);
@@ -6854,12 +8037,12 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                       />
                                     </div>
                                     <div className="space-y-0.5">
-                                      <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wide">Data Protocollo:</label>
+                                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wide">Data Protocollo:</label>
                                       <input
                                         type="date"
                                         value={protocolDateInput}
                                         onChange={(e) => setProtocolDateInput(e.target.value)}
-                                        className="w-full text-xs font-sans px-2 py-1 bg-white border border-blue-300 rounded focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                                        className="w-full text-[13px] font-sans px-2 py-1 bg-white border border-blue-300 rounded focus:ring-1 focus:ring-blue-500 focus:outline-none"
                                         onKeyDown={(e) => {
                                           if (e.key === 'Enter') handleSaveProtocol(prev);
                                           if (e.key === 'Escape') handleCancelEditProtocol();
@@ -6870,7 +8053,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                       <button
                                         type="button"
                                         onClick={() => handleSaveProtocol(prev)}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-bold rounded shadow-2xs cursor-pointer transition"
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11.5px] font-bold rounded shadow-2xs cursor-pointer transition"
                                         title="Salva protocollo"
                                       >
                                         <Check className="h-3 w-3" /> Salva
@@ -6878,7 +8061,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                       <button
                                         type="button"
                                         onClick={handleCancelEditProtocol}
-                                        className="inline-flex items-center gap-1 px-2 py-1 bg-white border border-slate-300 hover:bg-slate-100 text-slate-600 text-[10.5px] font-semibold rounded cursor-pointer transition"
+                                        className="inline-flex items-center gap-1 px-2 py-1 bg-white border border-slate-300 hover:bg-slate-100 text-slate-600 text-[11.5px] font-semibold rounded cursor-pointer transition"
                                         title="Annulla modifiche"
                                       >
                                         <X className="h-3 w-3" /> Annulla
@@ -6888,11 +8071,11 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                 ) : prev.numeroProtocollo ? (
                                   <div className="flex items-center justify-between gap-2 group/prot min-w-[150px]">
                                     <div className="flex flex-col">
-                                      <span className="text-[10.5px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 rounded font-mono inline-block w-fit">
+                                      <span className="text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 rounded font-mono inline-block w-fit">
                                         N° {prev.numeroProtocollo}
                                       </span>
                                       {prev.dataProtocollo && (
-                                        <span className="text-[10px] text-slate-500 font-sans mt-0.5 flex items-center gap-1">
+                                        <span className="text-[11px] text-slate-500 font-sans mt-0.5 flex items-center gap-1">
                                           <Calendar className="h-3 w-3 text-slate-400" />
                                           {formatDateItalianFullMonth(prev.dataProtocollo)}
                                         </span>
@@ -6911,7 +8094,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                   <button
                                     type="button"
                                     onClick={() => handleStartEditProtocol(prev)}
-                                    className="text-[11px] font-medium text-slate-400 hover:text-blue-600 border border-dashed border-slate-300 hover:border-blue-400 hover:bg-blue-50/40 px-2.5 py-1 rounded-lg transition cursor-pointer inline-flex items-center gap-1"
+                                    className="text-xs font-medium text-slate-400 hover:text-blue-600 border border-dashed border-slate-300 hover:border-blue-400 hover:bg-blue-50/40 px-2.5 py-1 rounded-lg transition cursor-pointer inline-flex items-center gap-1"
                                     title="Inserisci manualmente numero di protocollo e data"
                                   >
                                     <Plus className="h-3 w-3" />
@@ -6919,7 +8102,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                   </button>
                                 )}
                               </td>
-                              <td className="py-3 px-3 font-semibold">
+                              <td className="py-3 px-3 font-semibold text-[13.5px]">
                                 {onGoToClient ? (
                                   <button
                                     type="button"
@@ -6940,7 +8123,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                       <button
                                         type="button"
                                         onClick={() => onGoToAccettazione?.(linkedAccs[0].id, `Preventivo ${prev.codice}`)}
-                                        className="text-[9.5px] font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded inline-flex items-center gap-1 cursor-pointer transition"
+                                        className="text-[10.5px] font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded inline-flex items-center gap-1 cursor-pointer transition"
                                         title={`Vai ai campioni collegati (${linkedAccs.map(a => a.codiceAccettazione).join(', ')})`}
                                       >
                                         <TestTubeDiagonal className="h-2.5 w-2.5 text-indigo-600" />
@@ -6951,7 +8134,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                         <button
                                           type="button"
                                           onClick={() => onGoToFatturazione(prev.codice, `Preventivo ${prev.codice}`)}
-                                          className="text-[9.5px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded inline-flex items-center gap-1 cursor-pointer transition"
+                                          className="text-[10.5px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded inline-flex items-center gap-1 cursor-pointer transition"
                                           title="Vedi pratiche di fatturazione collegate a questo preventivo"
                                         >
                                           <BadgeEuro className="h-2.5 w-2.5 text-amber-600" />
@@ -6972,8 +8155,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                   if (status.expired) {
                                     return (
                                       <div className="flex flex-col gap-0.5" title={`Data Scadenza: ${scadenzaFormattata} (Validità: ${prev.validitaOfferta || '90 Giorni'})`}>
-                                        <span className="text-slate-400 line-through font-medium text-[11px]">{emissioneFormattata}</span>
-                                        <span className="text-[10.5px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md inline-flex items-center gap-1 w-fit mt-0.5">
+                                        <span className="text-slate-400 line-through font-medium text-xs">{emissioneFormattata}</span>
+                                        <span className="text-[11.5px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md inline-flex items-center gap-1 w-fit mt-0.5">
                                           Scaduto ({scadenzaFormattata})
                                         </span>
                                       </div>
@@ -6981,8 +8164,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                   } else if (status.isToday) {
                                     return (
                                       <div className="flex flex-col gap-0.5" title={`Data Scadenza: ${scadenzaFormattata} (Validità: ${prev.validitaOfferta || '90 Giorni'})`}>
-                                        <span className="text-slate-800 font-semibold text-[11px]">{emissioneFormattata}</span>
-                                        <span className="text-[10.5px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md inline-flex items-center gap-1 w-fit mt-0.5">
+                                        <span className="text-slate-800 font-semibold text-xs">{emissioneFormattata}</span>
+                                        <span className="text-[11.5px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md inline-flex items-center gap-1 w-fit mt-0.5">
                                           Scade oggi ({scadenzaFormattata})
                                         </span>
                                       </div>
@@ -6990,8 +8173,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                   } else if (status.daysLeft <= 30) {
                                     return (
                                       <div className="flex flex-col gap-0.5" title={`Data Scadenza: ${scadenzaFormattata} (Validità: ${prev.validitaOfferta || '90 Giorni'})`}>
-                                        <span className="text-slate-700 font-medium text-[11px]">{emissioneFormattata}</span>
-                                        <span className="text-[10.5px] font-semibold text-amber-700">
+                                        <span className="text-slate-700 font-medium text-xs">{emissioneFormattata}</span>
+                                        <span className="text-[11.5px] font-semibold text-amber-700">
                                           Scade tra {status.daysLeft} gg · {scadenzaFormattata}
                                         </span>
                                       </div>
@@ -6999,8 +8182,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                   } else {
                                     return (
                                       <div className="flex flex-col gap-0.5" title={`Data Scadenza: ${scadenzaFormattata} (Validità: ${prev.validitaOfferta || '90 Giorni'})`}>
-                                        <span className="text-slate-700 font-medium text-[11px]">{emissioneFormattata}</span>
-                                        <span className="text-[10.5px] text-emerald-700 font-medium">
+                                        <span className="text-slate-700 font-medium text-xs">{emissioneFormattata}</span>
+                                        <span className="text-[11.5px] text-emerald-700 font-medium">
                                           Valido {status.daysLeft} gg · {scadenzaFormattata}
                                         </span>
                                       </div>
@@ -7009,16 +8192,16 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                 })()}
                               </td>
                               <td className="py-3 px-3">
-                                <span className="font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded text-[11px]">
+                                <span className="font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded text-xs">
                                   {totVoci} {totVoci === 1 ? 'voce' : 'voci'}
                                 </span>
                               </td>
                               <td className="py-3 px-3 text-right font-mono">
-                                <span className="font-extrabold text-slate-800 block">
+                                <span className="font-extrabold text-[14px] text-slate-800 block">
                                   €{prev.totale.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                 </span>
                                 {prev.scontoPercentuale && prev.scontoPercentuale > 0 ? (
-                                  <span className="text-[9px] font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-100 inline-block mt-0.5">
+                                  <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-100 inline-block mt-0.5">
                                     Sconto {prev.scontoPercentuale}%
                                   </span>
                                 ) : null}
@@ -7026,7 +8209,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                               <td className="py-3 px-3 text-center">
                                 <button
                                   onClick={() => handleToggleState(prev.id, prev.stato)}
-                                  className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold tracking-wide uppercase transition cursor-pointer select-none inline-flex items-center gap-1 ${
+                                  className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold tracking-wide uppercase transition cursor-pointer select-none inline-flex items-center gap-1 ${
                                     prev.stato === 'Approvato'
                                       ? 'bg-emerald-50 text-emerald-700 border border-emerald-100'
                                       : prev.stato === 'In Approvazione'
@@ -7050,7 +8233,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                   {prev.stato === 'Approvato' && onCreateAccettazioneFromPreventivo && (
                                     <button
                                       onClick={() => onCreateAccettazioneFromPreventivo(prev.id)}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 text-white hover:bg-emerald-700 rounded-lg transition text-[11px] font-semibold cursor-pointer h-[26px] shadow-2xs"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 text-white hover:bg-emerald-700 rounded-lg transition text-xs font-semibold cursor-pointer h-[28px] shadow-2xs"
                                       title="Crea subito una Nuova Accettazione Campione agganciata a questo preventivo approvato"
                                     >
                                       <TestTubeDiagonal className="h-3 w-3" />
@@ -7061,7 +8244,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                   {/* Pulsante Crea Pacchetto */}
                                   <button
                                     onClick={() => handleOpenSaveAsPackage(prev)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 rounded-lg border border-slate-200 transition text-[11px] font-medium cursor-pointer h-[26px]"
+                                    className="inline-flex items-center gap-1 px-2 py-1 bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 rounded-lg border border-slate-200 transition text-xs font-medium cursor-pointer h-[28px]"
                                     title="Salva questo preventivo come pacchetto di analisi riutilizzabile"
                                   >
                                     <FolderPlus className="h-3 w-3 text-slate-400" />
@@ -7071,7 +8254,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                   {/* Pulsante Revisiona / Integra */}
                                   <button
                                     onClick={() => handleCloneOrRevisionQuote(prev, true)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 rounded-lg border border-slate-200 transition text-[11px] font-medium cursor-pointer h-[26px]"
+                                    className="inline-flex items-center gap-1 px-2 py-1 bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 rounded-lg border border-slate-200 transition text-xs font-medium cursor-pointer h-[28px]"
                                     title="Crea una revisione o un'offerta integrativa per prove aggiuntive"
                                   >
                                     <Copy className="h-3 w-3 text-slate-400" />
@@ -7081,7 +8264,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                   {false && (
                                     <button
                                       onClick={() => handleExportCSV(prev)}
-                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white text-slate-600 hover:bg-slate-50 rounded-lg border border-slate-200 transition text-[11px] font-medium cursor-pointer h-[26px]"
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white text-slate-600 hover:bg-slate-50 rounded-lg border border-slate-200 transition text-xs font-medium cursor-pointer h-[28px]"
                                       title="Esporta i dettagli delle prove in CSV"
                                     >
                                       <Download className="h-3 w-3" />
@@ -7097,7 +8280,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                                       } catch (err) {}
                                       setPrintPreviewQuote(prev);
                                     }}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition text-[11px] font-semibold cursor-pointer h-[26px] shadow-2xs"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition text-xs font-semibold cursor-pointer h-[28px] shadow-2xs"
                                     title="Vedi anteprima di stampa ufficiale"
                                     id={`btn-stampa-${prev.id}`}
                                   >
@@ -7139,7 +8322,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       value={packSearchTerm}
                       onChange={(e) => setPackSearchTerm(e.target.value)}
                       placeholder="Cerca pacchetto per nome, descrizione o prova inclusa..."
-                      className="w-full pl-9 pr-8 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                      className="w-full pl-9 pr-8 py-1.5 text-[13.5px] font-semibold border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
                     />
                     {packSearchTerm && (
                       <button
@@ -7157,7 +8340,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                         key={cat}
                         type="button"
                         onClick={() => setPackCategoryFilter(cat)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                           packCategoryFilter === cat
                             ? 'bg-purple-600 text-white shadow-2xs'
                             : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -7181,19 +8364,20 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       if (!packSearchTerm.trim()) return true;
                       const q = packSearchTerm.toLowerCase();
                       const matchName = (pack.nome || '').toLowerCase().includes(q) || (pack.descrizione || '').toLowerCase().includes(q) || (pack.categoriaMerceologica || '').toLowerCase().includes(q);
-                      const matchProva = pack.proveIds.some(pid => (getProvaInfo(pid)?.nome || '').toLowerCase().includes(q));
+                      const matchProva = (pack.proveIds || []).some(pid => (getProvaInfo(pid)?.nome || '').toLowerCase().includes(q));
                       return matchName || matchProva;
                     })
                     .map(pack => {
-                    const totalSinglePrices = pack.proveIds.reduce((sum, pid) => sum + (getProvaInfo(pid)?.prezzoListino || 0), 0);
-                    const discountAmount = totalSinglePrices - pack.prezzoScontato;
+                    const packProveIds = Array.isArray(pack.proveIds) ? pack.proveIds : [];
+                    const totalSinglePrices = packProveIds.reduce((sum, pid) => sum + (Number(getProvaInfo(pid)?.prezzoListino) || 0), 0);
+                    const discountAmount = totalSinglePrices - (Number(pack.prezzoScontato) || 0);
                     const discountPct = totalSinglePrices > 0 ? Math.round((discountAmount / totalSinglePrices) * 100) : 0;
 
                     return (
                       <div key={pack.id} className="bg-white border border-slate-100 rounded-xl p-5 shadow-sm flex flex-col justify-between">
                         <div>
                           <div className="flex justify-between items-start gap-1">
-                            <span className="text-[10px] font-bold text-purple-600 bg-purple-50 border border-purple-100 px-2 py-0.5 rounded-full uppercase tracking-wider">
+                            <span className="text-[11px] font-bold text-purple-600 bg-purple-50 border border-purple-100 px-2 py-0.5 rounded-full uppercase tracking-wider">
                               {pack.categoriaMerceologica}
                             </span>
                             <div className="flex items-center gap-2">
@@ -7218,50 +8402,125 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                             </div>
                           </div>
 
-                          <h5 className="font-extrabold text-sm text-slate-800 mt-2.5 leading-snug">
+                          <h5 className="font-extrabold text-[15.5px] text-slate-800 mt-2.5 leading-snug">
                             {pack.nome}
                           </h5>
 
-                          <p className="text-xs text-slate-400 mt-2 leading-relaxed">
+                          <p className="text-[13px] text-slate-500 mt-2 leading-relaxed">
                             {pack.descrizione || 'Nessuna descrizione commerciale inserita.'}
                           </p>
 
                           {/* Prove incluse */}
                           <div className="mt-4 space-y-2 border-t border-slate-100 pt-3">
-                            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block">
-                              Costituzione del Pacchetto:
-                            </span>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block">
+                                Costituzione del Pacchetto:
+                              </span>
+                              {pack.proveIds.length > 1 && (
+                                <span className="text-[10.5px] font-semibold text-purple-600">
+                                  ⇅ Trascina o ▲/▼
+                                </span>
+                              )}
+                            </div>
                             <ul className="space-y-1.5">
-                              {pack.proveIds.map(pid => {
+                              {pack.proveIds.map((pid, idx) => {
                                 const info = getProvaInfo(pid);
+                                const isDraggingSaved =
+                                  dragSavedPackProva?.packId === pack.id && dragSavedPackProva.index === idx;
                                 return (
-                                  <li key={pid} className="text-xs text-slate-600 flex justify-between items-start gap-1 p-1 hover:bg-slate-50/50 rounded">
-                                    <div className="flex items-start gap-1">
-                                      <ChevronRight className="h-3 w-3 text-purple-400 mt-0.5" />
-                                      <div className="leading-tight">
+                                  <li
+                                    key={pid}
+                                    draggable={pack.proveIds.length > 1}
+                                    onDragStart={() => setDragSavedPackProva({ packId: pack.id, index: idx })}
+                                    onDragOver={(e) => {
+                                      if (dragSavedPackProva?.packId === pack.id) e.preventDefault();
+                                    }}
+                                    onDrop={(e) => {
+                                      e.preventDefault();
+                                      if (dragSavedPackProva?.packId === pack.id && dragSavedPackProva.index !== idx) {
+                                        onUpdatePacchetto({
+                                          ...pack,
+                                          proveIds: moveArrayItem(pack.proveIds, dragSavedPackProva.index, idx)
+                                        });
+                                      }
+                                      setDragSavedPackProva(null);
+                                    }}
+                                    onDragEnd={() => setDragSavedPackProva(null)}
+                                    className={`text-[13px] text-slate-600 flex justify-between items-start gap-1 p-1 rounded transition ${
+                                      isDraggingSaved ? 'bg-purple-50 ring-1 ring-purple-300 opacity-60' : 'hover:bg-slate-50/70'
+                                    }`}
+                                  >
+                                    <div className="flex items-start gap-1 min-w-0 flex-1">
+                                      {pack.proveIds.length > 1 && (
+                                        <span
+                                          className="text-[11px] font-mono font-bold text-purple-600 mt-0.5 cursor-grab active:cursor-grabbing shrink-0 flex items-center"
+                                          title="Trascina per riordinare"
+                                        >
+                                          <GripVertical className="h-3 w-3 text-purple-300" />
+                                          {idx + 1}.
+                                        </span>
+                                      )}
+                                      {pack.proveIds.length <= 1 && (
+                                        <ChevronRight className="h-3 w-3 text-purple-400 mt-0.5 shrink-0" />
+                                      )}
+                                      <div className="leading-tight min-w-0">
                                         <button
                                           type="button"
                                           onClick={() => onGoToProva?.(pid)}
-                                          className="font-semibold text-left text-slate-755 hover:text-purple-750 hover:underline cursor-pointer"
+                                          className="font-semibold text-left text-slate-700 hover:text-purple-700 hover:underline cursor-pointer"
                                           title="Clicca per collegarti a questa prova nell'area PROVE"
                                         >
                                           <span>
                                             {info?.nome || 'Parametro Chimico'}
                                             {info && !info.accreditataAccredia && (
-                                              <sup className="text-slate-700 font-black ml-0.5 text-[8.5px]" title="Prova NON accreditata da ACCREDIA">*</sup>
+                                              <sup className="text-slate-700 font-black ml-0.5 text-[9.5px]" title="Prova NON accreditata da ACCREDIA">*</sup>
                                             )}
                                           </span>
-                                          <span className="text-[9px] text-slate-400 font-normal ml-1 shrink-0 bg-slate-100 px-1 py-0.2 rounded">(collega 🔗)</span>
+                                          <span className="text-[10px] text-slate-400 font-normal ml-1 shrink-0 bg-slate-100 px-1 py-0.2 rounded">(collega 🔗)</span>
                                           {info && (
-                                            <span className="text-[9px] text-slate-400 block font-mono">
+                                            <span className="text-[11px] text-slate-500 block font-mono mt-0.5">
                                               {info.metodoAnalitico} {info.accreditataAccredia && '• Accredia 🛡️'}
                                             </span>
                                           )}
                                         </button>
                                       </div>
                                     </div>
-                                    <div className="text-right whitespace-nowrap ml-2">
-                                      <span className="font-mono text-slate-500 text-[10px]">€{info?.prezzoListino.toFixed(2)}</span>
+                                    <div className="flex items-center gap-1 shrink-0 ml-1">
+                                      {pack.proveIds.length > 1 && (
+                                        <div className="inline-flex items-center gap-0.5">
+                                          <button
+                                            type="button"
+                                            disabled={idx === 0}
+                                            onClick={() =>
+                                              onUpdatePacchetto({
+                                                ...pack,
+                                                proveIds: moveArrayItem(pack.proveIds, idx, idx - 1)
+                                              })
+                                            }
+                                            className="p-0.5 rounded text-slate-400 hover:text-purple-700 hover:bg-purple-50 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                                            title="Sposta prova su"
+                                          >
+                                            <ChevronUp className="h-3 w-3" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={idx === pack.proveIds.length - 1}
+                                            onClick={() =>
+                                              onUpdatePacchetto({
+                                                ...pack,
+                                                proveIds: moveArrayItem(pack.proveIds, idx, idx + 1)
+                                              })
+                                            }
+                                            className="p-0.5 rounded text-slate-400 hover:text-purple-700 hover:bg-purple-50 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                                            title="Sposta prova giù"
+                                          >
+                                            <ChevronDown className="h-3 w-3" />
+                                          </button>
+                                        </div>
+                                      )}
+                                      <span className="font-mono text-slate-500 text-xs whitespace-nowrap">
+                                        {info ? `€${(Number(info.prezzoListino) || 0).toFixed(2)}` : '—'}
+                                      </span>
                                     </div>
                                   </li>
                                 );
@@ -7269,12 +8528,12 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                             </ul>
 
                             {totalSinglePrices > 0 && (
-                              <div className="bg-purple-50/30 rounded-lg p-2.5 mt-2.5 border border-purple-100/50 text-[10px] space-y-0.5">
+                              <div className="bg-purple-50/30 rounded-lg p-2.5 mt-2.5 border border-purple-100/50 text-xs space-y-0.5">
                                 <div className="flex justify-between font-bold text-purple-950">
                                   <span>Valore di listino cumulat.:</span>
                                   <span className="font-mono">€{totalSinglePrices.toFixed(2)}</span>
                                 </div>
-                                <div className="flex justify-between text-purple-700 font-semibold text-[9.5px]">
+                                <div className="flex justify-between text-purple-700 font-semibold text-[11px]">
                                   <span>Sconto incorporato:</span>
                                   <span>-{discountPct}% (-€{discountAmount.toFixed(2)})</span>
                                 </div>
@@ -7285,15 +8544,15 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                         <div className="mt-6 pt-3 border-t border-slate-100 flex justify-between items-center bg-slate-50 -mx-5 -mb-5 px-5 py-3 rounded-b-xl">
                           <div>
-                            <span className="text-[10px] font-bold text-slate-500 uppercase block">Tariffa Forfettaria:</span>
-                            <span className="text-base font-extrabold text-purple-700">
+                            <span className="text-[11px] font-bold text-slate-500 uppercase block">Tariffa Forfettaria:</span>
+                            <span className="text-lg font-extrabold text-purple-700">
                               €{pack.prezzoScontato.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </span>
                           </div>
                           <button
                             type="button"
                             onClick={() => handleUsePackageInNewQuote(pack)}
-                            className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-extrabold transition cursor-pointer shadow-2xs flex items-center gap-1"
+                            className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-[13px] font-extrabold transition cursor-pointer shadow-2xs flex items-center gap-1"
                             title="Crea subito un nuovo preventivo con questo pacchetto già inserito nel carrello"
                           >
                             <Plus className="h-3.5 w-3.5" />
@@ -7335,129 +8594,53 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       <button
                         type="button"
                         onClick={() => {
-                        // Ripristina i valori di fabbrica originali
-                        setOpzioniValidita(['30 Giorni', '60 Giorni', '90 Giorni', '120 Giorni']);
-                        setQuoteValidita('90 Giorni');
-                        setDefaultQuoteValidita('90 Giorni');
-                        localStorage.setItem('lab_default_quote_validita', '90 Giorni');
-                        
-                        setOpzioniOggetto([
-                          'In risposta alla Vs. cortese richiesta',
-                          'Offerta per esecuzione di prove analitiche e microbiologiche',
-                          'Proposta commerciale per pacchetto analitico forfettario',
-                          'Controllo qualità periodico ed autocontrollo'
-                        ]);
-                        setQuoteOggetto('In risposta alla Vs. cortese richiesta');
-                        setDefaultQuoteOggetto('In risposta alla Vs. cortese richiesta');
-                        localStorage.setItem('lab_default_quote_oggetto', 'In risposta alla Vs. cortese richiesta');
+                        // Ripristina i valori di fabbrica originali e sincronizza subito in locale + Supabase
+                        const applyResetOpts = (
+                          key: keyof typeof CLAUSE_OPTION_DEFAULTS,
+                          setOpts: React.Dispatch<React.SetStateAction<string[]>>,
+                          defaultKey: string,
+                          defVal: string,
+                          setDef: React.Dispatch<React.SetStateAction<string>>,
+                          setQ: React.Dispatch<React.SetStateAction<string>>
+                        ) => {
+                          const list = [...CLAUSE_OPTION_DEFAULTS[key]];
+                          setOpts(list);
+                          setDef(defVal);
+                          setQ(defVal);
+                          persistClauseSettingImmediate(key, JSON.stringify(list));
+                          persistClauseSettingImmediate(defaultKey, defVal);
+                        };
 
-                        setOpzioniPremessa([
-                          "Provvediamo a trasmettere la nostra migliore proposta commerciale relativa all'esecuzione delle prove analitiche, merceologiche o pacchetti forfettari qui specificati:",
-                          "Con la presente sottoponiamo alla Vs. cortese attenzione la nostra migliore offerta economica ed i termini di esecuzione per i servizi richiesti:",
-                          "Facendo seguito alle intese intercorse e ai programmi di monitoraggio concordati, inviamo di seguito la quotazione analitica:",
-                          "A seguito delle verifiche tecniche e del sopralluogo effettuato, indichiamo il preventivo dettagliato per le determinazioni da eseguire:"
-                        ]);
-                        setQuotePremessa("Provvediamo a trasmettere la nostra migliore proposta commerciale relativa all'esecuzione delle prove analitiche, merceologiche o pacchetti forfettari qui specificati:");
-                        setDefaultQuotePremessa("Provvediamo a trasmettere la nostra migliore proposta commerciale relativa all'esecuzione delle prove analitiche, merceologiche o pacchetti forfettari qui specificati:");
-                        localStorage.setItem('lab_default_quote_premessa', "Provvediamo a trasmettere la nostra migliore proposta commerciale relativa all'esecuzione delle prove analitiche, merceologiche o pacchetti forfettari qui specificati:");
-                        
-                        setOpzioniModalita([
-                          'Pagamento: Rimessa diretta a 30 giorni data fattura fine mese.',
-                          'Pagamento: Bonifico bancario 30 gg. D.F.F.M.',
-                          'Pagamento: Bonifico bancario all\'ordine (anticipato).',
-                          'Pagamento: Rimessa diretta a presentazione fattura.'
-                        ]);
-                        setQuoteModalita(['Pagamento: Rimessa diretta a 30 giorni data fattura fine mese.']);
-                        setDefaultQuoteModalita(['Pagamento: Rimessa diretta a 30 giorni data fattura fine mese.']);
-                        localStorage.setItem('lab_default_quote_modalita_arr', JSON.stringify(['Pagamento: Rimessa diretta a 30 giorni data fattura fine mese.']));
+                        applyResetOpts('lab_opzioni_validita', setOpzioniValidita, 'lab_default_quote_validita', '90 Giorni', setDefaultQuoteValidita, setQuoteValidita);
+                        applyResetOpts('lab_opzioni_oggetto', setOpzioniOggetto, 'lab_default_quote_oggetto', CLAUSE_OPTION_DEFAULTS.lab_opzioni_oggetto[0], setDefaultQuoteOggetto, setQuoteOggetto);
+                        applyResetOpts('lab_opzioni_premessa', setOpzioniPremessa, 'lab_default_quote_premessa', CLAUSE_OPTION_DEFAULTS.lab_opzioni_premessa[0], setDefaultQuotePremessa, setQuotePremessa);
 
-                        setOpzioniCampionamento([
-                          'Campionamento a cura del Cliente.',
-                          'Campionamento a cura dei tecnici del Laboratorio secondo metodiche interne conformi a standard ISO.',
-                          'Campionamento programmato a cura del laboratorio Biochem Analytical su appuntamento.'
-                        ]);
-                        setQuoteCampionamento('Campionamento a cura del Cliente.');
-                        setDefaultQuoteCampionamento('Campionamento a cura del Cliente.');
-                        localStorage.setItem('lab_default_quote_campionamento', 'Campionamento a cura del Cliente.');
+                        const modList = [...CLAUSE_OPTION_DEFAULTS.lab_opzioni_modalita];
+                        const modDef = [modList[0]];
+                        setOpzioniModalita(modList);
+                        setQuoteModalita(modDef);
+                        setDefaultQuoteModalita(modDef);
+                        persistClauseSettingImmediate('lab_opzioni_modalita', JSON.stringify(modList));
+                        persistClauseSettingImmediate('lab_default_quote_modalita_arr', JSON.stringify(modDef));
 
-                        setOpzioniQuantitaCampione([
-                          'Quantità minima indicata per ciascuna determinazione analitica.',
-                          'Almeno 1 Litro in idoneo contenitore sterile monouso (plastica o vetro).',
-                          'Almeno 500g in busta ermetica pulita per campionamento solidi/alimenti.'
-                        ]);
-                        setQuoteQuantitaCampione('Quantità minima indicata per ciascuna determinazione analitica.');
-                        setDefaultQuoteQuantitaCampione('Quantità minima indicata per ciascuna determinazione analitica.');
-                        localStorage.setItem('lab_default_quote_quantita_campione', 'Quantità minima indicata per ciascuna determinazione analitica.');
+                        applyResetOpts('lab_opzioni_campionamento', setOpzioniCampionamento, 'lab_default_quote_campionamento', CLAUSE_OPTION_DEFAULTS.lab_opzioni_campionamento[0], setDefaultQuoteCampionamento, setQuoteCampionamento);
+                        applyResetOpts('lab_opzioni_quantita_campione', setOpzioniQuantitaCampione, 'lab_default_quote_quantita_campione', CLAUSE_OPTION_DEFAULTS.lab_opzioni_quantita_campione[0], setDefaultQuoteQuantitaCampione, setQuoteQuantitaCampione);
+                        applyResetOpts('lab_opzioni_tempo_consegna', setOpzioniTempoConsegna, 'lab_default_quote_tempo_consegna', CLAUSE_OPTION_DEFAULTS.lab_opzioni_tempo_consegna[0], setDefaultQuoteTempoConsegna, setQuoteTempoConsegna);
+                        applyResetOpts('lab_opzioni_invio_rapporto', setOpzioniInvioRapporto, 'lab_default_quote_invio_rapporto', CLAUSE_OPTION_DEFAULTS.lab_opzioni_invio_rapporto[0], setDefaultQuoteInvioRapporto, setQuoteInvioRapporto);
+                        applyResetOpts('lab_opzioni_prova_subappaltata', setOpzioniProvaSubappaltata, 'lab_default_quote_prova_subappaltata', CLAUSE_OPTION_DEFAULTS.lab_opzioni_prova_subappaltata[0], setDefaultQuoteProvaSubappaltata, setQuoteProvaSubappaltata);
+                        applyResetOpts('lab_opzioni_qualita_accredia', setOpzioniNoteQualitaAccredia, 'lab_default_quote_note_qualita_accredia', CLAUSE_OPTION_DEFAULTS.lab_opzioni_qualita_accredia[0], setDefaultQuoteNoteQualitaAccredia, setQuoteNoteQualitaAccredia);
+                        applyResetOpts('lab_opzioni_materiali_campionamento', setOpzioniMaterialiCampionamento, 'lab_default_quote_materiali_campionamento', CLAUSE_OPTION_DEFAULTS.lab_opzioni_materiali_campionamento[0], setDefaultQuoteMaterialiCampionamento, setQuoteMaterialiCampionamento);
+                        applyResetOpts('lab_opzioni_note_accettazione', setOpzioniNoteAccettazione, 'lab_default_quote_note_accettazione', CLAUSE_OPTION_DEFAULTS.lab_opzioni_note_accettazione[0], setDefaultQuoteNoteAccettazione, setQuoteNoteAccettazione);
+                        applyResetOpts('lab_opzioni_altro_condizioni', setOpzioniAltro, 'lab_default_quote_altro', CLAUSE_OPTION_DEFAULTS.lab_opzioni_altro_condizioni[2], setDefaultQuoteAltro, setQuoteAltro);
 
-                        setOpzioniTempoConsegna([
-                          'Entro 7-10 giorni lavorativi a decorrere dalla data di ricevimento dei campioni.',
-                          'Entro 3-5 giorni lavorativi (servizio rapido urgente previa validazione tecnica).',
-                          'Entro 15 giorni lavorativi dalla data ufficiale di accettazione del campione.'
-                        ]);
-                        setQuoteTempoConsegna('Entro 7-10 giorni lavorativi a decorrere dalla data di ricevimento dei campioni.');
-                        setDefaultQuoteTempoConsegna('Entro 7-10 giorni lavorativi a decorrere dalla data di ricevimento dei campioni.');
-                        localStorage.setItem('lab_default_quote_tempo_consegna', 'Entro 7-10 giorni lavorativi a decorrere dalla data di ricevimento dei campioni.');
-
-                        setOpzioniInvioRapporto([
-                          'Invio del Rapporto di Prova in formato PDF firmato digitalmente a mezzo e-mail ordinaria o PEC.',
-                          'Pubblicazione diretta sul Portale Web Clienti del Laboratorio Biochem.',
-                          'Ritiro della copia cartacea stampata del Rapporto di Prova presso la segreteria.'
-                        ]);
-                        setQuoteInvioRapporto('Invio del Rapporto di Prova in formato PDF firmato digitalmente a mezzo e-mail ordinaria o PEC.');
-                        setDefaultQuoteInvioRapporto('Invio del Rapporto di Prova in formato PDF firmato digitalmente a mezzo e-mail ordinaria o PEC.');
-                        localStorage.setItem('lab_default_quote_invio_rapporto', 'Invio del Rapporto di Prova in formato PDF firmato digitalmente a mezzo e-mail ordinaria o PEC.');
-
-                        setOpzioniProvaSubappaltata([
-                          'Le prove analitiche verranno interamente eseguite presso la nostra sede autorizzata.',
-                          'Qualora necessario, alcune determinazioni speciali potranno essere subappaltate a laboratori esterni qualificati Biochem.',
-                          'Subappalto a laboratori esterni accreditati ACCREDIA secondo necessità analitica, chiaramente identificati all\'interno del Rapporto di Prova.'
-                        ]);
-                        setQuoteProvaSubappaltata('Le prove analitiche verranno interamente eseguite presso la nostra sede autorizzata.');
-                        setDefaultQuoteProvaSubappaltata('Le prove analitiche verranno interamente eseguite presso la nostra sede autorizzata.');
-                        localStorage.setItem('lab_default_quote_prova_subappaltata', 'Le prove analitiche verranno interamente eseguite presso la nostra sede autorizzata.');
-
-                        setOpzioniNoteQualitaAccredia([
-                          'Le prove analitiche contrassegnate dal simbolo (*) non sono coperte da accreditamento ACCREDIA.',
-                          'Le analisi sono eseguite in conformità ai requisiti gestionali e tecnici della norma UNI EN ISO/IEC 17025.',
-                          'L\'accreditamento ACCREDIA si riferisce unicamente alle prove indicate ed attesta la competenza tecnica del laboratorio.'
-                        ]);
-                        setQuoteNoteQualitaAccredia('Le prove analitiche contrassegnate dal simbolo (*) non sono coperte da accreditamento ACCREDIA.');
-                        setDefaultQuoteNoteQualitaAccredia('Le prove analitiche contrassegnate dal simbolo (*) non sono coperte da accreditamento ACCREDIA.');
-                        localStorage.setItem('lab_default_quote_note_qualita_accredia', 'Le prove analitiche contrassegnate dal simbolo (*) non sono coperte da accreditamento ACCREDIA.');
-
-                        setOpzioniMaterialiCampionamento([
-                          'Contenitori sterili monouso per campionamento microbiologico forniti gratuitamente dal laboratorio Biochem.',
-                          'Flaconi in vetro scuro con idoneo conservante chimico forniti dal laboratorio su richiesta del cliente.',
-                          'Nessun materiale fornito; campionamento eseguito autonomamente dal cliente con materiale idoneo proprio.'
-                        ]);
-                        setQuoteMaterialiCampionamento('Contenitori sterili monouso per campionamento microbiologico forniti gratuitamente dal laboratorio Biochem.');
-                        setDefaultQuoteMaterialiCampionamento('Contenitori sterili monouso per campionamento microbiologico forniti gratuitamente dal laboratorio Biochem.');
-                        localStorage.setItem('lab_default_quote_materiali_campionamento', 'Contenitori sterili monouso per campionamento microbiologico forniti gratuitamente dal laboratorio Biochem.');
-
-                        setOpzioniNoteAccettazione([
-                          'I campioni vengono accettati dal lunedì al giovedì dalle ore 9:00 alle ore 16:00.',
-                          'All\'atto della consegna, il campione deve essere accompagnato dalla Richiesta di Prova debitamente compilata.',
-                          'I campioni deperibili devono pervenire in regime di refrigerazione controllata (tra +2°C e +8°C).'
-                        ]);
-                        setQuoteNoteAccettazione('I campioni vengono accettati dal lunedì al giovedì dalle ore 9:00 alle ore 16:00.');
-                        setDefaultQuoteNoteAccettazione('I campioni vengono accettati dal lunedì al giovedì dalle ore 9:00 alle ore 16:00.');
-                        localStorage.setItem('lab_default_quote_note_accettazione', 'I campioni vengono accettati dal lunedì al giovedì dalle ore 9:00 alle ore 16:00.');
-
-                        setOpzioniAltro([
-                          'Per qualsiasi contestazione in merito ai risultati, contattare la Direzione Tecnica entro 10 giorni dall\'emissione del RdP.',
-                          'I Rapporti di Prova originali sono conservati in archivio digitale sicuro per un periodo minimo di 10 anni.',
-                          'Nessuna dicitura o condizione aggiuntiva concordata.'
-                        ]);
-                        setQuoteAltro('Nessuna dicitura o condizione aggiuntiva concordata.');
-                        setDefaultQuoteAltro('Nessuna dicitura o condizione aggiuntiva concordata.');
-                        localStorage.setItem('lab_default_quote_altro', 'Nessuna dicitura o condizione aggiuntiva concordata.');
-
-                        setPresetNomeModuloTemplates([
+                        const defaultModuli = [
                           'MOD. BIO-04 REV. 02',
                           'MOD. CHIM-01 REV. 04',
                           'MOD. ACCR-12 REV. 01',
                           'MOD. LIMS-02 REV. 03'
-                        ]);
+                        ];
+                        setPresetNomeModuloTemplates(defaultModuli);
+                        persistClauseSettingImmediate('lab_preset_nome_modulo_templates', JSON.stringify(defaultModuli));
                         setQuoteNomeModulo('MOD. BIO-04 REV. 02');
                       }}
                       className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg transition shrink-0 cursor-pointer"
@@ -7516,2573 +8699,875 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   )}
 
                   {/* BARRA DI NAVIGAZIONE SUB-TABS PER MODALITÀ E CONDIZIONI */}
-                  <div className="flex flex-wrap items-center gap-2 pt-4 pb-2 border-b border-slate-100">
-                    <button
-                      type="button"
-                      onClick={() => setCondizioniSubTab('intestazione')}
-                      className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                        condizioniSubTab === 'intestazione'
-                          ? 'bg-emerald-600 text-white shadow-sm'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      <span>📝 Intestazione & Validità</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCondizioniSubTab('operativita')}
-                      className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                        condizioniSubTab === 'operativita'
-                          ? 'bg-emerald-600 text-white shadow-sm'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      <span>🧪 Operatività & Campionamento</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCondizioniSubTab('consegna')}
-                      className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                        condizioniSubTab === 'consegna'
-                          ? 'bg-emerald-600 text-white shadow-sm'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      <span>🚚 Consegna & Subappalto</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCondizioniSubTab('pagamento')}
-                      className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                        condizioniSubTab === 'pagamento'
-                          ? 'bg-emerald-600 text-white shadow-sm'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      <span>💳 Pagamento & Note Varie</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCondizioniSubTab('modelli')}
-                      className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                        condizioniSubTab === 'modelli'
-                          ? 'bg-emerald-600 text-white shadow-sm'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      <span>⚖️ Modelli Contrattuali & Allegati</span>
-                    </button>
+                  <div className="mt-5 p-1.5 bg-slate-100/90 rounded-xl border border-slate-200 flex flex-wrap items-center gap-1.5">
+                    {[
+                      { id: 'intestazione' as const, icon: '📝', label: 'Intestazioni & Validità', count: 3 },
+                      { id: 'operativita' as const, icon: '🧪', label: 'Operatività & Campionamento', count: 4 },
+                      { id: 'consegna' as const, icon: '🚚', label: 'Consegna & Subappalto', count: 3 },
+                      { id: 'pagamento' as const, icon: '💳', label: 'Pagamento & Note Varie', count: 3 },
+                      { id: 'modelli' as const, icon: '⚖️', label: 'Modelli Contrattuali & Allegati', count: 3 }
+                    ].map((tab) => {
+                      const isTabActive = condizioniSubTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setCondizioniSubTab(tab.id)}
+                          className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+                            isTabActive
+                              ? 'bg-emerald-600 text-white shadow-2xs'
+                              : 'bg-white/80 text-slate-700 hover:bg-white border border-transparent hover:border-slate-200'
+                          }`}
+                        >
+                          <span>{tab.icon} {tab.label}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                              isTabActive ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-600'
+                            }`}
+                          >
+                            {tab.count}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
 
-                  {(condizioniSubTab === 'intestazione' || condizioniSubTab === 'pagamento') && (
-                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-6 font-sans">
-                    
-                    {/* CATEGORIA 2: OGGETTO E PREMESSA DELLA PROPOSTA */}
-                    {condizioniSubTab === 'intestazione' && (
-                    <div className="space-y-4 bg-slate-50/50 p-4 rounded-xl border border-slate-200 lg:col-span-2">
-                      <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xl">✍️</span>
+                  {/* SOTTO-CARTELLA 1: INTESTAZIONI & VALIDITÀ */}
+                  {condizioniSubTab === 'intestazione' && (
+                    <div className="mt-5 space-y-4 font-sans animate-fadeIn">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 bg-slate-50 rounded-xl border border-slate-200">
+                        <div className="flex items-center gap-2.5">
+                          <span className="text-lg">📝</span>
                           <div>
-                            <h5 className="font-black text-xs text-slate-700 uppercase tracking-wider">Oggetto e Formula Introduttiva della Proposta</h5>
-                            <span className="text-[10px] text-slate-400 font-bold">Personalizza l&apos;intestazione e il testo introduttivo del preventivo</span>
+                            <h5 className="font-extrabold text-xs text-slate-800 uppercase tracking-wider">
+                              Intestazioni & Validità dell&apos;Offerta
+                            </h5>
+                            <p className="text-[11px] text-slate-500 m-0">
+                              Definisci l&apos;oggetto, la formula introduttiva e la durata standard della proposta commerciale.
+                            </p>
                           </div>
                         </div>
+                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold self-start sm:self-center shrink-0">
+                          {[defaultQuoteOggetto, defaultQuotePremessa, defaultQuoteValidita].filter(Boolean).length}/3 sezioni attive
+                        </span>
                       </div>
 
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {/* Sezione A: Titolo dell'Oggetto */}
-                        <div className="space-y-3 bg-white/70 p-3 rounded-lg border border-slate-200 flex flex-col justify-between">
-                          <div>
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="font-bold text-[11px] text-slate-700 uppercase">Titolo Oggetto</span>
-                              <span className="text-[9.5px] bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded font-extrabold">{opzioniOggetto.length} Modelli</span>
-                            </div>
-                            <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-                              {opzioniOggetto.map((opt, idx) => {
-                                const isActive = quoteOggetto === opt;
-                                const isEditing = editingOption?.category === 'oggetto' && editingOption?.index === idx;
+                      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                        {renderSingleSelectClauseArchiveCard({
+                          stepNumber: '01',
+                          icon: '✍️',
+                          title: 'Titolo / Oggetto della Proposta',
+                          categoryKey: 'oggetto',
+                          optionsKey: 'lab_opzioni_oggetto',
+                          defaultKey: 'lab_default_quote_oggetto',
+                          options: opzioniOggetto,
+                          setOptions: setOpzioniOggetto,
+                          defaultValue: defaultQuoteOggetto,
+                          setDefaultValue: setDefaultQuoteOggetto,
+                          setQuoteValue: setQuoteOggetto,
+                          deleteConfirmTitle: 'Conferma eliminazione oggetto offerta',
+                          newValue: nuovOggetto,
+                          onNewValueChange: setNuovOggetto,
+                          addLabel: 'Nuovo Titolo Oggetto',
+                          addPlaceholder: 'Es: Offerta per analisi chimiche e microbiologiche...'
+                        })}
 
-                                if (isEditing) {
-                                  return (
-                                    <div key={opt + idx} className="p-2 rounded-lg border border-slate-300 bg-white shadow-2xs space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                      <textarea
-                                        rows={2}
-                                        value={editingOption.text}
-                                        onChange={(e) => setEditingOption({ ...editingOption, text: e.target.value })}
-                                        className="w-full p-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans text-slate-800"
-                                        autoFocus
-                                      />
-                                      <div className="flex justify-end gap-1.5">
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            const newText = editingOption.text.trim();
-                                            if (newText) {
-                                              setOpzioniOggetto(prev => {
-                                                const next = [...prev];
-                                                next[idx] = newText;
-                                                return next;
-                                              });
-                                              if (isActive) {
-                                                setQuoteOggetto(newText);
-                                              }
-                                              setEditingOption(null);
-                                            }
-                                          }}
-                                          className="px-2 py-0.5 text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded transition cursor-pointer"
-                                        >
-                                          Salva
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => setEditingOption(null)}
-                                          className="px-2 py-0.5 text-[10px] font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 rounded transition cursor-pointer"
-                                        >
-                                          Annulla
-                                        </button>
-                                      </div>
-                                    </div>
-                                  );
-                                }
+                        {renderSingleSelectClauseArchiveCard({
+                          stepNumber: '02',
+                          icon: '📄',
+                          title: 'Formula Introduttiva (Premessa)',
+                          categoryKey: 'premessa',
+                          optionsKey: 'lab_opzioni_premessa',
+                          defaultKey: 'lab_default_quote_premessa',
+                          options: opzioniPremessa,
+                          setOptions: setOpzioniPremessa,
+                          defaultValue: defaultQuotePremessa,
+                          setDefaultValue: setDefaultQuotePremessa,
+                          setQuoteValue: setQuotePremessa,
+                          deleteConfirmTitle: 'Conferma eliminazione formula introduttiva',
+                          newValue: nuovaPremessa,
+                          onNewValueChange: setNuovaPremessa,
+                          addLabel: 'Nuova Formula Introduttiva',
+                          addPlaceholder: 'Es: Con la presente sottoponiamo la nostra migliore offerta...'
+                        })}
 
-                                return (
-                                  <div 
-                                    key={opt}
-                                    onClick={() => setQuoteOggetto(isActive ? '' : opt)}
-                                    className={`flex justify-between items-center p-2 rounded-lg border shadow-2xs group transition select-none cursor-pointer ${
-                                      isActive 
-                                        ? 'bg-emerald-50/70 border-emerald-300 ring-1 ring-emerald-300' 
-                                        : 'bg-white border-slate-200 hover:bg-slate-50'
-                                    }`}
-                                  >
-                                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                                      <div className={`h-3.5 w-3.5 rounded-full border flex items-center justify-center shrink-0 ${
-                                        isActive ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 bg-white'
-                                      }`}>
-                                        {isActive && <span className="h-1 w-1 rounded-full bg-white" />}
-                                      </div>
-                                      <span className={`text-[11.5px] line-clamp-2 ${isActive ? 'text-emerald-950 font-bold' : 'text-slate-700 font-medium'}`} title={opt}>
-                                        {opt}
-                                      </span>
-                                    </div>
-                                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition duration-150 shrink-0">
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setEditingOption({ category: 'oggetto', index: idx, text: opt });
-                                        }}
-                                        className="text-slate-400 hover:text-blue-600 hover:bg-blue-50 p-1 rounded transition cursor-pointer"
-                                        title="Modifica"
-                                      >
-                                        <Pencil className="h-3 w-3" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          if (opzioniOggetto.length === 1) return;
-                                          setDeleteConfirm({
-                                            title: 'Conferma eliminazione oggetto offerta',
-                                            desc: `Sei sicuro di voler eliminare la clausola "${opt}"?`,
-                                            action: () => {
-                                              setOpzioniOggetto(current => {
-                                                const filtered = current.filter(o => o !== opt);
-                                                if (quoteOggetto === opt) {
-                                                  setQuoteOggetto(filtered[0] || '');
-                                                }
-                                                return filtered;
-                                              });
-                                            }
-                                          });
-                                        }}
-                                        disabled={opzioniOggetto.length === 1}
-                                        className="text-slate-400 hover:text-red-500 hover:bg-red-50 p-1 rounded transition cursor-pointer disabled:opacity-30"
-                                        title="Rimuovi"
-                                      >
-                                        <Trash2 className="h-3 w-3" />
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-
-                          <div className="pt-2 border-t border-slate-200 mt-2 space-y-1.5">
-                            <textarea
-                              rows={1}
-                              placeholder="Nuovo titolo oggetto..."
-                              value={nuovOggetto}
-                              onChange={(e) => setNuovOggetto(e.target.value)}
-                              className="w-full px-2.5 py-1 text-[11px] border border-slate-200 bg-white rounded focus:outline-none placeholder:text-slate-400 font-medium resize-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (nuovOggetto.trim() && !opzioniOggetto.includes(nuovOggetto.trim())) {
-                                  setOpzioniOggetto(prev => [...prev, nuovOggetto.trim()]);
-                                  setNuovOggetto('');
-                                }
-                              }}
-                              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] py-1 rounded transition cursor-pointer"
-                            >
-                              + Aggiungi Oggetto
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Sezione B: Formula Introduttiva / Premessa */}
-                        <div className="space-y-3 bg-white/70 p-3 rounded-lg border border-slate-200 flex flex-col justify-between">
-                          <div>
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="font-bold text-[11px] text-slate-700 uppercase">Testo Introduttivo</span>
-                              <span className="text-[9.5px] bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded font-extrabold">{opzioniPremessa.length} Modelli</span>
-                            </div>
-                            <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-                              {opzioniPremessa.map((opt, idx) => {
-                                const isActive = quotePremessa === opt;
-                                const isEditing = editingOption?.category === 'premessa' && editingOption?.index === idx;
-
-                                if (isEditing) {
-                                  return (
-                                    <div key={opt + idx} className="p-2 rounded-lg border border-slate-300 bg-white shadow-2xs space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                      <textarea
-                                        rows={3}
-                                        value={editingOption.text}
-                                        onChange={(e) => setEditingOption({ ...editingOption, text: e.target.value })}
-                                        className="w-full p-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 font-sans text-slate-800"
-                                        autoFocus
-                                      />
-                                      <div className="flex justify-end gap-1.5">
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            const newText = editingOption.text.trim();
-                                            if (newText) {
-                                              setOpzioniPremessa(prev => {
-                                                const next = [...prev];
-                                                next[idx] = newText;
-                                                return next;
-                                              });
-                                              if (isActive) {
-                                                setQuotePremessa(newText);
-                                              }
-                                              setEditingOption(null);
-                                            }
-                                          }}
-                                          className="px-2 py-0.5 text-[10px] font-bold text-white bg-blue-600 hover:bg-blue-700 rounded transition cursor-pointer"
-                                        >
-                                          Salva
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => setEditingOption(null)}
-                                          className="px-2 py-0.5 text-[10px] font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 rounded transition cursor-pointer"
-                                        >
-                                          Annulla
-                                        </button>
-                                      </div>
-                                    </div>
-                                  );
-                                }
-
-                                return (
-                                  <div 
-                                    key={opt + idx}
-                                    onClick={() => setQuotePremessa(isActive ? '' : opt)}
-                                    className={`flex justify-between items-start p-2 rounded-lg border shadow-2xs group transition select-none cursor-pointer ${
-                                      isActive 
-                                        ? 'bg-blue-50/70 border-blue-300 ring-1 ring-blue-250' 
-                                        : 'bg-white border-slate-200 hover:bg-slate-50'
-                                    }`}
-                                  >
-                                    <div className="flex items-start gap-2 min-w-0 flex-1">
-                                      <div className={`h-3.5 w-3.5 mt-0.5 rounded-full border flex items-center justify-center shrink-0 ${
-                                        isActive ? 'border-blue-600 bg-blue-600' : 'border-slate-300 bg-white'
-                                      }`}>
-                                        {isActive && <span className="h-1 w-1 rounded-full bg-white" />}
-                                      </div>
-                                      <span className={`text-[11px] leading-relaxed line-clamp-3 ${isActive ? 'text-blue-950 font-bold' : 'text-slate-700 font-medium'}`} title={opt}>
-                                        {opt}
-                                      </span>
-                                    </div>
-                                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition duration-150 shrink-0 ml-1">
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setEditingOption({ category: 'premessa', index: idx, text: opt });
-                                        }}
-                                        className="text-slate-400 hover:text-blue-600 hover:bg-blue-50 p-1 rounded transition cursor-pointer"
-                                        title="Modifica"
-                                      >
-                                        <Pencil className="h-3 w-3" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          if (opzioniPremessa.length === 1) return;
-                                          setDeleteConfirm({
-                                            title: 'Conferma eliminazione introduzione',
-                                            desc: `Sei sicuro di voler eliminare questa formula introduttiva?`,
-                                            action: () => {
-                                              setOpzioniPremessa(current => {
-                                                const filtered = current.filter((_, i) => i !== idx);
-                                                if (quotePremessa === opt) {
-                                                  setQuotePremessa(filtered[0] || '');
-                                                }
-                                                return filtered;
-                                              });
-                                            }
-                                          });
-                                        }}
-                                        disabled={opzioniPremessa.length === 1}
-                                        className="text-slate-400 hover:text-red-500 hover:bg-red-50 p-1 rounded transition cursor-pointer disabled:opacity-30"
-                                        title="Rimuovi"
-                                      >
-                                        <Trash2 className="h-3 w-3" />
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-
-                          <div className="pt-2 border-t border-slate-200 mt-2 space-y-1.5">
-                            <textarea
-                              rows={2}
-                              placeholder="Nuova formula introduttiva..."
-                              value={nuovaPremessa}
-                              onChange={(e) => setNuovaPremessa(e.target.value)}
-                              className="w-full px-2.5 py-1 text-[11px] border border-slate-200 bg-white rounded focus:outline-none placeholder:text-slate-400 font-medium resize-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (nuovaPremessa.trim() && !opzioniPremessa.includes(nuovaPremessa.trim())) {
-                                  setOpzioniPremessa(prev => [...prev, nuovaPremessa.trim()]);
-                                  setNuovaPremessa('');
-                                }
-                              }}
-                              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] py-1 rounded transition cursor-pointer"
-                            >
-                              + Aggiungi Introduzione
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                    )}
-
-                    {/* CATEGORIA 1: VALIDITÀ DELL'OFFERTA */}
-                    {condizioniSubTab === 'intestazione' && (
-                    <div className="space-y-4 bg-slate-50/50 p-4 rounded-xl border border-slate-200">
-                      <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xl">📅</span>
-                          <div>
-                            <h5 className="font-extrabold text-xs text-slate-755 uppercase tracking-wider">Validità dell&apos;offerta</h5>
-                            <span className="text-[10px] text-slate-400 font-bold">{opzioniValidita.length} Opzioni disponibili</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Lista Opzioni */}
-                      <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                        {opzioniValidita.map((opt, idx) => {
-                          const isActive = quoteValidita === opt;
-                          const isEditing = editingOption?.category === 'validita' && editingOption?.index === idx;
-
-                          if (isEditing) {
-                            return (
-                              <div key={opt + idx} className="p-2 rounded-lg border border-slate-300 bg-white shadow-2xs space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                <textarea
-                                  rows={2}
-                                  value={editingOption.text}
-                                  onChange={(e) => setEditingOption({ ...editingOption, text: e.target.value })}
-                                  className="w-full p-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans text-slate-800"
-                                  autoFocus
-                                />
-                                <div className="flex justify-end gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const newText = editingOption.text.trim();
-                                      if (newText) {
-                                        setOpzioniValidita(prev => {
-                                          const next = [...prev];
-                                          next[idx] = newText;
-                                          return next;
-                                        });
-                                        if (isActive) {
-                                          setQuoteValidita(newText);
-                                        }
-                                        setEditingOption(null);
-                                      }
-                                    }}
-                                    className="px-2 py-0.5 text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded transition cursor-pointer"
-                                  >
-                                    Salva
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingOption(null)}
-                                    className="px-2 py-0.5 text-[10px] font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 rounded transition cursor-pointer"
-                                  >
-                                    Annulla
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          }
-
-                          return (
-                            <div 
-                              key={opt}
-                              onClick={() => setQuoteValidita(isActive ? '' : opt)}
-                              className={`flex justify-between items-center p-2.5 rounded-lg border shadow-2xs group transition select-none cursor-pointer ${
-                                isActive 
-                                  ? 'bg-emerald-50/50 border-emerald-300 ring-1 ring-emerald-300' 
-                                  : 'bg-white border-slate-200 hover:bg-slate-100/50'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2 min-w-0 flex-1">
-                                <div className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
-                                  isActive ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 bg-white'
-                                }`}>
-                                  {isActive && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
-                                </div>
-                                <span className={`text-xs truncate ${isActive ? 'text-emerald-950 font-bold' : 'text-slate-705 font-semibold'}`}>
-                                  {opt}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition duration-150 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setEditingOption({ category: 'validita', index: idx, text: opt });
-                                  }}
-                                  className="text-slate-400 hover:text-blue-600 hover:bg-blue-50 p-1 rounded transition cursor-pointer"
-                                  title="Modifica"
-                                >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (opzioniValidita.length === 1) return; // Non lasciare vuoto
-                                    setDeleteConfirm({
-                                      title: 'Conferma eliminazione termine di validità',
-                                      desc: `Sei sicuro di voler eliminare la clausola "${opt}"?`,
-                                      action: () => {
-                                        setOpzioniValidita(current => {
-                                          const filtered = current.filter(o => o !== opt);
-                                          if (quoteValidita === opt) {
-                                            setQuoteValidita(filtered[0] || '');
-                                          }
-                                          return filtered;
-                                        });
-                                      }
-                                    });
-                                  }}
-                                  disabled={opzioniValidita.length === 1}
-                                  className="text-slate-400 hover:text-red-500 hover:bg-red-50 p-1 rounded transition cursor-pointer disabled:opacity-30"
-                                  title="Rimuovi questo termine"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          );
+                        {renderSingleSelectClauseArchiveCard({
+                          stepNumber: '03',
+                          icon: '📅',
+                          title: "Validità dell'Offerta",
+                          categoryKey: 'validita',
+                          optionsKey: 'lab_opzioni_validita',
+                          defaultKey: 'lab_default_quote_validita',
+                          options: opzioniValidita,
+                          setOptions: setOpzioniValidita,
+                          defaultValue: defaultQuoteValidita,
+                          setDefaultValue: setDefaultQuoteValidita,
+                          setQuoteValue: setQuoteValidita,
+                          deleteConfirmTitle: 'Conferma eliminazione termine di validità',
+                          newValue: nuovaValidita,
+                          onNewValueChange: setNuovaValidita,
+                          addLabel: 'Nuovo Termine di Validità',
+                          addPlaceholder: 'Es: 45 Giorni dalla data di emissione...'
                         })}
                       </div>
-
-                      {/* Form Aggiunta */}
-                      <div className="pt-2 border-t border-slate-200 space-y-1.5">
-                        <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">Aggiungi Nuova Validità</label>
-                        <div className="flex gap-1.5">
-                          <input
-                            type="text"
-                            placeholder="Es: 45 Giorni"
-                            value={nuovaValidita}
-                            onChange={(e) => setNuovaValidita(e.target.value)}
-                            className="flex-1 px-2.5 py-1.5 text-xs border border-slate-200 bg-white rounded focus:outline-none placeholder:text-slate-400 font-medium"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (nuovaValidita.trim() && !opzioniValidita.includes(nuovaValidita.trim())) {
-                                setOpzioniValidita(prev => [...prev, nuovaValidita.trim()]);
-                                setNuovaValidita('');
-                              }
-                            }}
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-3 py-1.5 rounded transition cursor-pointer"
-                          >
-                            + Aggiungi Opzione
-                          </button>
-                        </div>
-                      </div>
                     </div>
-                    )}
+                  )}
 
-                    {/* CATEGORIA 3: MODALITÀ E CONDIZIONI DI PAGAMENTO */}
-                    {condizioniSubTab === 'pagamento' && (
-                    <div className="space-y-4 bg-slate-50/50 p-4 rounded-xl border border-slate-200 lg:col-span-3">
-                      <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xl">💳</span>
+                  {/* SOTTO-CARTELLA 2: OPERATIVITÀ & CAMPIONAMENTO (GRIGLIA 2x2 BILANCIATA) */}
+                  {condizioniSubTab === 'operativita' && (
+                    <div className="mt-5 space-y-4 font-sans animate-fadeIn">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 bg-slate-50 rounded-xl border border-slate-200">
+                        <div className="flex items-center gap-2.5">
+                          <span className="text-lg">🧪</span>
                           <div>
-                            <h5 className="font-black text-xs text-slate-700 uppercase tracking-wider">Modalità e Pagamenti</h5>
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-[10px] text-slate-400 font-bold">{opzioniModalita.length} Condizioni in archivio</span>
-                              {quoteModalita.length > 0 ? (
-                                <button 
-                                  type="button" 
-                                  onClick={() => setQuoteModalita([])}
-                                  className="text-[10px] font-bold text-rose-600 hover:text-rose-700 hover:underline cursor-pointer bg-transparent border-none p-0"
-                                >
-                                  (Deseleziona tutte per omettere)
-                                </button>
-                              ) : (
-                                <span className="text-[10px] font-bold text-slate-400 italic bg-slate-100 px-1 py-0.5 rounded">
-                                  (Omesse dalla stampa)
-                                </span>
-                              )}
-                            </div>
+                            <h5 className="font-extrabold text-xs text-slate-800 uppercase tracking-wider">
+                              Operatività, Campionamento & Accettazione
+                            </h5>
+                            <p className="text-[11px] text-slate-500 m-0">
+                              Imposta le clausole tecniche relative a prelievo, quantità minime, contenitori e orari di accettazione.
+                            </p>
                           </div>
                         </div>
+                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold self-start sm:self-center shrink-0">
+                          {[defaultQuoteCampionamento, defaultQuoteQuantitaCampione, defaultQuoteMaterialiCampionamento, defaultQuoteNoteAccettazione].filter(Boolean).length}/4 sezioni attive
+                        </span>
                       </div>
 
-                      {/* Lista Opzioni */}
-                      <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                        {opzioniModalita.map((opt, idx) => {
-                          const isActive = quoteModalita.includes(opt);
-                          const isEditing = editingOption?.category === 'modalita' && editingOption?.index === idx;
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                        {renderSingleSelectClauseArchiveCard({
+                          stepNumber: '01',
+                          icon: '🧪',
+                          title: 'Metodo di Campionamento',
+                          categoryKey: 'campionamento',
+                          optionsKey: 'lab_opzioni_campionamento',
+                          defaultKey: 'lab_default_quote_campionamento',
+                          options: opzioniCampionamento,
+                          setOptions: setOpzioniCampionamento,
+                          defaultValue: defaultQuoteCampionamento,
+                          setDefaultValue: setDefaultQuoteCampionamento,
+                          setQuoteValue: setQuoteCampionamento,
+                          deleteConfirmTitle: 'Conferma eliminazione metodo campionamento',
+                          newValue: nuovoCampionamento,
+                          onNewValueChange: setNuovoCampionamento,
+                          addLabel: 'Nuovo Metodo di Campionamento',
+                          addPlaceholder: 'Es: Campionamento a cura del cliente...'
+                        })}
 
-                          if (isEditing) {
-                            return (
-                              <div key={opt + idx} className="p-2 rounded-lg border border-slate-300 bg-white shadow-2xs space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                <textarea
-                                  rows={2}
-                                  value={editingOption.text}
-                                  onChange={(e) => setEditingOption({ ...editingOption, text: e.target.value })}
-                                  className="w-full p-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans text-slate-800"
-                                  autoFocus
-                                />
-                                <div className="flex justify-end gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const newText = editingOption.text.trim();
-                                      if (newText) {
-                                        setOpzioniModalita(prev => {
-                                          const next = [...prev];
-                                          next[idx] = newText;
-                                          return next;
-                                        });
-                                        if (isActive) {
-                                          setQuoteModalita(prev => prev.map(m => m === opt ? newText : m));
-                                        }
-                                        setEditingOption(null);
-                                      }
-                                    }}
-                                    className="px-2 py-0.5 text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded transition cursor-pointer"
-                                  >
-                                    Salva
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingOption(null)}
-                                    className="px-2 py-0.5 text-[10px] font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 rounded transition cursor-pointer"
-                                  >
-                                    Annulla
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          }
+                        {renderSingleSelectClauseArchiveCard({
+                          stepNumber: '02',
+                          icon: '⚖️',
+                          title: 'Quantità Minima di Campione',
+                          categoryKey: 'quantita',
+                          optionsKey: 'lab_opzioni_quantita_campione',
+                          defaultKey: 'lab_default_quote_quantita_campione',
+                          options: opzioniQuantitaCampione,
+                          setOptions: setOpzioniQuantitaCampione,
+                          defaultValue: defaultQuoteQuantitaCampione,
+                          setDefaultValue: setDefaultQuoteQuantitaCampione,
+                          setQuoteValue: setQuoteQuantitaCampione,
+                          deleteConfirmTitle: 'Conferma eliminazione quantità di campione',
+                          newValue: nuovaQuantitaCampione,
+                          onNewValueChange: setNuovaQuantitaCampione,
+                          addLabel: 'Nuova Quantità / Istruzioni',
+                          addPlaceholder: 'Es: Almeno 1 Litro in contenitore sterile...'
+                        })}
 
-                          return (
-                            <div 
-                              key={opt}
-                              onClick={() => {
-                                setQuoteModalita(prev => 
-                                  prev.includes(opt) 
-                                    ? prev.filter(m => m !== opt) 
-                                    : [...prev, opt]
-                                );
-                              }}
-                              className={`flex justify-between items-center p-2.5 rounded-lg border shadow-2xs group transition select-none cursor-pointer ${
-                                isActive 
-                                  ? 'bg-emerald-50/50 border-emerald-300 ring-1 ring-emerald-300' 
-                                  : 'bg-white border-slate-200 hover:bg-slate-100/50'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2 min-w-0 flex-1">
-                                <div className={`h-4 w-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                                  isActive ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 bg-white'
-                                }`}>
-                                  {isActive && <Check className="h-3 w-3 text-white" />}
-                                </div>
-                                <span className={`text-xs line-clamp-2 ${isActive ? 'text-emerald-950 font-bold' : 'text-slate-705 font-semibold'}`} title={opt}>
-                                  {opt}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition duration-150 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setEditingOption({ category: 'modalita', index: idx, text: opt });
-                                  }}
-                                  className="text-slate-400 hover:text-blue-600 hover:bg-blue-50 p-1 rounded transition cursor-pointer"
-                                  title="Modifica"
-                                >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (opzioniModalita.length === 1) return; // Non lasciare vuoto
-                                    setDeleteConfirm({
-                                      title: 'Conferma eliminazione modalità e pagamenti',
-                                      desc: `Sei sicuro di voler eliminare la clausola "${opt}"?`,
-                                      action: () => {
-                                        setOpzioniModalita(current => {
-                                          const filtered = current.filter(o => o !== opt);
-                                          setQuoteModalita(prev => prev.filter(m => m !== opt));
-                                          return filtered;
-                                        });
-                                      }
-                                    });
-                                  }}
-                                  disabled={opzioniModalita.length === 1}
-                                  className="text-slate-400 hover:text-red-500 hover:bg-red-50 p-1 rounded transition cursor-pointer disabled:opacity-30"
-                                  title="Rimuovi questo termine"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          );
+                        {renderSingleSelectClauseArchiveCard({
+                          stepNumber: '03',
+                          icon: '🧴',
+                          title: 'Materiali di Campionamento',
+                          categoryKey: 'materialicampionamento',
+                          optionsKey: 'lab_opzioni_materiali_campionamento',
+                          defaultKey: 'lab_default_quote_materiali_campionamento',
+                          options: opzioniMaterialiCampionamento,
+                          setOptions: setOpzioniMaterialiCampionamento,
+                          defaultValue: defaultQuoteMaterialiCampionamento,
+                          setDefaultValue: setDefaultQuoteMaterialiCampionamento,
+                          setQuoteValue: setQuoteMaterialiCampionamento,
+                          deleteConfirmTitle: 'Conferma eliminazione materiale campionamento',
+                          newValue: nuovaMaterialiCampionamento,
+                          onNewValueChange: setNuovaMaterialiCampionamento,
+                          addLabel: 'Nuovo Materiale di Campionamento',
+                          addPlaceholder: 'Es: Contenitori sterili forniti gratuitamente dal laboratorio...'
+                        })}
+
+                        {renderSingleSelectClauseArchiveCard({
+                          stepNumber: '04',
+                          icon: '📥',
+                          title: "Note e Orari per l'Accettazione",
+                          categoryKey: 'noteaccettazione',
+                          optionsKey: 'lab_opzioni_note_accettazione',
+                          defaultKey: 'lab_default_quote_note_accettazione',
+                          options: opzioniNoteAccettazione,
+                          setOptions: setOpzioniNoteAccettazione,
+                          defaultValue: defaultQuoteNoteAccettazione,
+                          setDefaultValue: setDefaultQuoteNoteAccettazione,
+                          setQuoteValue: setQuoteNoteAccettazione,
+                          deleteConfirmTitle: 'Conferma eliminazione nota accettazione',
+                          newValue: nuovaNoteAccettazione,
+                          onNewValueChange: setNuovaNoteAccettazione,
+                          addLabel: 'Nuova Nota Accettazione',
+                          addPlaceholder: 'Es: I campioni vengono accettati dal lunedì al giovedì...'
                         })}
                       </div>
-
-                      {/* Form Aggiunta */}
-                      <div className="pt-2 border-t border-slate-200 space-y-1.5">
-                        <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">Aggiungi Modalità di Pagamento</label>
-                        <div className="flex flex-col gap-1.5">
-                          <textarea
-                            rows={2}
-                            placeholder="Es: Pagamento: RI.BA. 60 giorni d.f.f.m."
-                            value={nuovaModalita}
-                            onChange={(e) => setNuovaModalita(e.target.value)}
-                            className="w-full px-2.5 py-1.5 text-xs border border-slate-200 bg-white rounded focus:outline-none placeholder:text-slate-400 font-medium resize-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (nuovaModalita.trim() && !opzioniModalita.includes(nuovaModalita.trim())) {
-                                setOpzioniModalita(prev => [...prev, nuovaModalita.trim()]);
-                                setNuovaModalita('');
-                              }
-                            }}
-                            className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-1.5 rounded transition cursor-pointer"
-                          >
-                            + Aggiungi Opzione
-                          </button>
-                        </div>
-                      </div>
                     </div>
-                    )}
-
-                  </div>
                   )}
 
-                  {/* NUOVO BLOCCHI CLAUSOLE TECNICO-ANCHE DI LABORATORIO */}
-                  {(condizioniSubTab === 'operativita' || condizioniSubTab === 'consegna' || condizioniSubTab === 'pagamento') && (
-                  <div className="mt-4 pt-2">
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 font-sans">
-                      
-                      {/* CATEGORIA 4: METODO DI CAMPIONAMENTO */}
-                      {condizioniSubTab === 'operativita' && (
-                      <div className="space-y-4 bg-slate-50/50 p-4 rounded-xl border border-slate-200 flex flex-col justify-between">
-                        <div className="space-y-4">
-                          <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                            <div className="flex items-center gap-2">
-                              <span className="text-xl">🧪</span>
-                              <div>
-                                <h5 className="font-extrabold text-xs text-slate-700 uppercase tracking-wider">Metodo di Campionamento</h5>
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="text-[10px] text-slate-400 font-bold">{opzioniCampionamento.length} Opzioni</span>
-                                  {quoteCampionamento ? (
-                                    <button 
-                                      type="button" 
-                                      onClick={() => setQuoteCampionamento('')}
-                                      className="text-[10px] font-bold text-rose-600 hover:text-rose-700 hover:underline cursor-pointer bg-transparent border-none p-0"
-                                    >
-                                      (Deseleziona per omettere)
-                                    </button>
-                                  ) : (
-                                    <span className="text-[10px] font-bold text-slate-400 italic bg-slate-100 px-1 py-0.5 rounded">
-                                      (Omesso dalla stampa)
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Lista Opzioni */}
-                          <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-                            {opzioniCampionamento.map((opt, idx) => {
-                              const isActive = quoteCampionamento === opt;
-                              const isEditing = editingOption?.category === 'campionamento' && editingOption?.index === idx;
-
-                              if (isEditing) {
-                                return (
-                                  <div key={opt + idx} className="p-2 rounded-lg border border-slate-300 bg-white shadow-2xs space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                    <textarea
-                                      rows={2}
-                                      value={editingOption.text}
-                                      onChange={(e) => setEditingOption({ ...editingOption, text: e.target.value })}
-                                      className="w-full p-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans text-slate-800"
-                                      autoFocus
-                                    />
-                                    <div className="flex justify-end gap-1.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          const newText = editingOption.text.trim();
-                                          if (newText) {
-                                            setOpzioniCampionamento(prev => {
-                                              const next = [...prev];
-                                              next[idx] = newText;
-                                              return next;
-                                            });
-                                            if (isActive) {
-                                              setQuoteCampionamento(newText);
-                                            }
-                                            setEditingOption(null);
-                                          }
-                                        }}
-                                        className="px-2 py-0.5 text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded transition cursor-pointer"
-                                      >
-                                        Salva
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setEditingOption(null)}
-                                        className="px-2 py-0.5 text-[10px] font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 rounded transition cursor-pointer"
-                                      >
-                                        Annulla
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              }
-
-                              return (
-                                <div 
-                                  key={opt}
-                                  onClick={() => setQuoteCampionamento(isActive ? '' : opt)}
-                                  className={`flex justify-between items-center p-2.5 rounded-lg border shadow-2xs group transition select-none cursor-pointer ${
-                                    isActive 
-                                      ? 'bg-emerald-50/50 border-emerald-300 ring-1 ring-emerald-300' 
-                                      : 'bg-white border-slate-200 hover:bg-slate-100/50'
-                                  }`}
-                                >
-                                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                                    <div className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
-                                      isActive ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 bg-white'
-                                    }`}>
-                                      {isActive && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
-                                    </div>
-                                    <span className={`text-xs line-clamp-2 ${isActive ? 'text-emerald-950 font-bold' : 'text-slate-705 font-semibold'}`} title={opt}>
-                                      {opt}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition duration-150 shrink-0">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setEditingOption({ category: 'campionamento', index: idx, text: opt });
-                                      }}
-                                      className="text-slate-400 hover:text-blue-600 hover:bg-blue-50 p-1 rounded transition cursor-pointer"
-                                      title="Modifica"
-                                    >
-                                      <Pencil className="h-3.5 w-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        if (opzioniCampionamento.length === 1) return;
-                                        setDeleteConfirm({
-                                          title: 'Conferma eliminazione metodo campionamento',
-                                          desc: `Sei sicuro di voler eliminare la clausola "${opt}"?`,
-                                          action: () => {
-                                            setOpzioniCampionamento(current => {
-                                              const filtered = current.filter(o => o !== opt);
-                                              if (quoteCampionamento === opt) {
-                                                setQuoteCampionamento(filtered[0] || '');
-                                              }
-                                              return filtered;
-                                            });
-                                          }
-                                        });
-                                      }}
-                                      disabled={opzioniCampionamento.length === 1}
-                                      className="text-slate-400 hover:text-red-500 hover:bg-red-50 p-1 rounded transition cursor-pointer disabled:opacity-30"
-                                      title="Rimuovi"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </button>
-                                  </div>
-                                </div>
-                              );
-                            })}
+                  {/* SOTTO-CARTELLA 3: CONSEGNA, INVIO & SUBAPPALTO */}
+                  {condizioniSubTab === 'consegna' && (
+                    <div className="mt-5 space-y-4 font-sans animate-fadeIn">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 bg-slate-50 rounded-xl border border-slate-200">
+                        <div className="flex items-center gap-2.5">
+                          <span className="text-lg">🚚</span>
+                          <div>
+                            <h5 className="font-extrabold text-xs text-slate-800 uppercase tracking-wider">
+                              Consegna, Invio RdP & Subappalto
+                            </h5>
+                            <p className="text-[11px] text-slate-500 m-0">
+                              Gestisci i tempi di emissione, i canali di consegna dei Rapporti di Prova e l&apos;eventuale subappalto a laboratori esterni.
+                            </p>
                           </div>
                         </div>
-
-                        {/* Form Aggiunta */}
-                        <div className="pt-2 border-t border-slate-200 space-y-1.5">
-                          <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">Nuovo Metodo Campionamento</label>
-                          <div className="flex flex-col gap-1.5">
-                            <textarea
-                              rows={2}
-                              placeholder="Es: Campionamento a cura del cliente..."
-                              value={nuovoCampionamento}
-                              onChange={(e) => setNuovoCampionamento(e.target.value)}
-                              className="w-full px-2.5 py-1 text-xs border border-slate-200 bg-white rounded focus:outline-none placeholder:text-slate-400 font-medium resize-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (nuovoCampionamento.trim() && !opzioniCampionamento.includes(nuovoCampionamento.trim())) {
-                                  setOpzioniCampionamento(prev => [...prev, nuovoCampionamento.trim()]);
-                                  setNuovoCampionamento('');
-                                }
-                              }}
-                              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-1.5 rounded transition cursor-pointer"
-                            >
-                              + Aggiungi Opzione
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                      )}
-
-                      {/* CATEGORIA 5: QUANTITÀ DI CAMPIONE */}
-                      {condizioniSubTab === 'operativita' && (
-                      <div className="space-y-4 bg-slate-50/50 p-4 rounded-xl border border-slate-200 flex flex-col justify-between">
-                        <div className="space-y-4">
-                          <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                            <div className="flex items-center gap-2">
-                              <span className="text-xl">📦</span>
-                              <div>
-                                <h5 className="font-extrabold text-xs text-slate-700 uppercase tracking-wider">Quantità di Campione</h5>
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="text-[10px] text-slate-400 font-bold">{opzioniQuantitaCampione.length} Opzioni</span>
-                                  {quoteQuantitaCampione ? (
-                                    <button 
-                                      type="button" 
-                                      onClick={() => setQuoteQuantitaCampione('')}
-                                      className="text-[10px] font-bold text-rose-600 hover:text-rose-700 hover:underline cursor-pointer bg-transparent border-none p-0"
-                                    >
-                                      (Deseleziona per omettere)
-                                    </button>
-                                  ) : (
-                                    <span className="text-[10px] font-bold text-slate-400 italic bg-slate-100 px-1 py-0.5 rounded">
-                                      (Omesso dalla stampa)
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Lista Opzioni */}
-                          <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-                            {opzioniQuantitaCampione.map((opt, idx) => {
-                              const isActive = quoteQuantitaCampione === opt;
-                              const isEditing = editingOption?.category === 'quantita' && editingOption?.index === idx;
-
-                              if (isEditing) {
-                                return (
-                                  <div key={opt + idx} className="p-2 rounded-lg border border-slate-300 bg-white shadow-2xs space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                    <textarea
-                                      rows={2}
-                                      value={editingOption.text}
-                                      onChange={(e) => setEditingOption({ ...editingOption, text: e.target.value })}
-                                      className="w-full p-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans text-slate-800"
-                                      autoFocus
-                                    />
-                                    <div className="flex justify-end gap-1.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          const newText = editingOption.text.trim();
-                                          if (newText) {
-                                            setOpzioniQuantitaCampione(prev => {
-                                              const next = [...prev];
-                                              next[idx] = newText;
-                                              return next;
-                                            });
-                                            if (isActive) {
-                                              setQuoteQuantitaCampione(newText);
-                                            }
-                                            setEditingOption(null);
-                                          }
-                                        }}
-                                        className="px-2 py-0.5 text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded transition cursor-pointer"
-                                      >
-                                        Salva
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setEditingOption(null)}
-                                        className="px-2 py-0.5 text-[10px] font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 rounded transition cursor-pointer"
-                                      >
-                                        Annulla
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              }
-
-                              return (
-                                <div 
-                                  key={opt}
-                                  onClick={() => setQuoteQuantitaCampione(isActive ? '' : opt)}
-                                  className={`flex justify-between items-center p-2.5 rounded-lg border shadow-2xs group transition select-none cursor-pointer ${
-                                    isActive 
-                                      ? 'bg-emerald-50/50 border-emerald-300 ring-1 ring-emerald-300' 
-                                      : 'bg-white border-slate-200 hover:bg-slate-100/50'
-                                  }`}
-                                >
-                                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                                    <div className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
-                                      isActive ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 bg-white'
-                                    }`}>
-                                      {isActive && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
-                                    </div>
-                                    <span className={`text-xs line-clamp-2 ${isActive ? 'text-emerald-950 font-bold' : 'text-slate-705 font-semibold'}`} title={opt}>
-                                      {opt}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition duration-150 shrink-0">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setEditingOption({ category: 'quantita', index: idx, text: opt });
-                                      }}
-                                      className="text-slate-400 hover:text-blue-600 hover:bg-blue-50 p-1 rounded transition cursor-pointer"
-                                      title="Modifica"
-                                    >
-                                      <Pencil className="h-3.5 w-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        if (opzioniQuantitaCampione.length === 1) return;
-                                        setDeleteConfirm({
-                                          title: 'Conferma eliminazione quantità di campione',
-                                          desc: `Sei sicuro di voler eliminare la clausola "${opt}"?`,
-                                          action: () => {
-                                            setOpzioniQuantitaCampione(current => {
-                                              const filtered = current.filter(o => o !== opt);
-                                              if (quoteQuantitaCampione === opt) {
-                                                setQuoteQuantitaCampione(filtered[0] || '');
-                                              }
-                                              return filtered;
-                                            });
-                                          }
-                                        });
-                                      }}
-                                      disabled={opzioniQuantitaCampione.length === 1}
-                                      className="text-slate-400 hover:text-red-500 hover:bg-red-50 p-1 rounded transition cursor-pointer disabled:opacity-30"
-                                      title="Rimuovi"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </button>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        {/* Form Aggiunta */}
-                        <div className="pt-2 border-t border-slate-200 space-y-1.5">
-                          <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">Nuova Quantità/Istruzioni</label>
-                          <div className="flex flex-col gap-1.5">
-                            <textarea
-                              rows={2}
-                              placeholder="Es: Almeno 1 Litro in contenitore sterile..."
-                              value={nuovaQuantitaCampione}
-                              onChange={(e) => setNuovaQuantitaCampione(e.target.value)}
-                              className="w-full px-2.5 py-1 text-xs border border-slate-200 bg-white rounded focus:outline-none placeholder:text-slate-400 font-medium resize-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                  if (nuovaQuantitaCampione.trim() && !opzioniQuantitaCampione.includes(nuovaQuantitaCampione.trim())) {
-                                    setOpzioniQuantitaCampione(prev => [...prev, nuovaQuantitaCampione.trim()]);
-                                    setNuovaQuantitaCampione('');
-                                  }
-                              }}
-                              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-1.5 rounded transition cursor-pointer"
-                            >
-                              + Aggiungi Opzione
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                      )}
-
-                      {/* CATEGORIA 6: TEMPO DI CONSEGNA RISULTATI */}
-                      {condizioniSubTab === 'consegna' && (<>
-                      <div className="space-y-4 bg-slate-50/50 p-4 rounded-xl border border-slate-200 flex flex-col justify-between">
-                        <div className="space-y-4">
-                          <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                            <div className="flex items-center gap-2">
-                              <span className="text-xl">⏱️</span>
-                              <div>
-                                <h5 className="font-extrabold text-xs text-slate-700 uppercase tracking-wider">Tempo di Consegna del Rapporto di Prova</h5>
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="text-[10px] text-slate-400 font-bold">{opzioniTempoConsegna.length} Opzioni</span>
-                                  {quoteTempoConsegna ? (
-                                    <button 
-                                      type="button" 
-                                      onClick={() => setQuoteTempoConsegna('')}
-                                      className="text-[10px] font-bold text-rose-600 hover:text-rose-700 hover:underline cursor-pointer bg-transparent border-none p-0"
-                                    >
-                                      (Deseleziona per omettere)
-                                    </button>
-                                  ) : (
-                                    <span className="text-[10px] font-bold text-slate-400 italic bg-slate-100 px-1 py-0.5 rounded">
-                                      (Omesso dalla stampa)
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Lista Opzioni */}
-                          <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-                            {opzioniTempoConsegna.map((opt, idx) => {
-                              const isActive = quoteTempoConsegna === opt;
-                              const isEditing = editingOption?.category === 'tempoconsegna' && editingOption?.index === idx;
-
-                              if (isEditing) {
-                                return (
-                                  <div key={opt + idx} className="p-2 rounded-lg border border-slate-300 bg-white shadow-2xs space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                    <textarea
-                                      rows={2}
-                                      value={editingOption.text}
-                                      onChange={(e) => setEditingOption({ ...editingOption, text: e.target.value })}
-                                      className="w-full p-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans text-slate-800"
-                                      autoFocus
-                                    />
-                                    <div className="flex justify-end gap-1.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          const newText = editingOption.text.trim();
-                                          if (newText) {
-                                            setOpzioniTempoConsegna(prev => {
-                                              const next = [...prev];
-                                              next[idx] = newText;
-                                              return next;
-                                            });
-                                            if (isActive) {
-                                              setQuoteTempoConsegna(newText);
-                                            }
-                                            setEditingOption(null);
-                                          }
-                                        }}
-                                        className="px-2 py-0.5 text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded transition cursor-pointer"
-                                      >
-                                        Salva
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setEditingOption(null)}
-                                        className="px-2 py-0.5 text-[10px] font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 rounded transition cursor-pointer"
-                                      >
-                                        Annulla
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              }
-
-                              return (
-                                <div 
-                                  key={opt}
-                                  onClick={() => setQuoteTempoConsegna(isActive ? '' : opt)}
-                                  className={`flex justify-between items-center p-2.5 rounded-lg border shadow-2xs group transition select-none cursor-pointer ${
-                                    isActive 
-                                      ? 'bg-emerald-50/50 border-emerald-300 ring-1 ring-emerald-300' 
-                                      : 'bg-white border-slate-200 hover:bg-slate-100/50'
-                                  }`}
-                                >
-                                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                                    <div className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
-                                      isActive ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 bg-white'
-                                    }`}>
-                                      {isActive && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
-                                    </div>
-                                    <span className={`text-xs line-clamp-2 ${isActive ? 'text-emerald-950 font-bold' : 'text-slate-705 font-semibold'}`} title={opt}>
-                                      {opt}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition duration-150 shrink-0">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setEditingOption({ category: 'tempoconsegna', index: idx, text: opt });
-                                      }}
-                                      className="text-slate-400 hover:text-blue-600 hover:bg-blue-50 p-1 rounded transition cursor-pointer"
-                                      title="Modifica"
-                                    >
-                                      <Pencil className="h-3.5 w-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        if (opzioniTempoConsegna.length === 1) return;
-                                        setDeleteConfirm({
-                                          title: 'Conferma eliminazione tempo di consegna',
-                                          desc: `Sei sicuro di voler eliminare la clausola "${opt}"?`,
-                                          action: () => {
-                                            setOpzioniTempoConsegna(current => {
-                                              const filtered = current.filter(o => o !== opt);
-                                              if (quoteTempoConsegna === opt) {
-                                                setQuoteTempoConsegna(filtered[0] || '');
-                                              }
-                                              return filtered;
-                                            });
-                                          }
-                                        });
-                                      }}
-                                      disabled={opzioniTempoConsegna.length === 1}
-                                      className="text-slate-400 hover:text-red-500 hover:bg-red-50 p-1 rounded transition cursor-pointer disabled:opacity-30"
-                                      title="Rimuovi"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </button>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        {/* Form Aggiunta */}
-                        <div className="pt-2 border-t border-slate-200 space-y-1.5">
-                          <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">Nuovo Tempo di Consegna</label>
-                          <div className="flex flex-col gap-1.5">
-                            <textarea
-                              rows={2}
-                              placeholder="Es: Consegna entro 5-7 giorni lavorativi..."
-                              value={nuovoTempoConsegna}
-                              onChange={(e) => setNuovoTempoConsegna(e.target.value)}
-                              className="w-full px-2.5 py-1 text-xs border border-slate-200 bg-white rounded focus:outline-none placeholder:text-slate-400 font-medium resize-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (nuovoTempoConsegna.trim() && !opzioniTempoConsegna.includes(nuovoTempoConsegna.trim())) {
-                                  setOpzioniTempoConsegna(prev => [...prev, nuovoTempoConsegna.trim()]);
-                                  setNuovoTempoConsegna('');
-                                }
-                              }}
-                              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-1.5 rounded transition cursor-pointer"
-                            >
-                              + Aggiungi Opzione
-                            </button>
-                          </div>
-                        </div>
+                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold self-start sm:self-center shrink-0">
+                          {[defaultQuoteTempoConsegna, defaultQuoteInvioRapporto, defaultQuoteProvaSubappaltata].filter(Boolean).length}/3 sezioni attive
+                        </span>
                       </div>
 
-                      {/* CATEGORIA 7: MODALITÀ INVIO RAPPORTO DI PROVA */}
-                      <div className="space-y-4 bg-slate-50/50 p-4 rounded-xl border border-slate-200 flex flex-col justify-between">
-                        <div className="space-y-4">
-                          <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                            <div className="flex items-center gap-2">
-                              <span className="text-xl">✉️</span>
-                              <div>
-                                <h5 className="font-extrabold text-xs text-slate-700 uppercase tracking-wider">Modalità Invio Rapporto di Prova</h5>
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="text-[10px] text-slate-400 font-bold">{opzioniInvioRapporto.length} Opzioni</span>
-                                  {quoteInvioRapporto ? (
-                                    <button 
-                                      type="button" 
-                                      onClick={() => setQuoteInvioRapporto('')}
-                                      className="text-[10px] font-bold text-rose-600 hover:text-rose-700 hover:underline cursor-pointer bg-transparent border-none p-0"
-                                    >
-                                      (Deseleziona per omettere)
-                                    </button>
-                                  ) : (
-                                    <span className="text-[10px] font-bold text-slate-400 italic bg-slate-100 px-1 py-0.5 rounded">
-                                      (Omesso dalla stampa)
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
+                      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                        {renderSingleSelectClauseArchiveCard({
+                          stepNumber: '01',
+                          icon: '⏱️',
+                          title: 'Tempo di Consegna RdP',
+                          categoryKey: 'tempoconsegna',
+                          optionsKey: 'lab_opzioni_tempo_consegna',
+                          defaultKey: 'lab_default_quote_tempo_consegna',
+                          options: opzioniTempoConsegna,
+                          setOptions: setOpzioniTempoConsegna,
+                          defaultValue: defaultQuoteTempoConsegna,
+                          setDefaultValue: setDefaultQuoteTempoConsegna,
+                          setQuoteValue: setQuoteTempoConsegna,
+                          deleteConfirmTitle: 'Conferma eliminazione tempo di consegna',
+                          newValue: nuovoTempoConsegna,
+                          onNewValueChange: setNuovoTempoConsegna,
+                          addLabel: 'Nuovo Tempo di Consegna',
+                          addPlaceholder: 'Es: Consegna entro 5-7 giorni lavorativi...'
+                        })}
 
-                          {/* Lista Opzioni */}
-                          <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-                            {opzioniInvioRapporto.map((opt, idx) => {
-                              const isActive = quoteInvioRapporto === opt;
-                              const isEditing = editingOption?.category === 'inviorapporto' && editingOption?.index === idx;
+                        {renderSingleSelectClauseArchiveCard({
+                          stepNumber: '02',
+                          icon: '✉️',
+                          title: 'Modalità Invio Rapporto di Prova',
+                          categoryKey: 'inviorapporto',
+                          optionsKey: 'lab_opzioni_invio_rapporto',
+                          defaultKey: 'lab_default_quote_invio_rapporto',
+                          options: opzioniInvioRapporto,
+                          setOptions: setOpzioniInvioRapporto,
+                          defaultValue: defaultQuoteInvioRapporto,
+                          setDefaultValue: setDefaultQuoteInvioRapporto,
+                          setQuoteValue: setQuoteInvioRapporto,
+                          deleteConfirmTitle: 'Conferma eliminazione modalità invio rapporto di prova',
+                          newValue: nuovoInvioRapporto,
+                          onNewValueChange: setNuovoInvioRapporto,
+                          addLabel: 'Nuova Modalità Invio RdP',
+                          addPlaceholder: "Es: Invio tramite PEC all'indirizzo indicato..."
+                        })}
 
-                              if (isEditing) {
-                                return (
-                                  <div key={opt + idx} className="p-2 rounded-lg border border-slate-300 bg-white shadow-2xs space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                    <textarea
-                                      rows={2}
-                                      value={editingOption.text}
-                                      onChange={(e) => setEditingOption({ ...editingOption, text: e.target.value })}
-                                      className="w-full p-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans text-slate-800"
-                                      autoFocus
-                                    />
-                                    <div className="flex justify-end gap-1.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          const newText = editingOption.text.trim();
-                                          if (newText) {
-                                            setOpzioniInvioRapporto(prev => {
-                                              const next = [...prev];
-                                              next[idx] = newText;
-                                              return next;
-                                            });
-                                            if (isActive) {
-                                              setQuoteInvioRapporto(newText);
-                                            }
-                                            setEditingOption(null);
-                                          }
-                                        }}
-                                        className="px-2 py-0.5 text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded transition cursor-pointer"
-                                      >
-                                        Salva
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setEditingOption(null)}
-                                        className="px-2 py-0.5 text-[10px] font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 rounded transition cursor-pointer"
-                                      >
-                                        Annulla
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              }
-
-                              return (
-                                <div 
-                                  key={opt}
-                                  onClick={() => setQuoteInvioRapporto(isActive ? '' : opt)}
-                                  className={`flex justify-between items-center p-2.5 rounded-lg border shadow-2xs group transition select-none cursor-pointer ${
-                                    isActive 
-                                      ? 'bg-emerald-50/50 border-emerald-300 ring-1 ring-emerald-300' 
-                                      : 'bg-white border-slate-200 hover:bg-slate-100/50'
-                                  }`}
-                                >
-                                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                                    <div className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
-                                      isActive ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 bg-white'
-                                    }`}>
-                                      {isActive && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
-                                    </div>
-                                    <span className={`text-xs line-clamp-2 ${isActive ? 'text-emerald-950 font-bold' : 'text-slate-705 font-semibold'}`} title={opt}>
-                                      {opt}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition duration-150 shrink-0">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setEditingOption({ category: 'inviorapporto', index: idx, text: opt });
-                                      }}
-                                      className="text-slate-400 hover:text-blue-600 hover:bg-blue-50 p-1 rounded transition cursor-pointer"
-                                      title="Modifica"
-                                    >
-                                      <Pencil className="h-3.5 w-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        if (opzioniInvioRapporto.length === 1) return;
-                                        setDeleteConfirm({
-                                          title: 'Conferma eliminazione modalità invio rapporto di prova',
-                                          desc: `Sei sicuro di voler eliminare la clausola "${opt}"?`,
-                                          action: () => {
-                                            setOpzioniInvioRapporto(current => {
-                                              const filtered = current.filter(o => o !== opt);
-                                              if (quoteInvioRapporto === opt) {
-                                                setQuoteInvioRapporto(filtered[0] || '');
-                                              }
-                                              return filtered;
-                                            });
-                                          }
-                                        });
-                                      }}
-                                      disabled={opzioniInvioRapporto.length === 1}
-                                      className="text-slate-400 hover:text-red-500 hover:bg-red-50 p-1 rounded transition cursor-pointer disabled:opacity-30"
-                                      title="Rimuovi"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </button>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        {/* Form Aggiunta */}
-                        <div className="pt-2 border-t border-slate-200 space-y-1.5">
-                          <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">Nuovo Invio RdP</label>
-                          <div className="flex flex-col gap-1.5">
-                            <textarea
-                              rows={2}
-                              placeholder="Es: Invio tramite pec all'indirizzo..."
-                              value={nuovoInvioRapporto}
-                              onChange={(e) => setNuovoInvioRapporto(e.target.value)}
-                              className="w-full px-2.5 py-1 text-xs border border-slate-200 bg-white rounded focus:outline-none placeholder:text-slate-400 font-medium resize-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (nuovoInvioRapporto.trim() && !opzioniInvioRapporto.includes(nuovoInvioRapporto.trim())) {
-                                  setOpzioniInvioRapporto(prev => [...prev, nuovoInvioRapporto.trim()]);
-                                  setNuovoInvioRapporto('');
-                                }
-                              }}
-                              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-1.5 rounded transition cursor-pointer"
-                            >
-                              + Aggiungi Opzione
-                            </button>
-                          </div>
-                        </div>
+                        {renderSingleSelectClauseArchiveCard({
+                          stepNumber: '03',
+                          icon: '🤝',
+                          title: 'Esecuzione Prove Terze / Subappalto',
+                          categoryKey: 'provasubappaltata',
+                          optionsKey: 'lab_opzioni_prova_subappaltata',
+                          defaultKey: 'lab_default_quote_prova_subappaltata',
+                          options: opzioniProvaSubappaltata,
+                          setOptions: setOpzioniProvaSubappaltata,
+                          defaultValue: defaultQuoteProvaSubappaltata,
+                          setDefaultValue: setDefaultQuoteProvaSubappaltata,
+                          setQuoteValue: setQuoteProvaSubappaltata,
+                          deleteConfirmTitle: 'Conferma eliminazione clausola esecuzione prove terze',
+                          newValue: nuovoProvaSubappaltata,
+                          onNewValueChange: setNuovoProvaSubappaltata,
+                          addLabel: 'Nuova Clausola Subappalto / Sede',
+                          addPlaceholder: 'Es: Alcune analisi potranno essere subappaltate...'
+                        })}
                       </div>
-
-                      {/* CATEGORIA 8: PROVA PRESSO ALTRO LABORATORIO */}
-                      <div className="space-y-4 bg-slate-50/50 p-4 rounded-xl border border-slate-200 flex flex-col justify-between md:col-span-2 lg:col-span-1">
-                        <div className="space-y-4">
-                          <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                            <div className="flex items-center gap-2">
-                              <span className="text-xl">🤝</span>
-                              <div>
-                                <h5 className="font-extrabold text-xs text-slate-700 uppercase tracking-wider">Esecuzione Prove Terze</h5>
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="text-[10px] text-slate-400 font-bold">{opzioniProvaSubappaltata.length} Opzioni</span>
-                                  {quoteProvaSubappaltata ? (
-                                    <button 
-                                      type="button" 
-                                      onClick={() => setQuoteProvaSubappaltata('')}
-                                      className="text-[10px] font-bold text-rose-600 hover:text-rose-700 hover:underline cursor-pointer bg-transparent border-none p-0"
-                                    >
-                                      (Deseleziona per omettere)
-                                    </button>
-                                  ) : (
-                                    <span className="text-[10px] font-bold text-slate-400 italic bg-slate-100 px-1 py-0.5 rounded">
-                                      (Omesso dalla stampa)
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Lista Opzioni */}
-                          <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-                            {opzioniProvaSubappaltata.map((opt, idx) => {
-                              const isActive = quoteProvaSubappaltata === opt;
-                              const isEditing = editingOption?.category === 'provasubappaltata' && editingOption?.index === idx;
-
-                              if (isEditing) {
-                                return (
-                                  <div key={opt + idx} className="p-2 rounded-lg border border-slate-300 bg-white shadow-2xs space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                    <textarea
-                                      rows={2}
-                                      value={editingOption.text}
-                                      onChange={(e) => setEditingOption({ ...editingOption, text: e.target.value })}
-                                      className="w-full p-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans text-slate-800"
-                                      autoFocus
-                                    />
-                                    <div className="flex justify-end gap-1.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          const newText = editingOption.text.trim();
-                                          if (newText) {
-                                            setOpzioniProvaSubappaltata(prev => {
-                                              const next = [...prev];
-                                              next[idx] = newText;
-                                              return next;
-                                            });
-                                            if (isActive) {
-                                              setQuoteProvaSubappaltata(newText);
-                                            }
-                                            setEditingOption(null);
-                                          }
-                                        }}
-                                        className="px-2 py-0.5 text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded transition cursor-pointer"
-                                      >
-                                        Salva
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setEditingOption(null)}
-                                        className="px-2 py-0.5 text-[10px] font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 rounded transition cursor-pointer"
-                                      >
-                                        Annulla
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              }
-
-                              return (
-                                <div 
-                                  key={opt}
-                                  onClick={() => setQuoteProvaSubappaltata(isActive ? '' : opt)}
-                                  className={`flex justify-between items-center p-2.5 rounded-lg border shadow-2xs group transition select-none cursor-pointer ${
-                                    isActive 
-                                      ? 'bg-emerald-50/50 border-emerald-300 ring-1 ring-emerald-300' 
-                                      : 'bg-white border-slate-200 hover:bg-slate-100/50'
-                                  }`}
-                                >
-                                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                                    <div className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
-                                      isActive ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 bg-white'
-                                    }`}>
-                                      {isActive && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
-                                    </div>
-                                    <span className={`text-xs line-clamp-2 ${isActive ? 'text-emerald-950 font-bold' : 'text-slate-705 font-semibold'}`} title={opt}>
-                                      {opt}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition duration-150 shrink-0">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setEditingOption({ category: 'provasubappaltata', index: idx, text: opt });
-                                      }}
-                                      className="text-slate-400 hover:text-blue-600 hover:bg-blue-50 p-1 rounded transition cursor-pointer"
-                                      title="Modifica"
-                                    >
-                                      <Pencil className="h-3.5 w-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        if (opzioniProvaSubappaltata.length === 1) return;
-                                        setDeleteConfirm({
-                                          title: 'Conferma eliminazione clausola esecuzione prove terze',
-                                          desc: `Sei sicuro di voler eliminare la clausola "${opt}"?`,
-                                          action: () => {
-                                            setOpzioniProvaSubappaltata(current => {
-                                              const filtered = current.filter(o => o !== opt);
-                                              if (quoteProvaSubappaltata === opt) {
-                                                setQuoteProvaSubappaltata(filtered[0] || '');
-                                              }
-                                              return filtered;
-                                            });
-                                          }
-                                        });
-                                      }}
-                                      disabled={opzioniProvaSubappaltata.length === 1}
-                                      className="text-slate-400 hover:text-red-500 hover:bg-red-50 p-1 rounded transition cursor-pointer disabled:opacity-30"
-                                      title="Rimuovi"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </button>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        {/* Form Aggiunta */}
-                        <div className="pt-2 border-t border-slate-200 space-y-1.5">
-                          <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">Nuovo Subappalto/Sede</label>
-                          <div className="flex flex-col gap-1.5">
-                            <textarea
-                              rows={2}
-                              placeholder="Es: Alcune analisi potranno essere subappaltate..."
-                              value={nuovoProvaSubappaltata}
-                              onChange={(e) => setNuovoProvaSubappaltata(e.target.value)}
-                              className="w-full px-2.5 py-1 text-xs border border-slate-200 bg-white rounded focus:outline-none placeholder:text-slate-400 font-medium resize-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (nuovoProvaSubappaltata.trim() && !opzioniProvaSubappaltata.includes(nuovoProvaSubappaltata.trim())) {
-                                  setOpzioniProvaSubappaltata(prev => [...prev, nuovoProvaSubappaltata.trim()]);
-                                  setNuovoProvaSubappaltata('');
-                                }
-                              }}
-                              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-1.5 rounded transition cursor-pointer"
-                            >
-                              + Aggiungi Opzione
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                      </>)}
-
-                      {/* CATEGORIA 10: NOTE DI QUALITÀ ACCREDIA */}
-                      {condizioniSubTab === 'pagamento' && (
-                      <div className="space-y-4 bg-slate-50/50 p-4 rounded-xl border border-slate-200 animate-fadeIn">
-                        <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xl">🎖️</span>
-                            <div>
-                              <h5 className="font-extrabold text-xs text-slate-700 uppercase tracking-wider">Note Qualità ACCREDIA</h5>
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-[10px] text-slate-400 font-bold">{opzioniNoteQualitaAccredia.length} Opzioni</span>
-                                {quoteNoteQualitaAccredia ? (
-                                  <button 
-                                    type="button" 
-                                    onClick={() => setQuoteNoteQualitaAccredia('')}
-                                    className="text-[10px] font-bold text-rose-600 hover:text-rose-700 hover:underline cursor-pointer bg-transparent border-none p-0"
-                                  >
-                                    (Deseleziona per omettere)
-                                  </button>
-                                ) : (
-                                  <span className="text-[10px] font-bold text-slate-400 italic bg-slate-100 px-1 py-0.5 rounded">
-                                    (Omesso dalla stampa)
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Lista Opzioni */}
-                        <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                          {opzioniNoteQualitaAccredia.map((opt, idx) => {
-                            const selectedNotes = quoteNoteQualitaAccredia
-                              ? quoteNoteQualitaAccredia.split('\n').map(s => s.trim()).filter(Boolean)
-                              : [];
-                            const isActive = selectedNotes.includes(opt.trim());
-                            const isEditing = editingOption?.category === 'qualitaaccredia' && editingOption?.index === idx;
-
-                            if (isEditing) {
-                              return (
-                                <div key={opt + idx} className="p-2 rounded-lg border border-slate-300 bg-white shadow-2xs space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                  <textarea
-                                    rows={2}
-                                    value={editingOption.text}
-                                    onChange={(e) => setEditingOption({ ...editingOption, text: e.target.value })}
-                                    className="w-full p-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans text-slate-800"
-                                    autoFocus
-                                  />
-                                  <div className="flex justify-end gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const newText = editingOption.text.trim();
-                                        if (newText) {
-                                          setOpzioniNoteQualitaAccredia(prev => {
-                                            const next = [...prev];
-                                            next[idx] = newText;
-                                            return next;
-                                          });
-                                          if (isActive) {
-                                            setQuoteNoteQualitaAccredia(prevQuote => {
-                                              const notes = prevQuote ? prevQuote.split('\n').map(s => s.trim()).filter(Boolean) : [];
-                                              const idxInNotes = notes.indexOf(opt.trim());
-                                              if (idxInNotes !== -1) {
-                                                notes[idxInNotes] = newText;
-                                              }
-                                              return notes.join('\n');
-                                            });
-                                          }
-                                          setEditingOption(null);
-                                        }
-                                      }}
-                                      className="px-2 py-0.5 text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded transition cursor-pointer"
-                                    >
-                                      Salva
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditingOption(null)}
-                                      className="px-2 py-0.5 text-[10px] font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 rounded transition cursor-pointer"
-                                    >
-                                      Annulla
-                                    </button>
-                                  </div>
-                                </div>
-                              );
-                            }
-
-                            return (
-                              <div 
-                                key={opt}
-                                onClick={() => {
-                                  setQuoteNoteQualitaAccredia(prevQuote => {
-                                    const notes = prevQuote ? prevQuote.split('\n').map(s => s.trim()).filter(Boolean) : [];
-                                    const trimmedOpt = opt.trim();
-                                    const nextNotes = notes.includes(trimmedOpt)
-                                      ? notes.filter(n => n !== trimmedOpt)
-                                      : [...notes, trimmedOpt];
-                                    return nextNotes.join('\n');
-                                  });
-                                }}
-                                className={`flex justify-between items-center p-2.5 rounded-lg border shadow-2xs group transition select-none cursor-pointer ${
-                                  isActive 
-                                    ? 'bg-emerald-50/50 border-emerald-300 ring-1 ring-emerald-300' 
-                                    : 'bg-white border-slate-200 hover:bg-slate-100/50'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2 min-w-0 flex-1">
-                                  <div className={`h-4 w-4 rounded border flex items-center justify-center shrink-0 ${
-                                    isActive ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 bg-white'
-                                  }`}>
-                                    {isActive && (
-                                      <svg className="h-2.5 w-2.5 text-white stroke-[3.5]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
-                                      </svg>
-                                    )}
-                                  </div>
-                                  <span className="text-xs text-slate-705 font-semibold leading-relaxed break-words flex-1">
-                                    {opt}
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition duration-150 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setEditingOption({ category: 'qualitaaccredia', index: idx, text: opt });
-                                    }}
-                                    className="text-slate-400 hover:text-blue-600 hover:bg-blue-50 p-1 rounded transition cursor-pointer"
-                                    title="Modifica"
-                                  >
-                                    <Pencil className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      if (opzioniNoteQualitaAccredia.length === 1) return;
-                                      setDeleteConfirm({
-                                        title: 'Conferma eliminazione nota ACCREDIA',
-                                        desc: `Sei sicuro di voler eliminare questa dicitura?`,
-                                        action: () => {
-                                          setOpzioniNoteQualitaAccredia(current => {
-                                            const filtered = current.filter(o => o !== opt);
-                                            setQuoteNoteQualitaAccredia(prevQuote => {
-                                              const notes = prevQuote ? prevQuote.split('\n').map(s => s.trim()).filter(Boolean) : [];
-                                              const updatedNotes = notes.filter(n => n !== opt.trim());
-                                              return updatedNotes.join('\n');
-                                            });
-                                            return filtered;
-                                          });
-                                        }
-                                      });
-                                    }}
-                                    disabled={opzioniNoteQualitaAccredia.length === 1}
-                                    className="text-slate-400 hover:text-red-500 hover:bg-red-50 p-1 rounded transition cursor-pointer disabled:opacity-30"
-                                    title="Rimuovi"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-
-                        {/* Form Aggiunta */}
-                        <div className="pt-2 border-t border-slate-200 space-y-1.5">
-                          <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">Aggiungi Nota ACCREDIA</label>
-                          <div className="flex flex-col gap-1.5">
-                            <textarea
-                              rows={2}
-                              placeholder="Es: Le prove segnate con (*) non sono accreditate..."
-                              value={nuovaNoteQualitaAccredia}
-                              onChange={(e) => setNuovaNoteQualitaAccredia(e.target.value)}
-                              className="w-full px-2.5 py-1 text-xs border border-slate-200 bg-white rounded focus:outline-none placeholder:text-slate-400 font-medium resize-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const trimmed = nuovaNoteQualitaAccredia.trim();
-                                if (trimmed && !opzioniNoteQualitaAccredia.includes(trimmed)) {
-                                  setOpzioniNoteQualitaAccredia(prev => [...prev, trimmed]);
-                                  setNuovaNoteQualitaAccredia('');
-                                }
-                              }}
-                              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-1.5 rounded transition cursor-pointer"
-                            >
-                              + Aggiungi Opzione
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                      )}
-
-                      {/* CATEGORIA 11: MATERIALI CAMPIONAMENTO */}
-                      {condizioniSubTab === 'operativita' && (<>
-                      <div className="space-y-4 bg-slate-50/50 p-4 rounded-xl border border-slate-200 animate-fadeIn">
-                        <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xl">📦</span>
-                            <div>
-                              <h5 className="font-extrabold text-xs text-slate-700 uppercase tracking-wider">Materiali Campionamento</h5>
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-[10px] text-slate-400 font-bold">{opzioniMaterialiCampionamento.length} Opzioni</span>
-                                {quoteMaterialiCampionamento ? (
-                                  <button 
-                                    type="button" 
-                                    onClick={() => setQuoteMaterialiCampionamento('')}
-                                    className="text-[10px] font-bold text-rose-600 hover:text-rose-700 hover:underline cursor-pointer bg-transparent border-none p-0"
-                                  >
-                                    (Deseleziona per omettere)
-                                  </button>
-                                ) : (
-                                  <span className="text-[10px] font-bold text-slate-400 italic bg-slate-100 px-1 py-0.5 rounded">
-                                    (Omesso dalla stampa)
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Lista Opzioni */}
-                        <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                          {opzioniMaterialiCampionamento.map((opt, idx) => {
-                            const isActive = quoteMaterialiCampionamento === opt;
-                            const isEditing = editingOption?.category === 'materialicampionamento' && editingOption?.index === idx;
-
-                            if (isEditing) {
-                              return (
-                                <div key={opt + idx} className="p-2 rounded-lg border border-slate-300 bg-white shadow-2xs space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                  <textarea
-                                    rows={2}
-                                    value={editingOption.text}
-                                    onChange={(e) => setEditingOption({ ...editingOption, text: e.target.value })}
-                                    className="w-full p-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans text-slate-800"
-                                    autoFocus
-                                  />
-                                  <div className="flex justify-end gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const newText = editingOption.text.trim();
-                                        if (newText) {
-                                          setOpzioniMaterialiCampionamento(prev => {
-                                            const next = [...prev];
-                                            next[idx] = newText;
-                                            return next;
-                                          });
-                                          if (isActive) {
-                                            setQuoteMaterialiCampionamento(newText);
-                                          }
-                                          setEditingOption(null);
-                                        }
-                                      }}
-                                      className="px-2 py-0.5 text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded transition cursor-pointer"
-                                    >
-                                      Salva
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditingOption(null)}
-                                      className="px-2 py-0.5 text-[10px] font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 rounded transition cursor-pointer"
-                                    >
-                                      Annulla
-                                    </button>
-                                  </div>
-                                </div>
-                              );
-                            }
-
-                            return (
-                              <div 
-                                key={opt}
-                                onClick={() => setQuoteMaterialiCampionamento(isActive ? '' : opt)}
-                                className={`flex justify-between items-center p-2.5 rounded-lg border shadow-2xs group transition select-none cursor-pointer ${
-                                  isActive 
-                                    ? 'bg-emerald-50/50 border-emerald-300 ring-1 ring-emerald-300' 
-                                    : 'bg-white border-slate-200 hover:bg-slate-100/50'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2 min-w-0 flex-1">
-                                  <div className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
-                                    isActive ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 bg-white'
-                                  }`}>
-                                    {isActive && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
-                                  </div>
-                                  <span className="text-xs text-slate-705 font-semibold leading-relaxed break-words flex-1">
-                                    {opt}
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition duration-150 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setEditingOption({ category: 'materialicampionamento', index: idx, text: opt });
-                                    }}
-                                    className="text-slate-400 hover:text-blue-600 hover:bg-blue-50 p-1 rounded transition cursor-pointer"
-                                    title="Modifica"
-                                  >
-                                    <Pencil className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      if (opzioniMaterialiCampionamento.length === 1) return;
-                                      setDeleteConfirm({
-                                        title: 'Conferma eliminazione materiale campionamento',
-                                        desc: `Sei sicuro di voler eliminare questa dicitura?`,
-                                        action: () => {
-                                          setOpzioniMaterialiCampionamento(current => {
-                                            const filtered = current.filter(o => o !== opt);
-                                            if (quoteMaterialiCampionamento === opt) {
-                                              setQuoteMaterialiCampionamento(filtered[0] || '');
-                                            }
-                                            return filtered;
-                                          });
-                                        }
-                                      });
-                                    }}
-                                    disabled={opzioniMaterialiCampionamento.length === 1}
-                                    className="text-slate-400 hover:text-red-500 hover:bg-red-50 p-1 rounded transition cursor-pointer disabled:opacity-30"
-                                    title="Rimuovi"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-
-                        {/* Form Aggiunta */}
-                        <div className="pt-2 border-t border-slate-200 space-y-1.5">
-                          <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">Aggiungi Materiale</label>
-                          <div className="flex flex-col gap-1.5">
-                            <textarea
-                              rows={2}
-                              placeholder="Es: Contenitori sterili forniti gratuitamente..."
-                              value={nuovaMaterialiCampionamento}
-                              onChange={(e) => setNuovaMaterialiCampionamento(e.target.value)}
-                              className="w-full px-2.5 py-1 text-xs border border-slate-200 bg-white rounded focus:outline-none placeholder:text-slate-400 font-medium resize-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                  if (nuovaMaterialiCampionamento.trim() && !opzioniMaterialiCampionamento.includes(nuovaMaterialiCampionamento.trim())) {
-                                    setOpzioniMaterialiCampionamento(prev => [...prev, nuovaMaterialiCampionamento.trim()]);
-                                    setNuovaMaterialiCampionamento('');
-                                  }
-                              }}
-                              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-1.5 rounded transition cursor-pointer"
-                            >
-                              + Aggiungi Opzione
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* CATEGORIA 12: NOTE PER L'ACCETTAZIONE */}
-                      <div className="space-y-4 bg-slate-50/50 p-4 rounded-xl border border-slate-200 animate-fadeIn">
-                        <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xl">📥</span>
-                            <div>
-                              <h5 className="font-extrabold text-xs text-slate-700 uppercase tracking-wider">Note per l&apos;Accettazione</h5>
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-[10px] text-slate-400 font-bold">{opzioniNoteAccettazione.length} Opzioni</span>
-                                {quoteNoteAccettazione ? (
-                                  <button 
-                                    type="button" 
-                                    onClick={() => setQuoteNoteAccettazione('')}
-                                    className="text-[10px] font-bold text-rose-600 hover:text-rose-700 hover:underline cursor-pointer bg-transparent border-none p-0"
-                                  >
-                                    (Deseleziona per omettere)
-                                  </button>
-                                ) : (
-                                  <span className="text-[10px] font-bold text-slate-400 italic bg-slate-100 px-1 py-0.5 rounded">
-                                    (Omesso dalla stampa)
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Lista Opzioni */}
-                        <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                          {opzioniNoteAccettazione.map((opt, idx) => {
-                            const isActive = quoteNoteAccettazione === opt;
-                            const isEditing = editingOption?.category === 'noteaccettazione' && editingOption?.index === idx;
-
-                            if (isEditing) {
-                              return (
-                                <div key={opt + idx} className="p-2 rounded-lg border border-slate-300 bg-white shadow-2xs space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                  <textarea
-                                    rows={2}
-                                    value={editingOption.text}
-                                    onChange={(e) => setEditingOption({ ...editingOption, text: e.target.value })}
-                                    className="w-full p-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans text-slate-800"
-                                    autoFocus
-                                  />
-                                  <div className="flex justify-end gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const newText = editingOption.text.trim();
-                                        if (newText) {
-                                          setOpzioniNoteAccettazione(prev => {
-                                            const next = [...prev];
-                                            next[idx] = newText;
-                                            return next;
-                                          });
-                                          if (isActive) {
-                                            setQuoteNoteAccettazione(newText);
-                                          }
-                                          setEditingOption(null);
-                                        }
-                                      }}
-                                      className="px-2 py-0.5 text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded transition cursor-pointer"
-                                    >
-                                      Salva
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditingOption(null)}
-                                      className="px-2 py-0.5 text-[10px] font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 rounded transition cursor-pointer"
-                                    >
-                                      Annulla
-                                    </button>
-                                  </div>
-                                </div>
-                              );
-                            }
-
-                            return (
-                              <div 
-                                key={opt}
-                                onClick={() => setQuoteNoteAccettazione(isActive ? '' : opt)}
-                                className={`flex justify-between items-center p-2.5 rounded-lg border shadow-2xs group transition select-none cursor-pointer ${
-                                  isActive 
-                                    ? 'bg-emerald-50/50 border-emerald-300 ring-1 ring-emerald-300' 
-                                    : 'bg-white border-slate-200 hover:bg-slate-100/50'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2 min-w-0 flex-1">
-                                  <div className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
-                                    isActive ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 bg-white'
-                                  }`}>
-                                    {isActive && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
-                                  </div>
-                                  <span className="text-xs text-slate-705 font-semibold leading-relaxed break-words flex-1">
-                                    {opt}
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition duration-150 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setEditingOption({ category: 'noteaccettazione', index: idx, text: opt });
-                                    }}
-                                    className="text-slate-400 hover:text-blue-600 hover:bg-blue-50 p-1 rounded transition cursor-pointer"
-                                    title="Modifica"
-                                  >
-                                    <Pencil className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      if (opzioniNoteAccettazione.length === 1) return;
-                                      setDeleteConfirm({
-                                        title: 'Conferma eliminazione nota accettazione',
-                                        desc: `Sei sicuro di voler eliminare questa dicitura?`,
-                                        action: () => {
-                                          setOpzioniNoteAccettazione(current => {
-                                            const filtered = current.filter(o => o !== opt);
-                                            if (quoteNoteAccettazione === opt) {
-                                              setQuoteNoteAccettazione(filtered[0] || '');
-                                            }
-                                            return filtered;
-                                          });
-                                        }
-                                      });
-                                    }}
-                                    disabled={opzioniNoteAccettazione.length === 1}
-                                    className="text-slate-400 hover:text-red-500 hover:bg-red-50 p-1 rounded transition cursor-pointer disabled:opacity-30"
-                                    title="Rimuovi"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-
-                        {/* Form Aggiunta */}
-                        <div className="pt-2 border-t border-slate-200 space-y-1.5">
-                          <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">Aggiungi Nota Accettazione</label>
-                          <div className="flex flex-col gap-1.5">
-                            <textarea
-                              rows={2}
-                              placeholder="Es: I campioni vengono accettati dal lunedì al giovedì..."
-                              value={nuovaNoteAccettazione}
-                              onChange={(e) => setNuovaNoteAccettazione(e.target.value)}
-                              className="w-full px-2.5 py-1 text-xs border border-slate-200 bg-white rounded focus:outline-none placeholder:text-slate-400 font-medium resize-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (nuovaNoteAccettazione.trim() && !opzioniNoteAccettazione.includes(nuovaNoteAccettazione.trim())) {
-                                  setOpzioniNoteAccettazione(prev => [...prev, nuovaNoteAccettazione.trim()]);
-                                  setNuovaNoteAccettazione('');
-                                }
-                              }}
-                              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-1.5 rounded transition cursor-pointer"
-                            >
-                              + Aggiungi Opzione
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                      </>)}
-
                     </div>
-                  </div>
                   )}
 
-                  {/* SEZIONE ALTRO / CLAUSOLE AGGIUNTIVE */}
-                  {condizioniSubTab === 'pagamento' && (
-                  <div className="mt-4 pt-2">
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 font-sans">
+                  {/* SOTTO-CARTELLA 4: PAGAMENTO & NOTE VARIE (UNIFICATA IN UN'UNICA GRIGLIA A 3 COLONNE) */}
+                  {condizioniSubTab === 'pagamento' && (() => {
+                    const selectedAccrediaNotes = defaultQuoteNoteQualitaAccredia
+                      ? defaultQuoteNoteQualitaAccredia.split('\n').map((s) => s.trim()).filter(Boolean)
+                      : [];
+                    const activeSections =
+                      (defaultQuoteModalita.length > 0 ? 1 : 0) +
+                      (selectedAccrediaNotes.length > 0 ? 1 : 0) +
+                      (defaultQuoteAltro ? 1 : 0);
 
-                      {/* CATEGORIA 13: ALTRO */}
-                      <div className="space-y-4 bg-slate-50/50 p-4 rounded-xl border border-slate-200 animate-fadeIn">
-                        <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xl">🔮</span>
+                    const saveModalitaDefault = (nextArr: string[], msg = 'Salvato') => {
+                      setDefaultQuoteModalita(nextArr);
+                      if (!editingPreventivo && !isCreatingRevision) setQuoteModalita(nextArr);
+                      persistClauseSettingImmediate('lab_default_quote_modalita_arr', JSON.stringify(nextArr));
+                      flashClauseCardSaved('modalita', msg);
+                    };
+
+                    const saveAccrediaDefault = (nextStr: string, msg = 'Salvato') => {
+                      setDefaultQuoteNoteQualitaAccredia(nextStr);
+                      if (!editingPreventivo && !isCreatingRevision) setQuoteNoteQualitaAccredia(nextStr);
+                      persistClauseSettingImmediate('lab_default_quote_note_qualita_accredia', nextStr);
+                      flashClauseCardSaved('qualitaaccredia', msg);
+                    };
+
+                    return (
+                      <div className="mt-5 space-y-4 font-sans animate-fadeIn">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 bg-slate-50 rounded-xl border border-slate-200">
+                          <div className="flex items-center gap-2.5">
+                            <span className="text-lg">💳</span>
                             <div>
-                              <h5 className="font-extrabold text-xs text-slate-755 uppercase tracking-wider">Altro / Clausole Aggiuntive</h5>
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-[10px] text-slate-400 font-bold">{opzioniAltro.length} Opzioni</span>
-                                {quoteAltro ? (
-                                  <button 
-                                    type="button" 
-                                    onClick={() => setQuoteAltro('')}
-                                    className="text-[10px] font-bold text-rose-600 hover:text-rose-700 hover:underline cursor-pointer bg-transparent border-none p-0"
-                                  >
-                                    (Deseleziona per omettere)
-                                  </button>
-                                ) : (
-                                  <span className="text-[10px] font-bold text-slate-400 italic bg-slate-100 px-1 py-0.5 rounded">
-                                    (Omesso dalla stampa)
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Lista Opzioni */}
-                        <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                          {opzioniAltro.map((opt, idx) => {
-                            const isActive = quoteAltro === opt;
-                            const isEditing = editingOption?.category === 'altro' && editingOption?.index === idx;
-
-                            if (isEditing) {
-                              return (
-                                <div key={opt + idx} className="p-2 rounded-lg border border-slate-300 bg-white shadow-2xs space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                  <textarea
-                                    rows={2}
-                                    value={editingOption.text}
-                                    onChange={(e) => setEditingOption({ ...editingOption, text: e.target.value })}
-                                    className="w-full p-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans text-slate-800"
-                                    autoFocus
-                                  />
-                                  <div className="flex justify-end gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const newText = editingOption.text.trim();
-                                        if (newText) {
-                                          setOpzioniAltro(prev => {
-                                            const next = [...prev];
-                                            next[idx] = newText;
-                                            return next;
-                                          });
-                                          if (isActive) {
-                                            setQuoteAltro(newText);
-                                          }
-                                          setEditingOption(null);
-                                        }
-                                      }}
-                                      className="px-2 py-0.5 text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded transition cursor-pointer"
-                                    >
-                                      Salva
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditingOption(null)}
-                                      className="px-2 py-0.5 text-[10px] font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 rounded transition cursor-pointer"
-                                    >
-                                      Annulla
-                                    </button>
-                                  </div>
-                                </div>
-                              );
-                            }
-
-                            return (
-                              <div 
-                                key={opt}
-                                onClick={() => setQuoteAltro(isActive ? '' : opt)}
-                                className={`flex justify-between items-center p-2.5 rounded-lg border shadow-2xs group transition select-none cursor-pointer ${
-                                  isActive 
-                                    ? 'bg-emerald-50/50 border-emerald-300 ring-1 ring-emerald-300' 
-                                    : 'bg-white border-slate-200 hover:bg-slate-100/50'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2 min-w-0 flex-1">
-                                  <div className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
-                                    isActive ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 bg-white'
-                                  }`}>
-                                    {isActive && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
-                                  </div>
-                                  <span className="text-xs text-slate-705 font-semibold leading-relaxed break-words flex-1">
-                                    {opt}
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition duration-150 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setEditingOption({ category: 'altro', index: idx, text: opt });
-                                    }}
-                                    className="text-slate-400 hover:text-blue-600 hover:bg-blue-50 p-1 rounded transition cursor-pointer"
-                                    title="Modifica"
-                                  >
-                                    <Pencil className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      if (opzioniAltro.length === 1) return;
-                                      setDeleteConfirm({
-                                        title: 'Conferma eliminazione clausola "Altro"',
-                                        desc: `Sei sicuro di voler eliminare questa dicitura?`,
-                                        action: () => {
-                                          setOpzioniAltro(current => {
-                                            const filtered = current.filter(o => o !== opt);
-                                            if (quoteAltro === opt) {
-                                              setQuoteAltro(filtered[0] || '');
-                                            }
-                                            return filtered;
-                                          });
-                                        }
-                                      });
-                                    }}
-                                    disabled={opzioniAltro.length === 1}
-                                    className="text-slate-400 hover:text-red-500 hover:bg-red-50 p-1 rounded transition cursor-pointer disabled:opacity-30"
-                                    title="Rimuovi"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-
-                        {/* Form Aggiunta */}
-                        <div className="pt-2 border-t border-slate-200 space-y-1.5">
-                          <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">Aggiungi Altra Clausola</label>
-                          <div className="flex flex-col gap-1.5">
-                            <textarea
-                              rows={2}
-                              placeholder="Es: Per qualsiasi contestazione rivolgersi a..."
-                              value={nuovaAltro}
-                              onChange={(e) => setNuovaAltro(e.target.value)}
-                              className="w-full px-2.5 py-1 text-xs border border-slate-200 bg-white rounded focus:outline-none placeholder:text-slate-400 font-medium resize-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (nuovaAltro.trim() && !opzioniAltro.includes(nuovaAltro.trim())) {
-                                  setOpzioniAltro(prev => [...prev, nuovaAltro.trim()]);
-                                  setNuovaAltro('');
-                                }
-                              }}
-                              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-1.5 rounded transition cursor-pointer"
-                            >
-                              + Aggiungi Opzione
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-
-                    </div>
-                  </div>
-                  )}
-
-                  {/* CATEGORIA 9 & 14 REORGANIZZATA: MODELLO MASTER CONTRATTO, CONDIZIONI GENERALI E PRIVACY */}
-                  {condizioniSubTab === 'modelli' && (
-                  <div className="space-y-6 bg-slate-100/50 p-6 rounded-2xl border-2 border-dashed border-slate-200 mt-6 font-sans">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-200 pb-3 gap-2">
-                          <div className="flex items-center gap-2.5 flex-wrap">
-                            <span className="text-xl">📄</span>
-                            <div>
-                              <h5 className="font-extrabold text-xs text-slate-755 uppercase tracking-wider">Gestione Modello Master, Titoli e Codici dei Moduli</h5>
-                              <p className="text-[10px] text-slate-400 font-bold m-0 mt-0.5">
-                                Configura i titoli, i testi standard e i codici di identificazione (es. MOD. BIO-04 REV. 02) per il preventivo e l'allegato.
+                              <h5 className="font-extrabold text-xs text-slate-800 uppercase tracking-wider">
+                                Pagamento, Note Qualità ACCREDIA & Clausole Varie
+                              </h5>
+                              <p className="text-[11px] text-slate-500 m-0">
+                                Configura le condizioni di pagamento, le note di accreditamento ISO 17025 e le eventuali diciture aggiuntive.
                               </p>
                             </div>
                           </div>
+                          <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold self-start sm:self-center shrink-0">
+                            {activeSections}/3 sezioni attive
+                          </span>
                         </div>
 
-                        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-                          
-                          {/* 1. CONTRATTO PRINCIPALE (PREVENTIVO) */}
-                          <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4 shadow-2xs flex flex-col justify-between">
-                            <div className="space-y-4">
-                              <h6 className="font-bold text-xs text-slate-700 uppercase tracking-wider flex items-center gap-1.5 pb-2 border-b border-slate-100">
-                                <span className="text-sm">⚖️</span>
-                                <span>Contratto Principale (Preventivo)</span>
-                              </h6>
+                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                          {renderClauseArchiveCard({
+                            stepNumber: '01',
+                            icon: '💳',
+                            title: 'Modalità e Condizioni di Pagamento',
+                            categoryKey: 'modalita',
+                            options: opzioniModalita,
+                            isMulti: true,
+                            isOptionActive: (opt) => defaultQuoteModalita.includes(opt),
+                            activeCount: defaultQuoteModalita.length,
+                            onToggleOption: (opt) => {
+                              const nextArr = defaultQuoteModalita.includes(opt)
+                                ? defaultQuoteModalita.filter((m) => m !== opt)
+                                : [...defaultQuoteModalita, opt];
+                              saveModalitaDefault(nextArr);
+                            },
+                            onClearAll: () => saveModalitaDefault([], 'Omesse'),
+                            onSaveEdit: (idx, oldOpt, newText, wasActive) => {
+                              const nextOpts = [...opzioniModalita];
+                              nextOpts[idx] = newText;
+                              setOpzioniModalita(nextOpts);
+                              persistClauseSettingImmediate('lab_opzioni_modalita', JSON.stringify(nextOpts));
+                              if (wasActive) {
+                                saveModalitaDefault(defaultQuoteModalita.map((m) => (m === oldOpt ? newText : m)), 'Modificata');
+                              } else {
+                                flashClauseCardSaved('modalita', 'Modificata');
+                              }
+                            },
+                            onDeleteOption: (_idx, opt) => {
+                              const filtered = opzioniModalita.filter((o) => o !== opt);
+                              setOpzioniModalita(filtered);
+                              persistClauseSettingImmediate('lab_opzioni_modalita', JSON.stringify(filtered));
+                              saveModalitaDefault(defaultQuoteModalita.filter((m) => m !== opt), 'Rimossa');
+                            },
+                            deleteConfirmTitle: 'Conferma eliminazione modalità di pagamento',
+                            newValue: nuovaModalita,
+                            onNewValueChange: setNuovaModalita,
+                            onAddNew: () => {
+                              const trimmed = nuovaModalita.trim();
+                              if (!trimmed) return;
+                              const norm = trimmed.replace(/\s+/g, ' ').toLowerCase();
+                              if (opzioniModalita.some((o) => o.trim().replace(/\s+/g, ' ').toLowerCase() === norm)) {
+                                setNuovaModalita('');
+                                flashClauseCardSaved('modalita', 'Già in archivio');
+                                return;
+                              }
+                              const nextOpts = [...opzioniModalita, trimmed];
+                              setOpzioniModalita(nextOpts);
+                              persistClauseSettingImmediate('lab_opzioni_modalita', JSON.stringify(nextOpts));
+                              setNuovaModalita('');
+                              flashClauseCardSaved('modalita', 'Memorizzata');
+                            },
+                            addLabel: 'Nuova Modalità di Pagamento',
+                            addPlaceholder: 'Es: Pagamento: RI.BA. 60 giorni d.f.f.m.'
+                          })}
 
-                              <div className="space-y-1.5">
-                                <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">
-                                  Titolo del Documento
-                                </label>
-                                <input
-                                  type="text"
-                                  value={defaultTitoloModulo}
-                                  onChange={(e) => {
-                                    setDefaultTitoloModulo(e.target.value);
-                                    setQuoteTitoloModulo(e.target.value);
-                                  }}
-                                  placeholder="Es: PROPOSTA DI PREVENTIVO"
-                                  className="w-full px-3 py-1.5 text-xs border border-slate-300 bg-white rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 font-bold text-slate-800"
-                                />
-                                
-                                {/* Lista Preset Titoli */}
-                                <div className="space-y-1 pt-1 max-h-36 overflow-y-auto pr-1">
-                                  <span className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider">Template rapidi disponibili:</span>
-                                  {presetTitoloTemplates.map((t, tIdx) => {
-                                    const isSel = defaultTitoloModulo === t;
-                                    const isEditingT = editingTitoloIndex === tIdx;
-                                    if (isEditingT) {
-                                      return (
-                                        <div key={t + tIdx} className="flex gap-1 items-center p-1 bg-slate-50 rounded border border-slate-200">
-                                          <input
-                                            type="text"
-                                            value={editingTitoloText}
-                                            onChange={(e) => setEditingTitoloText(e.target.value)}
-                                            className="flex-1 px-1.5 py-0.5 text-[10px] border border-slate-300 rounded bg-white font-bold"
-                                            autoFocus
-                                          />
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              if (editingTitoloText.trim()) {
-                                                const updated = [...presetTitoloTemplates];
-                                                updated[tIdx] = editingTitoloText.trim();
-                                                setPresetTitoloTemplates(updated);
-                                                if (isSel) {
-                                                  setDefaultTitoloModulo(editingTitoloText.trim());
-                                                  setQuoteTitoloModulo(editingTitoloText.trim());
-                                                }
-                                                setEditingTitoloIndex(null);
-                                              }
-                                            }}
-                                            className="text-emerald-600 hover:text-emerald-700 font-extrabold text-[10px] px-1 cursor-pointer"
-                                          >
-                                            Salva
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => setEditingTitoloIndex(null)}
-                                            className="text-slate-400 hover:text-slate-500 font-extrabold text-[10px] px-1 cursor-pointer"
-                                          >
-                                            Annulla
-                                          </button>
-                                        </div>
-                                      );
-                                    }
-                                    return (
-                                      <div key={t} className={`flex justify-between items-center px-2 py-1 rounded text-xs border ${isSel ? 'bg-emerald-50/50 border-emerald-300 font-bold text-emerald-950' : 'bg-slate-50/50 border-slate-200 text-slate-700'} hover:bg-slate-100/50 transition duration-150`}>
-                                        <span className="cursor-pointer flex-1 truncate" onClick={() => {
-                                          setDefaultTitoloModulo(t);
-                                          setQuoteTitoloModulo(t);
-                                        }}>
-                                          {t}
-                                        </span>
-                                        <div className="flex items-center gap-1.5 shrink-0">
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setEditingTitoloIndex(tIdx);
-                                              setEditingTitoloText(t);
-                                            }}
-                                            className="text-slate-400 hover:text-blue-600 p-0.5 rounded"
-                                            title="Modifica"
-                                          >
-                                            <Pencil className="h-3 w-3" />
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              const updated = presetTitoloTemplates.filter((_, i) => i !== tIdx);
-                                              setPresetTitoloTemplates(updated);
-                                              if (isSel && updated.length > 0) {
-                                                setDefaultTitoloModulo(updated[0]);
-                                                setQuoteTitoloModulo(updated[0]);
-                                              }
-                                            }}
-                                            className="text-slate-400 hover:text-red-500 p-0.5 rounded"
-                                            title="Elimina"
-                                          >
-                                            <Trash2 className="h-3 w-3" />
-                                          </button>
-                                        </div>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
+                          {renderClauseArchiveCard({
+                            stepNumber: '02',
+                            icon: '🎖️',
+                            title: 'Note di Qualità ACCREDIA',
+                            categoryKey: 'qualitaaccredia',
+                            options: opzioniNoteQualitaAccredia,
+                            isMulti: true,
+                            isOptionActive: (opt) => selectedAccrediaNotes.includes(opt.trim()),
+                            activeCount: selectedAccrediaNotes.length,
+                            onToggleOption: (opt) => {
+                              const trimmedOpt = opt.trim();
+                              const nextNotes = selectedAccrediaNotes.includes(trimmedOpt)
+                                ? selectedAccrediaNotes.filter((n) => n !== trimmedOpt)
+                                : [...selectedAccrediaNotes, trimmedOpt];
+                              saveAccrediaDefault(nextNotes.join('\n'));
+                            },
+                            onClearAll: () => saveAccrediaDefault('', 'Omesse'),
+                            onSaveEdit: (idx, oldOpt, newText, wasActive) => {
+                              const nextOpts = [...opzioniNoteQualitaAccredia];
+                              nextOpts[idx] = newText;
+                              setOpzioniNoteQualitaAccredia(nextOpts);
+                              persistClauseSettingImmediate('lab_opzioni_qualita_accredia', JSON.stringify(nextOpts));
+                              if (wasActive) {
+                                const updatedNotes = selectedAccrediaNotes.map((n) => (n === oldOpt.trim() ? newText : n));
+                                saveAccrediaDefault(updatedNotes.join('\n'), 'Modificata');
+                              } else {
+                                flashClauseCardSaved('qualitaaccredia', 'Modificata');
+                              }
+                            },
+                            onDeleteOption: (_idx, opt) => {
+                              const filtered = opzioniNoteQualitaAccredia.filter((o) => o !== opt);
+                              setOpzioniNoteQualitaAccredia(filtered);
+                              persistClauseSettingImmediate('lab_opzioni_qualita_accredia', JSON.stringify(filtered));
+                              const updatedNotes = selectedAccrediaNotes.filter((n) => n !== opt.trim());
+                              saveAccrediaDefault(updatedNotes.join('\n'), 'Rimossa');
+                            },
+                            deleteConfirmTitle: 'Conferma eliminazione nota ACCREDIA',
+                            newValue: nuovaNoteQualitaAccredia,
+                            onNewValueChange: setNuovaNoteQualitaAccredia,
+                            onAddNew: () => {
+                              const trimmed = nuovaNoteQualitaAccredia.trim();
+                              if (!trimmed) return;
+                              const norm = trimmed.replace(/\s+/g, ' ').toLowerCase();
+                              if (opzioniNoteQualitaAccredia.some((o) => o.trim().replace(/\s+/g, ' ').toLowerCase() === norm)) {
+                                setNuovaNoteQualitaAccredia('');
+                                flashClauseCardSaved('qualitaaccredia', 'Già in archivio');
+                                return;
+                              }
+                              const nextOpts = [...opzioniNoteQualitaAccredia, trimmed];
+                              setOpzioniNoteQualitaAccredia(nextOpts);
+                              persistClauseSettingImmediate('lab_opzioni_qualita_accredia', JSON.stringify(nextOpts));
+                              setNuovaNoteQualitaAccredia('');
+                              flashClauseCardSaved('qualitaaccredia', 'Memorizzata');
+                            },
+                            addLabel: 'Nuova Nota ACCREDIA',
+                            addPlaceholder: 'Es: Le prove segnate con (*) non sono accreditate...'
+                          })}
 
-                                {/* Aggiungi Preset Titolo */}
-                                <div className="flex gap-1 pt-1">
-                                  <input
-                                    type="text"
-                                    placeholder="Nuovo template titolo..."
-                                    value={newPresetTitoloText}
-                                    onChange={(e) => setNewPresetTitoloText(e.target.value)}
-                                    className="flex-1 px-2 py-1 text-[10px] border border-slate-200 rounded placeholder:text-slate-400 focus:outline-none"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (newPresetTitoloText.trim() && !presetTitoloTemplates.includes(newPresetTitoloText.trim())) {
-                                        setPresetTitoloTemplates([...presetTitoloTemplates, newPresetTitoloText.trim()]);
-                                        setDefaultTitoloModulo(newPresetTitoloText.trim());
-                                        setQuoteTitoloModulo(newPresetTitoloText.trim());
-                                        setNewPresetTitoloText('');
-                                      }
-                                    }}
-                                    className="px-2 py-1 bg-indigo-400 hover:bg-indigo-500 text-white font-bold text-[10px] rounded cursor-pointer shrink-0"
-                                  >
-                                    Aggiungi
-                                  </button>
-                                </div>
-                              </div>
-
-                              <div className="space-y-1.5 pt-2 border-t border-slate-100 font-sans">
-                                <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">
-                                  Codice del Modulo
-                                </label>
-                                <input
-                                  type="text"
-                                  value={quoteNomeModulo}
-                                  onChange={(e) => {
-                                    setQuoteNomeModulo(e.target.value);
-                                    setDefaultNomeModulo(e.target.value);
-                                  }}
-                                  placeholder="Es: MOD. BIO-04 REV. 02"
-                                  className="w-full px-3 py-1.5 text-xs border border-slate-300 bg-white rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 font-mono font-bold text-slate-800"
-                                />
-                              </div>
-                            </div>
-
-                            <div className="pt-2 text-[10px] text-slate-400 italic">
-                              * Le modifiche qui impostate diverranno il default per i nuovi preventivi.
-                            </div>
-                          </div>
-
-                          {/* 2. CONDIZIONI GENERALI DI CONTRATTO (ALLEGATO) */}
-                          <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4 shadow-2xs flex flex-col justify-between">
-                            <div className="space-y-4">
-                              <h6 className="font-bold text-xs text-slate-700 uppercase tracking-wider flex items-center gap-1.5 pb-2 border-b border-slate-100">
-                                <span className="text-sm">📄</span>
-                                <span>Condizioni Generali (Allegato)</span>
-                              </h6>
-
-                              <div className="flex items-center justify-between p-2.5 bg-slate-50 rounded-xl border border-slate-200 transition">
-                                <div className="flex items-center gap-2.5">
-                                  <input
-                                    id="default-include-contract-checkbox"
-                                    type="checkbox"
-                                    checked={defaultIncludeContract}
-                                    onChange={(e) => {
-                                      setDefaultIncludeContract(e.target.checked);
-                                      setQuoteIncludeContract(e.target.checked);
-                                    }}
-                                    className="h-4 w-4 text-emerald-600 border-slate-300 rounded focus:ring-emerald-500 cursor-pointer"
-                                  />
-                                  <label htmlFor="default-include-contract-checkbox" className="text-xs font-black text-slate-700 cursor-pointer">
-                                    Includi di default nella stampa
-                                  </label>
-                                </div>
-                                <span className={`text-[9px] font-black px-2 py-0.5 rounded-full ${defaultIncludeContract ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}`}>
-                                  {defaultIncludeContract ? 'ATTIVO' : 'ESCLUSO'}
-                                </span>
-                              </div>
-
-                              <div className="space-y-1.5">
-                                <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">
-                                  Titolo dell'Allegato
-                                </label>
-                                <input
-                                  type="text"
-                                  value={defaultContractModelName}
-                                  onChange={(e) => {
-                                    setDefaultContractModelName(e.target.value);
-                                    setQuoteContractModelName(e.target.value);
-                                  }}
-                                  placeholder="Es: CONDIZIONI GENERALI DI CONTRATTO"
-                                  className="w-full px-3 py-1.5 text-xs border border-slate-300 bg-white rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 font-bold text-slate-800"
-                                />
-                              </div>
-
-                              <div className="space-y-1.5">
-                                <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">
-                                  Codice Modulo Allegato
-                                </label>
-                                <input
-                                  type="text"
-                                  value={defaultContractModelCode}
-                                  onChange={(e) => {
-                                    setDefaultContractModelCode(e.target.value);
-                                    setQuoteContractModelCode(e.target.value);
-                                  }}
-                                  placeholder="Es: MOD. CONTR-01 REV. 01"
-                                  className="w-full px-3 py-1.5 text-xs border border-slate-300 bg-white rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 font-mono font-bold text-slate-800"
-                                />
-                                <p className="text-[10px] text-slate-400 leading-relaxed">
-                                  Codice identificativo stampato in <strong>alto a destra</strong> sul foglio delle condizioni generali.
-                                </p>
-                              </div>
-
-                              <div className="space-y-1.5">
-                                <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">
-                                  Articoli / Clausole Contrattuali dell'Allegato
-                                </label>
-                                <textarea
-                                  rows={6}
-                                  value={defaultContractText}
-                                  onChange={(e) => {
-                                    setDefaultContractText(e.target.value);
-                                    setQuoteContractText(e.target.value);
-                                    localStorage.setItem('lab_default_contract_text', e.target.value);
-                                  }}
-                                  placeholder="Scrivi qui gli articoli contrattuali del modello..."
-                                  className="w-full p-2.5 text-xs border border-slate-300 bg-white rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans leading-relaxed resize-y text-slate-700 font-medium"
-                                />
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* 3. PRIVACY & GESTIONE ARCHIVIO CODICI */}
-                          <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4 shadow-2xs flex flex-col justify-between">
-                            <div className="space-y-4">
-                              <h6 className="font-bold text-xs text-slate-700 uppercase tracking-wider flex items-center gap-1.5 pb-2 border-b border-slate-100">
-                                <span className="text-sm">🔒</span>
-                                <span>Privacy</span>
-                              </h6>
-
-                              <div className="flex items-center justify-between p-2.5 bg-slate-50 rounded-xl border border-slate-200 transition">
-                                <div className="flex items-center gap-2.5">
-                                  <input
-                                    id="default-include-privacy-checkbox"
-                                    type="checkbox"
-                                    checked={defaultIncludePrivacy}
-                                    onChange={(e) => {
-                                      setDefaultIncludePrivacy(e.target.checked);
-                                      setQuoteIncludePrivacy(e.target.checked);
-                                    }}
-                                    className="h-4 w-4 text-emerald-600 border-slate-300 rounded focus:ring-emerald-500 cursor-pointer"
-                                  />
-                                  <label htmlFor="default-include-privacy-checkbox" className="text-xs font-black text-slate-700 cursor-pointer">
-                                    Includi di default nella stampa
-                                  </label>
-                                </div>
-                                <span className={`text-[9px] font-black px-2 py-0.5 rounded-full ${defaultIncludePrivacy ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}`}>
-                                  {defaultIncludePrivacy ? 'ATTIVO' : 'ESCLUSO'}
-                                </span>
-                              </div>
-
-                              <div className="space-y-1.5">
-                                <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">
-                                  Testo Informativa sul Trattamento dei Dati (GDPR)
-                                </label>
-                                <textarea
-                                  rows={5}
-                                  value={defaultPrivacyText}
-                                  onChange={(e) => {
-                                    setDefaultPrivacyText(e.target.value);
-                                    setQuotePrivacyText(e.target.value);
-                                    localStorage.setItem('lab_default_privacy_text', e.target.value);
-                                  }}
-                                  placeholder="Scrivi qui l'informativa GDPR standard..."
-                                  className="w-full p-2.5 text-xs border border-slate-300 bg-white rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans leading-relaxed resize-y text-slate-700 font-medium"
-                                />
-                              </div>
-                            </div>
-
-                            <div className="pt-2 border-t border-slate-100 text-[10px] text-slate-400 italic">
-                              💡 Digitando direttamente, modifichi il codice al volo. Tutte le modifiche sono subito memorizzate.
-                            </div>
-                          </div>
-
+                          {renderSingleSelectClauseArchiveCard({
+                            stepNumber: '03',
+                            icon: '📌',
+                            title: 'Altre Clausole / Condizioni Aggiuntive',
+                            categoryKey: 'altro',
+                            optionsKey: 'lab_opzioni_altro_condizioni',
+                            defaultKey: 'lab_default_quote_altro',
+                            options: opzioniAltro,
+                            setOptions: setOpzioniAltro,
+                            defaultValue: defaultQuoteAltro,
+                            setDefaultValue: setDefaultQuoteAltro,
+                            setQuoteValue: setQuoteAltro,
+                            deleteConfirmTitle: 'Conferma eliminazione clausola "Altro"',
+                            newValue: nuovaAltro,
+                            onNewValueChange: setNuovaAltro,
+                            addLabel: 'Nuova Clausola Aggiuntiva',
+                            addPlaceholder: 'Es: Per qualsiasi contestazione rivolgersi a...'
+                          })}
                         </div>
                       </div>
+                    );
+                  })()}
+
+                  {/* SOTTO-CARTELLA 5: MODELLI CONTRATTUALI & ALLEGATI */}
+                  {condizioniSubTab === 'modelli' && (
+                    <div className="mt-5 space-y-4 font-sans animate-fadeIn">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 bg-slate-50 rounded-xl border border-slate-200">
+                        <div className="flex items-center gap-2.5">
+                          <span className="text-lg">⚖️</span>
+                          <div>
+                            <h5 className="font-extrabold text-xs text-slate-800 uppercase tracking-wider">
+                              Modelli Contrattuali, Codici Modulo & Informativa Privacy
+                            </h5>
+                            <p className="text-[11px] text-slate-500 m-0">
+                              Configura titoli, codici identificativi, condizioni generali in allegato e informativa GDPR.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold">
+                            🔒 Protetti dagli aggiornamenti{contractPrivacyLockedAt ? ` • Salvati ${contractPrivacyLockedAt}` : ''}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleLockCurrentContractAndPrivacy}
+                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-extrabold transition cursor-pointer shadow-2xs flex items-center gap-1.5"
+                            title="Salva e blocca subito in locale e su Supabase le condizioni contrattuali e la privacy attualmente caricate"
+                          >
+                            <span>💾 Fissa e Blocca Testi Caricati Ora</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {contractPrivacyLockFeedback && (
+                        <div className="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold flex items-center gap-2">
+                          <span>✅</span>
+                          <span>{contractPrivacyLockFeedback}</span>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                        {/* 01. CONTRATTO PRINCIPALE (PREVENTIVO) */}
+                        <div className="bg-white rounded-xl border border-slate-200 shadow-2xs flex flex-col justify-between h-full overflow-hidden">
+                          <div className="px-4 py-3 bg-slate-50/80 border-b border-slate-200 flex items-center gap-2.5">
+                            <span className="px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 font-mono text-[10px] font-extrabold">
+                              01
+                            </span>
+                            <span className="text-base leading-none">⚖️</span>
+                            <h6 className="font-extrabold text-xs text-slate-800 uppercase tracking-wider">
+                              Contratto Principale (Preventivo)
+                            </h6>
+                          </div>
+
+                          <div className="p-4 space-y-4 flex-1">
+                            <div className="space-y-1.5">
+                              <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">
+                                Titolo del Documento
+                              </label>
+                              <input
+                                type="text"
+                                value={defaultTitoloModulo}
+                                onChange={(e) => {
+                                  setDefaultTitoloModulo(e.target.value);
+                                  setQuoteTitoloModulo(e.target.value);
+                                  persistContractPrivacySetting('lab_default_titolo_modulo', e.target.value);
+                                }}
+                                placeholder="Es: PROPOSTA DI PREVENTIVO"
+                                className="w-full px-3 py-1.5 text-xs border border-slate-300 bg-white rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 font-bold text-slate-800"
+                              />
+
+                              <div className="space-y-1.5 pt-1 max-h-40 overflow-y-auto pr-1">
+                                <span className="block text-[9.5px] font-bold text-slate-400 uppercase tracking-wider">
+                                  Template rapidi disponibili:
+                                </span>
+                                {presetTitoloTemplates.map((t, tIdx) => {
+                                  const isSel = defaultTitoloModulo === t;
+                                  const isEditingT = editingTitoloIndex === tIdx;
+                                  if (isEditingT) {
+                                    return (
+                                      <div key={t + tIdx} className="flex gap-1 items-center p-1.5 bg-slate-50 rounded-lg border border-slate-200">
+                                        <input
+                                          type="text"
+                                          value={editingTitoloText}
+                                          onChange={(e) => setEditingTitoloText(e.target.value)}
+                                          className="flex-1 px-2 py-0.5 text-[11px] border border-slate-300 rounded bg-white font-bold"
+                                          autoFocus
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            if (editingTitoloText.trim()) {
+                                              const updated = [...presetTitoloTemplates];
+                                              updated[tIdx] = editingTitoloText.trim();
+                                              setPresetTitoloTemplates(updated);
+                                              if (isSel) {
+                                                setDefaultTitoloModulo(editingTitoloText.trim());
+                                                setQuoteTitoloModulo(editingTitoloText.trim());
+                                              }
+                                              setEditingTitoloIndex(null);
+                                            }
+                                          }}
+                                          className="text-emerald-600 hover:text-emerald-700 font-extrabold text-[10px] px-1 cursor-pointer"
+                                        >
+                                          Salva
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditingTitoloIndex(null)}
+                                          className="text-slate-400 hover:text-slate-600 font-extrabold text-[10px] px-1 cursor-pointer"
+                                        >
+                                          Annulla
+                                        </button>
+                                      </div>
+                                    );
+                                  }
+                                  return (
+                                    <div
+                                      key={t}
+                                      className={`flex justify-between items-center px-2.5 py-1.5 rounded-lg text-xs border transition duration-150 ${
+                                        isSel
+                                          ? 'bg-emerald-50/70 border-emerald-300 font-bold text-emerald-950'
+                                          : 'bg-slate-50/50 border-slate-200 text-slate-700 hover:bg-slate-100/60'
+                                      }`}
+                                    >
+                                      <span
+                                        className="cursor-pointer flex-1 truncate"
+                                        onClick={() => {
+                                          setDefaultTitoloModulo(t);
+                                          setQuoteTitoloModulo(t);
+                                        }}
+                                      >
+                                        {t}
+                                      </span>
+                                      <div className="flex items-center gap-1 shrink-0 ml-2">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setEditingTitoloIndex(tIdx);
+                                            setEditingTitoloText(t);
+                                          }}
+                                          className="text-slate-400 hover:text-blue-600 p-0.5 rounded cursor-pointer"
+                                          title="Modifica"
+                                        >
+                                          <Pencil className="h-3 w-3" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const updated = presetTitoloTemplates.filter((_, i) => i !== tIdx);
+                                            setPresetTitoloTemplates(updated);
+                                            if (isSel && updated.length > 0) {
+                                              setDefaultTitoloModulo(updated[0]);
+                                              setQuoteTitoloModulo(updated[0]);
+                                            }
+                                          }}
+                                          className="text-slate-400 hover:text-red-500 p-0.5 rounded cursor-pointer"
+                                          title="Elimina"
+                                        >
+                                          <Trash2 className="h-3 w-3" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+
+                              <div className="flex gap-1.5 pt-1">
+                                <input
+                                  type="text"
+                                  placeholder="Nuovo template titolo..."
+                                  value={newPresetTitoloText}
+                                  onChange={(e) => setNewPresetTitoloText(e.target.value)}
+                                  className="flex-1 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (newPresetTitoloText.trim() && !presetTitoloTemplates.includes(newPresetTitoloText.trim())) {
+                                      setPresetTitoloTemplates([...presetTitoloTemplates, newPresetTitoloText.trim()]);
+                                      setDefaultTitoloModulo(newPresetTitoloText.trim());
+                                      setQuoteTitoloModulo(newPresetTitoloText.trim());
+                                      setNewPresetTitoloText('');
+                                    }
+                                  }}
+                                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] rounded-lg transition cursor-pointer shrink-0"
+                                >
+                                  + Aggiungi
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="space-y-1.5 pt-3 border-t border-slate-100">
+                              <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">
+                                Codice del Modulo
+                              </label>
+                              <input
+                                type="text"
+                                value={quoteNomeModulo}
+                                onChange={(e) => {
+                                  setQuoteNomeModulo(e.target.value);
+                                  setDefaultNomeModulo(e.target.value);
+                                  persistContractPrivacySetting('lab_default_nome_modulo', e.target.value);
+                                }}
+                                placeholder="Es: MOD. BIO-04 REV. 02"
+                                className="w-full px-3 py-1.5 text-xs border border-slate-300 bg-white rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 font-mono font-bold text-slate-800"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="px-4 py-2.5 bg-slate-50/60 border-t border-slate-200 text-[10px] text-slate-500 italic">
+                            Le modifiche impostate diventano il valore predefinito per tutti i nuovi preventivi.
+                          </div>
+                        </div>
+
+                        {/* 02. CONDIZIONI GENERALI DI CONTRATTO (ALLEGATO) */}
+                        <div className="bg-white rounded-xl border border-slate-200 shadow-2xs flex flex-col justify-between h-full overflow-hidden">
+                          <div className="px-4 py-3 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 font-mono text-[10px] font-extrabold shrink-0">
+                                02
+                              </span>
+                              <span className="text-base leading-none shrink-0">📄</span>
+                              <h6 className="font-extrabold text-xs text-slate-800 uppercase tracking-wider truncate">
+                                Condizioni Generali (Allegato)
+                              </h6>
+                            </div>
+                            <span
+                              className={`text-[9.5px] font-black px-2 py-0.5 rounded-full shrink-0 ${
+                                defaultIncludeContract
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                  : 'bg-slate-200 text-slate-600'
+                              }`}
+                            >
+                              {defaultIncludeContract ? 'ATTIVO' : 'ESCLUSO'}
+                            </span>
+                          </div>
+
+                          <div className="p-4 space-y-3.5 flex-1">
+                            <label
+                              htmlFor="default-include-contract-checkbox"
+                              className="flex items-center gap-2.5 p-2.5 bg-slate-50 rounded-lg border border-slate-200 cursor-pointer hover:bg-slate-100/70 transition"
+                            >
+                              <input
+                                id="default-include-contract-checkbox"
+                                type="checkbox"
+                                checked={defaultIncludeContract}
+                                onChange={(e) => {
+                                  setDefaultIncludeContract(e.target.checked);
+                                  setQuoteIncludeContract(e.target.checked);
+                                  persistContractPrivacySetting('lab_default_include_contract', String(e.target.checked));
+                                }}
+                                className="h-4 w-4 text-emerald-600 border-slate-300 rounded focus:ring-emerald-500 cursor-pointer"
+                              />
+                              <span className="text-xs font-bold text-slate-700">
+                                Includi automaticamente nella stampa
+                              </span>
+                            </label>
+
+                            <div className="space-y-1.5">
+                              <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">
+                                Titolo dell&apos;Allegato
+                              </label>
+                              <input
+                                type="text"
+                                value={defaultContractModelName}
+                                onChange={(e) => {
+                                  setDefaultContractModelName(e.target.value);
+                                  setQuoteContractModelName(e.target.value);
+                                  persistContractPrivacySetting('lab_default_contract_model_name', e.target.value);
+                                }}
+                                placeholder="Es: CONDIZIONI GENERALI DI CONTRATTO"
+                                className="w-full px-3 py-1.5 text-xs border border-slate-300 bg-white rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 font-bold text-slate-800"
+                              />
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">
+                                Codice Modulo Allegato
+                              </label>
+                              <input
+                                type="text"
+                                value={defaultContractModelCode}
+                                onChange={(e) => {
+                                  setDefaultContractModelCode(e.target.value);
+                                  setQuoteContractModelCode(e.target.value);
+                                  persistContractPrivacySetting('lab_default_contract_model_code', e.target.value);
+                                }}
+                                placeholder="Es: MOD. CONTR-01 REV. 01"
+                                className="w-full px-3 py-1.5 text-xs border border-slate-300 bg-white rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 font-mono font-bold text-slate-800"
+                              />
+                              <p className="text-[10px] text-slate-400 leading-relaxed m-0">
+                                Stampato in <strong>alto a destra</strong> sul foglio delle condizioni generali.
+                              </p>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">
+                                Articoli / Clausole Contrattuali dell&apos;Allegato
+                              </label>
+                              <textarea
+                                rows={6}
+                                value={defaultContractText}
+                                onChange={(e) => {
+                                  setDefaultContractText(e.target.value);
+                                  setQuoteContractText(e.target.value);
+                                  persistContractPrivacySetting('lab_default_contract_text', e.target.value);
+                                }}
+                                placeholder="Scrivi qui gli articoli contrattuali del modello..."
+                                className="w-full p-2.5 text-xs border border-slate-300 bg-white rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans leading-relaxed resize-y text-slate-700 font-medium"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="px-4 py-2.5 bg-slate-50/60 border-t border-slate-200 text-[10px] text-slate-500 italic">
+                            Testo protetto e sincronizzato automaticamente in locale e su Supabase.
+                          </div>
+                        </div>
+
+                        {/* 03. INFORMATIVA PRIVACY (GDPR) */}
+                        <div className="bg-white rounded-xl border border-slate-200 shadow-2xs flex flex-col justify-between h-full overflow-hidden">
+                          <div className="px-4 py-3 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 font-mono text-[10px] font-extrabold shrink-0">
+                                03
+                              </span>
+                              <span className="text-base leading-none shrink-0">🔒</span>
+                              <h6 className="font-extrabold text-xs text-slate-800 uppercase tracking-wider truncate">
+                                Informativa Privacy (GDPR)
+                              </h6>
+                            </div>
+                            <span
+                              className={`text-[9.5px] font-black px-2 py-0.5 rounded-full shrink-0 ${
+                                defaultIncludePrivacy
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                  : 'bg-slate-200 text-slate-600'
+                              }`}
+                            >
+                              {defaultIncludePrivacy ? 'ATTIVO' : 'ESCLUSO'}
+                            </span>
+                          </div>
+
+                          <div className="p-4 space-y-3.5 flex-1">
+                            <label
+                              htmlFor="default-include-privacy-checkbox"
+                              className="flex items-center gap-2.5 p-2.5 bg-slate-50 rounded-lg border border-slate-200 cursor-pointer hover:bg-slate-100/70 transition"
+                            >
+                              <input
+                                id="default-include-privacy-checkbox"
+                                type="checkbox"
+                                checked={defaultIncludePrivacy}
+                                onChange={(e) => {
+                                  setDefaultIncludePrivacy(e.target.checked);
+                                  setQuoteIncludePrivacy(e.target.checked);
+                                  persistContractPrivacySetting('lab_default_include_privacy', String(e.target.checked));
+                                }}
+                                className="h-4 w-4 text-emerald-600 border-slate-300 rounded focus:ring-emerald-500 cursor-pointer"
+                              />
+                              <span className="text-xs font-bold text-slate-700">
+                                Includi automaticamente nella stampa
+                              </span>
+                            </label>
+
+                            <div className="space-y-1.5">
+                              <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider">
+                                Testo Informativa sul Trattamento dei Dati (GDPR)
+                              </label>
+                              <textarea
+                                rows={10}
+                                value={defaultPrivacyText}
+                                onChange={(e) => {
+                                  setDefaultPrivacyText(e.target.value);
+                                  setQuotePrivacyText(e.target.value);
+                                  persistContractPrivacySetting('lab_default_privacy_text', e.target.value);
+                                }}
+                                placeholder="Scrivi qui l'informativa GDPR standard..."
+                                className="w-full p-2.5 text-xs border border-slate-300 bg-white rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans leading-relaxed resize-y text-slate-700 font-medium"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="px-4 py-2.5 bg-slate-50/60 border-t border-slate-200 text-[10px] text-slate-500 italic">
+                            💡 Tutte le modifiche digitate sono memorizzate al volo e protette dagli aggiornamenti.
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   )}
 
                   {/* Spiegazione Info box */}
-                  <div className="bg-emerald-50 border border-emerald-200 p-4 rounded-xl flex items-start gap-3">
+                  <div className="mt-5 bg-emerald-50 border border-emerald-200 p-4 rounded-xl flex items-start gap-3">
                     <span className="text-xl">💡</span>
                     <div className="text-xs text-slate-700 space-y-1.5">
-                      <strong className="block text-emerald-850 font-extrabold uppercase tracking-wider text-[10px]">Scelte rapide, automatiche e trasparenti</strong>
+                      <strong className="block text-emerald-900 font-extrabold uppercase tracking-wider text-[10px]">
+                        Scelte rapide, automatiche e trasparenti
+                      </strong>
                       <p className="m-0 text-slate-700 leading-relaxed">
-                        Clicca su un elemento qualsiasi per attivarlo (sarà evidenziato con la bordatura <strong className="text-emerald-700">verde</strong>). Quando componi o modifichi un preventivo, non dovrai piú selezionare ripetutamente queste voci: <strong>il sistema prenderà in automatico le opzioni standard selezionate in questa scheda</strong> e le stamperà direttamente sulla lettera di preventivo ufficiale.
+                        Clicca su un elemento qualsiasi per attivarlo (sarà evidenziato con la bordatura <strong className="text-emerald-700">verde</strong>). Quando componi o modifichi un preventivo, non dovrai più selezionare ripetutamente queste voci: <strong>il sistema prenderà in automatico le opzioni standard selezionate in questa scheda</strong> e le stamperà direttamente sulla lettera di preventivo ufficiale.
                       </p>
                     </div>
                   </div>
@@ -10207,13 +9692,13 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
                       {/* Dati Documento */}
                       <div className="bg-slate-50/75 border border-slate-200 p-4 rounded-2xl space-y-1.5">
-                        <span className="text-[9px] font-black uppercase text-slate-400 tracking-widest block mb-0.5">Dati Preventivo</span>
-                        <div className="flex justify-between items-center text-xs">
+                        <span className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-0.5">Dati Preventivo</span>
+                        <div className="flex justify-between items-center text-[12.5px]">
                           <span className="text-slate-400">Codice Documento:</span>
                           <div className="flex items-center gap-1.5 font-mono font-bold text-slate-900">
                             <span>{prev.codice}</span>
                             {(prev.isRevisione || prev.revisione || /rev\./i.test(prev.codice)) && (
-                              <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-100 text-amber-900 border border-amber-300 uppercase tracking-wider print:border-amber-400">
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300 uppercase tracking-wider print:border-amber-400">
                                 REV. {String(prev.revisione || (() => {
                                   const m = prev.codice.match(/Rev\.\s*(\d+)/i);
                                   return m ? m[1] : '01';
@@ -10223,28 +9708,28 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           </div>
                         </div>
                         {(prev.codiceOrigine || (prev.isRevisione && prev.codice.includes('Rev.'))) && (
-                          <div className="flex justify-between items-center text-[10.5px] text-amber-800 bg-amber-50/90 px-2 py-1 rounded border border-amber-200">
+                          <div className="flex justify-between items-center text-[11.5px] text-amber-800 bg-amber-50/90 px-2 py-1 rounded border border-amber-200">
                             <span className="font-bold">Integrazione/Revisione di:</span>
                             <span className="font-mono font-black">{prev.codiceOrigine || prev.codice.replace(/\s+Rev\.\s*\d+/i, '').trim()}</span>
                           </div>
                         )}
                         {prev.numeroProtocollo && (
-                          <div className="flex justify-between text-xs">
+                          <div className="flex justify-between text-[12.5px]">
                             <span className="text-slate-400">Protocollo:</span>
                             <span className="font-mono font-bold text-indigo-900">
                               N° {prev.numeroProtocollo} {prev.dataProtocollo ? `del ${formatDateItalianFullMonth(prev.dataProtocollo)}` : ''}
                             </span>
                           </div>
                         )}
-                        <div className="flex justify-between text-xs">
+                        <div className="flex justify-between text-[12.5px]">
                           <span className="text-slate-400">Data Emissione:</span>
                           <span className="font-mono text-slate-700 font-semibold">{formatDateItalianFullMonth(prev.dataCreazione)}</span>
                         </div>
-                        <div className="flex justify-between text-xs">
+                        <div className="flex justify-between text-[12.5px]">
                           <span className="text-slate-400">Validità Offerta:</span>
                           <span className="text-slate-700 font-extrabold">{prev.validitaOfferta || '90 Giorni'}</span>
                         </div>
-                        <div className="flex justify-between text-xs">
+                        <div className="flex justify-between text-[12.5px]">
                           <span className="text-slate-400">Data di Scadenza:</span>
                           <span className="font-mono text-slate-700 font-semibold">
                             {(() => {
@@ -10257,9 +9742,9 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                       {/* Intestatario / Cliente */}
                       <div className="border border-slate-200 p-4 rounded-2xl space-y-1.5">
-                        <span className="text-[9px] font-black uppercase text-slate-500 tracking-widest block mb-1">Cliente Spett.le</span>
-                        <h4 className="font-bold text-slate-900 text-sm leading-tight mb-0">{client?.denominazione || 'Cliente non specificato'}</h4>
-                        <p className="text-xs text-slate-500 leading-snug pt-1">
+                        <span className="text-[10px] font-black uppercase text-slate-500 tracking-widest block mb-1">Cliente Spett.le</span>
+                        <h4 className="font-bold text-slate-900 text-[15px] leading-tight mb-0">{client?.denominazione || 'Cliente non specificato'}</h4>
+                        <p className="text-[12.5px] text-slate-500 leading-snug pt-1">
                           {client?.indirizzo && <span>📍 {client.indirizzo}<br /></span>}
                           {client?.partitaIva && <span>P.IVA: <strong className="font-mono">{client.partitaIva}</strong><br /></span>}
                           {client?.email && <span>✉️ {client.email} | 📞 {client.telefono}</span>}
@@ -10270,20 +9755,20 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           if (prev.fatturazioneACaricoClienteFinale && finalCliLabel) {
                             return (
                               <div className="mt-2.5 pt-2 border-t border-slate-200">
-                                <span className="text-[8.5px] font-black uppercase text-indigo-700 tracking-wider block mb-0.5">
+                                <span className="text-[9.5px] font-black uppercase text-indigo-700 tracking-wider block mb-0.5">
                                   Condominio / Cliente Finale (Intestatario Fattura &amp; RdP)
                                 </span>
-                                <span className="text-[11px] font-bold text-slate-900 leading-tight block">🏢 {finalCliLabel}</span>
+                                <span className="text-xs font-bold text-slate-900 leading-tight block">🏢 {finalCliLabel}</span>
                               </div>
                             );
                           }
                           if (prev.isPreventivoPerContoTerzi || prev.fatturazioneACaricoClienteFinale) {
                             return (
                               <div className="mt-2.5 pt-2 border-t border-slate-200">
-                                <span className="text-[8.5px] font-black uppercase text-indigo-700 tracking-wider block mb-0.5">
+                                <span className="text-[9.5px] font-black uppercase text-indigo-700 tracking-wider block mb-0.5">
                                   Modalità Conto Terzi / Condomini Gestiti
                                 </span>
-                                <span className="text-[10.5px] font-semibold text-slate-700 leading-tight block">
+                                <span className="text-[11.5px] font-semibold text-slate-700 leading-tight block">
                                   🏢 Fatturazione e Rapporto di Prova intestati al Condominio / Cliente Finale all&apos;accettazione del campione
                                 </span>
                               </div>
@@ -10292,8 +9777,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           if (prev.destinatarioFinale && prev.destinatarioFinale !== 'Stesso Committente' && prev.destinatarioFinale !== client?.denominazione) {
                             return (
                               <div className="mt-2.5 pt-2 border-t border-slate-200">
-                                <span className="text-[8.5px] font-black uppercase text-slate-400 tracking-wider block mb-0.5">Destinatario Finale RdP</span>
-                                <span className="text-[11px] font-bold text-slate-800 leading-tight block">🏢 {prev.destinatarioFinale}</span>
+                                <span className="text-[9.5px] font-black uppercase text-slate-400 tracking-wider block mb-0.5">Destinatario Finale RdP</span>
+                                <span className="text-xs font-bold text-slate-800 leading-tight block">🏢 {prev.destinatarioFinale}</span>
                               </div>
                             );
                           }
@@ -10303,10 +9788,10 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     </div>
 
                     {/* INTRODUZIONE / OGGETTO */}
-                    <div className="text-xs text-slate-700 leading-relaxed space-y-2 mt-3 mb-2">
-                      <div className="font-semibold text-slate-900 text-xs flex items-baseline gap-2 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
-                        <span className="font-black text-slate-900 uppercase tracking-wide text-[11px] shrink-0">Oggetto:</span>
-                        <span className="font-bold text-slate-800 text-[11.5px]">
+                    <div className="text-[12.5px] text-slate-700 leading-relaxed space-y-2 mt-3 mb-2">
+                      <div className="font-semibold text-slate-900 text-[12.5px] flex items-baseline gap-2 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                        <span className="font-black text-slate-900 uppercase tracking-wide text-xs shrink-0">Oggetto:</span>
+                        <span className="font-bold text-slate-800 text-[12.5px]">
                           {prev.oggettoOfferta !== undefined
                             ? (prev.oggettoOfferta === 'In risposta alla Vs. cortese richiesta'
                                 ? 'Offerta analitica per esecuzione di prove e servizi di laboratorio'
@@ -10314,7 +9799,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                             : (quoteOggetto || defaultQuoteOggetto || 'Offerta analitica per esecuzione di prove e servizi di laboratorio')}
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-600 font-medium pt-0.5 whitespace-pre-line">
+                      <div className="text-xs text-slate-600 font-medium pt-0.5 whitespace-pre-line">
                         {prev.premessaOfferta !== undefined
                           ? (prev.premessaOfferta || quotePremessa || defaultQuotePremessa || "Provvediamo a trasmettere la nostra migliore proposta commerciale relativa all'esecuzione delle prove analitiche, merceologiche o pacchetti forfettari qui specificati:")
                           : (quotePremessa || defaultQuotePremessa || "Provvediamo a trasmettere la nostra migliore proposta commerciale relativa all'esecuzione delle prove analitiche, merceologiche o pacchetti forfettari qui specificati:")}
@@ -10327,10 +9812,10 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       return (
                         <>
                           <div className="border border-slate-300 rounded-xl overflow-hidden bg-white/50">
-                            <table className="w-full text-left border-collapse text-xs">
+                            <table className="w-full text-left border-collapse text-[12.5px]">
                               <thead>
                                 <tr 
-                                  className="bg-[#f2e8dc] text-[#4a3525] font-bold text-[10px] uppercase tracking-wider border-b border-[#dfd2c4]"
+                                  className="bg-[#f2e8dc] text-[#4a3525] font-bold text-[11px] uppercase tracking-wider border-b border-[#dfd2c4]"
                                   style={{ backgroundColor: '#f2e8dc', color: '#4a3525' }}
                                 >
                                   <th className="py-2.5 px-3">Prova</th>
@@ -10375,23 +9860,23 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       <div className="w-full sm:w-72 bg-slate-50/60 border border-slate-200 p-4 rounded-2xl space-y-2">
                         {modalCatSummary.scontoTotaleApplicato > 0 && prev.scontoPercentuale ? (
                           <>
-                            <div className="flex justify-between text-xs text-slate-500">
+                            <div className="flex justify-between text-[12.5px] text-slate-500">
                               <span>Imponibile Lordo:</span>
                               <span className="font-mono">€{(prev.totale + modalCatSummary.scontoTotaleApplicato).toFixed(2)}</span>
                             </div>
-                            <div className="flex justify-between text-xs text-rose-600 font-semibold bg-rose-50/80 px-1.5 py-0.5 rounded border border-rose-100">
+                            <div className="flex justify-between text-[12.5px] text-rose-600 font-semibold bg-rose-50/80 px-1.5 py-0.5 rounded border border-rose-100">
                               <span>Sconto ({prev.scontoPercentuale}%):</span>
                               <span className="font-mono">-€{modalCatSummary.scontoTotaleApplicato.toFixed(2)}</span>
                             </div>
                           </>
                         ) : null}
-                        <div className="flex justify-between text-xs text-slate-700 font-bold">
+                        <div className="flex justify-between text-[12.5px] text-slate-700 font-bold">
                           <span className="flex items-center gap-1.5 flex-wrap">
                             Imponibile Netto:
                             {prev.isTotaleManualeForfait ? (
-                              <span className="px-1.5 py-0.5 text-[8px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">A Forfait</span>
+                              <span className="px-1.5 py-0.5 text-[9px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">A Forfait</span>
                             ) : modalCatSummary.hasAnyGroupForfait ? (
-                              <span className="px-1.5 py-0.5 text-[8px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">
+                              <span className="px-1.5 py-0.5 text-[9px] font-extrabold bg-amber-100 text-amber-700 border border-amber-300 rounded uppercase tracking-wider">
                                 {modalCatSummary.allIncludedGroupsForfait ? 'A Forfait' : 'Forfait Categorie'}
                               </span>
                             ) : null}
@@ -10399,18 +9884,18 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           <span className="font-mono">€{taxableAmount.toFixed(2)}</span>
                         </div>
                         {optionalTotal > 0 && (
-                          <div className="flex justify-between text-[10px] text-slate-400 font-bold italic border-t border-slate-100 pt-1 mt-1">
+                          <div className="flex justify-between text-[11px] text-slate-400 font-bold italic border-t border-slate-100 pt-1 mt-1">
                             <span>Totale Opzionale (Escluso):</span>
                             <span className="font-mono">+€{optionalTotal.toFixed(2)}</span>
                           </div>
                         )}
-                        <div className="flex justify-between text-xs text-slate-500">
+                        <div className="flex justify-between text-[12.5px] text-slate-500">
                           <span>I.V.A. (22%):</span>
                           <span className="font-mono">€{vatAmount.toFixed(2)}</span>
                         </div>
-                        <div className="border-t border-slate-300 pt-2 flex justify-between text-sm font-black text-slate-900 bg-slate-100/60 -mx-4 -mb-4 p-4 rounded-b-2xl">
+                        <div className="border-t border-slate-300 pt-2 flex justify-between text-[14.5px] font-black text-slate-900 bg-slate-100/60 -mx-4 -mb-4 p-4 rounded-b-2xl">
                           <span>TOTALE CON IVA:</span>
-                          <span className="font-mono text-base">€{totalWithVat.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                          <span className="font-mono text-[17px]">€{totalWithVat.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                         </div>
                       </div>
                     </div>
@@ -10436,20 +9921,20 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                         return (
                           <div className="bg-slate-50/50 p-3.5 rounded-xl border border-slate-200 space-y-2.5">
-                            <strong className="font-black text-slate-900 block uppercase tracking-wider text-[9.5px] pb-1 border-b border-slate-200">
+                            <strong className="font-black text-slate-900 block uppercase tracking-wider text-[10.5px] pb-1 border-b border-slate-200">
                               MODALITÀ, CLAUSOLE E CONDIZIONI GENERALI DI FORNITURA
                             </strong>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 text-[9.5px] text-slate-600 font-semibold leading-relaxed">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 text-[10.5px] text-slate-600 font-semibold leading-relaxed">
                               {/* Colonna 1 */}
                               <div className="space-y-2">
                                 {leftColItems.map(item => (
                                   <div key={item.key} className="flex items-start gap-2">
-                                    <span className={`w-4 h-4 rounded-full ${item.bgClass} flex items-center justify-center font-black text-[8px] shrink-0 mt-0.5`}>
+                                    <span className={`w-4 h-4 rounded-full ${item.bgClass} flex items-center justify-center font-black text-[9px] shrink-0 mt-0.5`}>
                                       {item.displayId}
                                     </span>
                                     <div>
-                                      <span className="text-slate-900 font-extrabold uppercase text-[8px] tracking-wider block">{item.label}:</span>
-                                      <div className="text-slate-700 mt-0.5 leading-snug text-justify text-[9px] break-words whitespace-pre-line">{item.text}</div>
+                                      <span className="text-slate-900 font-extrabold uppercase text-[9px] tracking-wider block">{item.label}:</span>
+                                      <div className="text-slate-700 mt-0.5 leading-snug text-justify text-[10px] break-words whitespace-pre-line">{item.text}</div>
                                     </div>
                                   </div>
                                 ))}
@@ -10459,12 +9944,12 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                               <div className="space-y-2">
                                 {rightColItems.map(item => (
                                   <div key={item.key} className="flex items-start gap-2">
-                                    <span className={`w-4 h-4 rounded-full ${item.bgClass} flex items-center justify-center font-black text-[8px] shrink-0 mt-0.5`}>
+                                    <span className={`w-4 h-4 rounded-full ${item.bgClass} flex items-center justify-center font-black text-[9px] shrink-0 mt-0.5`}>
                                       {item.displayId}
                                     </span>
                                     <div>
-                                      <span className="text-slate-900 font-extrabold uppercase text-[8px] tracking-wider block">{item.label}:</span>
-                                      <div className="text-slate-700 mt-0.5 leading-snug text-justify text-[9px] break-words whitespace-pre-line">{item.text}</div>
+                                      <span className="text-slate-900 font-extrabold uppercase text-[9px] tracking-wider block">{item.label}:</span>
+                                      <div className="text-slate-700 mt-0.5 leading-snug text-justify text-[10px] break-words whitespace-pre-line">{item.text}</div>
                                     </div>
                                   </div>
                                 ))}
@@ -10473,21 +9958,21 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                           </div>
                         );
                       })()}
-                      <p className="m-0 pt-1.5 text-[8.5px] text-slate-400 border-t border-slate-200/50 mt-1.5 italic text-center font-medium">
+                      <p className="m-0 pt-1.5 text-[9.5px] text-slate-400 border-t border-slate-200/50 mt-1.5 italic text-center font-medium">
                         Per accettazione si prega di restituire copia timbrata e firmata della presente proposta di preventivo.
                       </p>
 
                       {/* Firme per accettazione */}
                       <div className="flex justify-between items-baseline gap-8 text-center pt-3">
                         <div className="flex-1">
-                          <span className="text-[8.5px] font-black uppercase tracking-widest text-slate-500 block mb-8">Per Accettazione (Il Cliente)</span>
+                          <span className="text-[9.5px] font-black uppercase tracking-widest text-slate-500 block mb-8">Per Accettazione (Il Cliente)</span>
                           <div className="border-b border-dashed border-slate-300 w-full inline-block"></div>
-                          <span className="text-[8px] text-slate-400 mt-1 block font-medium">Timbro e Firma Legale</span>
+                          <span className="text-[9px] text-slate-400 mt-1 block font-medium">Timbro e Firma Legale</span>
                         </div>
                         <div className="flex-1">
-                          <span className="text-[8.5px] font-black uppercase tracking-widest text-slate-500 block mb-8">Agenzia per lo Sviluppo</span>
+                          <span className="text-[9.5px] font-black uppercase tracking-widest text-slate-500 block mb-8">Agenzia per lo Sviluppo</span>
                           <div className="border-b border-dashed border-slate-300 w-full inline-block"></div>
-                          <span className="text-[8px] text-emerald-800 font-bold mt-1 block font-semibold">Direzione di Laboratorio</span>
+                          <span className="text-[9px] text-emerald-800 font-bold mt-1 block font-semibold">Direzione di Laboratorio</span>
                         </div>
                       </div>
                     </div>
@@ -10515,7 +10000,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                         </div>
 
                         {/* Layout a due colonne per l'informativa sulla privacy */}
-                        <div className="text-[8.5px] text-slate-700 text-justify font-sans leading-relaxed mb-4" style={{ columnCount: 2, columnGap: '20px' }}>
+                        <div className="text-[9.2px] text-slate-700 text-justify font-sans leading-relaxed mb-4" style={{ columnCount: 2, columnGap: '20px' }}>
                           {(prev.privacyText || quotePrivacyText || defaultPrivacyText).split('\n').map((paragraph, idx) => {
                             const trimmed = paragraph.trim();
                             if (!trimmed) return null;
@@ -10567,7 +10052,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                         </div>
 
                         {/* Layout a due colonne per condizioni generali con corretta formattazione degli articoli e a capo ordinati */}
-                        <div className="text-[8.5px] text-slate-700 font-sans leading-snug mb-4" style={{ columnCount: 2, columnGap: '20px' }}>
+                        <div className="text-[9.2px] text-slate-700 font-sans leading-snug mb-4" style={{ columnCount: 2, columnGap: '20px' }}>
                           {(prev.contractText || quoteContractText || defaultContractText).split('\n').map((paragraph, idx) => {
                             const trimmed = paragraph.trim();
                             if (!trimmed) return null;
@@ -10578,7 +10063,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                               const textPart = trimmed.substring(colonIdx + 1).trim();
                               return (
                                 <div key={idx} className="mb-2 break-inside-avoid text-justify">
-                                  <span className="font-extrabold text-slate-900 block mb-0.5 text-[8.5px] uppercase tracking-wide">
+                                  <span className="font-extrabold text-slate-900 block mb-0.5 text-[9.2px] uppercase tracking-wide">
                                     {titlePart}
                                   </span>
                                   <p className="m-0 leading-snug text-slate-700">
@@ -10909,8 +10394,8 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       <FolderPlus className="h-4.5 w-4.5 text-emerald-600" />
                     </div>
                     <div>
-                      <h4 className="font-extrabold text-sm text-slate-900">Salva come Pacchetto</h4>
-                      <p className="text-[10px] text-slate-400 font-bold">Crea un pacchetto forfettario riutilizzabile</p>
+                      <h4 className="font-extrabold text-[15px] text-slate-900">Salva come Pacchetto</h4>
+                      <p className="text-[11px] text-slate-400 font-bold">Crea un pacchetto forfettario riutilizzabile</p>
                     </div>
                   </div>
                   <button
@@ -10924,7 +10409,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
 
                 <div className="p-5 space-y-4">
                   <div className="space-y-1">
-                    <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider">
+                    <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider">
                       Nome Specifico Pacchetto (*)
                     </label>
                     <input
@@ -10933,31 +10418,31 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                       value={newPackageName}
                       onChange={(e) => setNewPackageName(e.target.value)}
                       placeholder="es. Pacchetto Nutrienti Terreno Avanzato"
-                      className="w-full text-xs font-semibold p-2.5 bg-white border border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 rounded-xl outline-none placeholder-slate-400 text-slate-805"
+                      className="w-full text-[13px] font-semibold p-2.5 bg-white border border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 rounded-xl outline-none placeholder-slate-400 text-slate-805"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider">
+                    <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider">
                       Descrizione
                     </label>
                     <textarea
                       value={newPackageDesc}
                       onChange={(e) => setNewPackageDesc(e.target.value)}
                       placeholder="Fornisci una descrizione delle analisi racchiuse in questo pacchetto..."
-                      className="w-full text-xs font-semibold p-2.5 bg-white border border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 rounded-xl outline-none placeholder-slate-400 text-slate-805 h-20 resize-none"
+                      className="w-full text-[13px] font-semibold p-2.5 bg-white border border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 rounded-xl outline-none placeholder-slate-400 text-slate-805 h-20 resize-none"
                     />
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider">
+                      <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider">
                         Categoria Merceologica
                       </label>
                       <select
                         value={newPackageCategory}
                         onChange={(e) => setNewPackageCategory(e.target.value)}
-                        className="w-full text-xs font-bold p-2.5 bg-white border border-slate-200 rounded-xl text-slate-700 outline-none"
+                        className="w-full text-[13px] font-bold p-2.5 bg-white border border-slate-200 rounded-xl text-slate-700 outline-none"
                       >
                         {(() => {
                           const categoriesFromProve = Array.from(new Set(prove.map(p => p.categoriaMerceologica).filter(Boolean)));
@@ -10972,7 +10457,7 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                     </div>
 
                     <div className="space-y-1">
-                      <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider">
+                      <label className="block text-[11px] font-black text-slate-500 uppercase tracking-wider">
                         Prezzo Scontato Forfettario (€) *
                       </label>
                       <input
@@ -10981,22 +10466,22 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                         required
                         value={newPackagePrice}
                         onChange={(e) => setNewPackagePrice(e.target.value)}
-                        className="w-full text-xs font-bold p-2.5 bg-white border border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 rounded-xl outline-none text-slate-805"
+                        className="w-full text-[13px] font-bold p-2.5 bg-white border border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 rounded-xl outline-none text-slate-805"
                       />
                     </div>
                   </div>
 
                   <div className="p-3 bg-emerald-50/40 border border-emerald-100 rounded-xl">
-                    <span className="block text-[9px] font-black text-emerald-800 uppercase tracking-widest mb-1">
+                    <span className="block text-[10px] font-black text-emerald-800 uppercase tracking-widest mb-1">
                       Analisi incluse nel pacchetto:
                     </span>
-                    <div className="max-h-24 overflow-y-auto text-[10px] font-bold text-slate-600 space-y-0.5 pr-1">
+                    <div className="max-h-24 overflow-y-auto text-xs font-bold text-slate-600 space-y-0.5 pr-1">
                       {(() => {
                         const directProve = saveAsPackageQuote.proveSelezionate?.map(p => getProvaInfo(p.provaId)?.nome).filter(Boolean) || [];
                         const packProveNames: string[] = [];
                         saveAsPackageQuote.pacchettiSelezionati?.forEach(item => {
                           const pInfo = getPacchettoInfo(item.pacchettoId);
-                          pInfo?.proveIds.forEach(pid => {
+                          resolveOrderedPackageProveIds(pInfo?.proveIds, item.proveIdsOrdinati).forEach(pid => {
                             const name = getProvaInfo(pid)?.nome;
                             if (name) packProveNames.push(name);
                           });
@@ -11018,13 +10503,13 @@ const renderGroupedItems = (prev, isPriceHidden, isPrint = false) => {
                   <button
                     type="button"
                     onClick={() => setSaveAsPackageQuote(null)}
-                    className="flex-1 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 font-bold hover:bg-slate-100 transition text-xs cursor-pointer text-center"
+                    className="flex-1 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 font-bold hover:bg-slate-100 transition text-[13px] cursor-pointer text-center"
                   >
                     Annulla
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition shadow-md text-xs cursor-pointer text-center"
+                    className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition shadow-md text-[13px] cursor-pointer text-center"
                   >
                     Salva Pacchetto
                   </button>

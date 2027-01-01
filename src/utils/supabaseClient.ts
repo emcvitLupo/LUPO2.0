@@ -64,7 +64,7 @@ export function formatSupabaseError(error: any): string {
   if (error.code) parts.push(`Codice errore: ${error.code}`);
   
   if (error.code === '42501') {
-    parts.push('\n💡 NOTA RLS (Row Level Security): Questa operazione richiede che tu abbia effettuato l\'accesso come utente autenticato, oppure che le policy RLS per il ruolo "authenticated" siano state applicate eseguendo lo script supabase_schema.sql nel SQL Editor di Supabase.');
+    parts.push('\n💡 NOTA RLS (Row Level Security): Operazione non consentita dai permessi di sicurezza del database. Assicurati di aver effettuato l\'accesso con un profilo attivo (attivo = true) e di disporre del ruolo autorizzato (es. ADMIN / RT / VRT / AM) per questa operazione.');
   } else if (error.code === '42703') {
     parts.push('\n💡 NOTA COLONNA MANCANTE: Alcune colonne inviate non esistono nella tabella. Incolla il codice SQL corretto ed esegui la ricreazione del DB nel SQL Editor di Supabase.');
   } else if (error.code === '42P01') {
